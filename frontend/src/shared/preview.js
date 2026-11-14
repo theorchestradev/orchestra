@@ -471,6 +471,16 @@ function previewDeck(deck) {
     ])
   return previewDecks.get(deck)
 }
+// Preview documents keep their Markdown here, so edits last until reload.
+const previewDocs = new Map()
+const previewDoc = (doc, name) => {
+  if (!previewDocs.has(doc))
+    previewDocs.set(
+      doc,
+      `# ${name}\n\nA short proposal for a plain text editor that opens, edits and saves UTF-8 files.\n\n## Goals\n\n- [x] Open and save files\n- [ ] Undo and redo\n- Fast startup on **large** files\n\n## Architecture\n\nThe buffer is a \`piece table\`, so edits never copy the whole file.\n\n\`\`\`go\ntype Piece struct {\n\tStart, Length int // offsets into a buffer\n\tAdded         bool\n}\n\`\`\`\n\n> Open question: do we need syntax highlighting in the first release?\n`,
+    )
+  return previewDocs.get(doc)
+}
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
   ConnectLinear: (pid) => {
@@ -1176,7 +1186,30 @@ export const backend = {
         .replace(/^-|-$/g, '') || 'deck')
     return changed()
   },
+  // A preview document starts with a short sample the agent appears to have written.
+  CreateDoc: async (pid, rid, agent, name, topic, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the document.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).doc =
+      'docs/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'document') +
+      '.md'
+    return changed()
+  },
+  WriteDoc: (target, content, previous) => {
+    const sess = session(target)
+    if (previewDoc(sess.doc, sess.name) !== previous)
+      return Promise.reject('The document changed while you were editing. Your last change was not saved.')
+    previewDocs.set(sess.doc, content)
+  },
   SessionFiles: (target, path) => {
+    const sess = session(target)
+    if (sess.doc && path === sess.doc)
+      return { directory: false, entries: [], content: previewDoc(sess.doc, sess.name) }
     const deck = session(target).deck
     if (deck && path === deck)
       return {

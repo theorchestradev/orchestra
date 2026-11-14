@@ -1007,3 +1007,19 @@ func (a *App) ReorderDeck(id string, names []string) ([]string, error) {
 	}
 	return a.store.ReorderDeck(id, names)
 }
+
+// CreateDoc starts an agent session that writes a Markdown document in the repository.
+func (a *App) CreateDoc(workspace, repository, agent, name, topic, profileID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateDoc(workspace, repository, agent, name, topic, profileID)
+}
+
+// WriteDoc saves the document the user edited, unless it changed since previous was read.
+func (a *App) WriteDoc(id, content, previous string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.WriteDoc(id, content, previous)
+}

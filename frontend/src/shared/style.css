@@ -4935,31 +4935,40 @@ input::placeholder {
 .file-code-scroll code {
   font: inherit;
 }
-.session-file-preview :is(.hljs-comment, .hljs-quote) {
+.session-file-preview :is(.hljs-comment, .hljs-quote),
+.doc-editor pre :is(.hljs-comment, .hljs-quote) {
   color: var(--muted);
 }
-.session-file-preview :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag) {
+.session-file-preview :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag),
+.doc-editor pre :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag) {
   color: var(--syntax-keyword);
 }
-.session-file-preview :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute) {
+.session-file-preview :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute),
+.doc-editor pre :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute) {
   color: var(--syntax-string);
 }
-.session-file-preview :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
+.session-file-preview :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet),
+.doc-editor pre :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
   color: var(--syntax-number);
 }
-.session-file-preview :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name) {
+.session-file-preview :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name),
+.doc-editor pre :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name) {
   color: var(--syntax-title);
 }
-.session-file-preview :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable) {
+.session-file-preview :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable),
+.doc-editor pre :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable) {
   color: var(--syntax-builtin);
 }
-.session-file-preview .hljs-deletion {
+.session-file-preview .hljs-deletion,
+.doc-editor pre .hljs-deletion {
   color: var(--diff-removed);
 }
-.session-file-preview .hljs-strong {
+.session-file-preview .hljs-strong,
+.doc-editor pre .hljs-strong {
   font-weight: 700;
 }
-.session-file-preview .hljs-emphasis {
+.session-file-preview .hljs-emphasis,
+.doc-editor pre .hljs-emphasis {
   font-style: italic;
 }
 
@@ -6075,4 +6084,175 @@ input::placeholder {
   color: var(--text);
   font: inherit;
   text-align: right;
+}
+
+/* A doc session splits its terminal and the Markdown document the agent writes. */
+.doc-view {
+  position: relative;
+  flex: 0 0 60%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+  background: var(--canvas);
+  color: var(--text);
+}
+.doc-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.doc-header h2 {
+  flex: none;
+  max-width: 50%;
+  font-size: 12px;
+  font-weight: 600;
+}
+.doc-header .icon-button.selected {
+  background: var(--selection);
+}
+.doc-header .icon-button:focus-visible,
+.doc-toolbar .icon-button:focus-visible,
+.doc-outline button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.doc-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.doc-outline {
+  flex: 0 0 min(200px, 35%);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 12px 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  background: var(--sidebar);
+}
+.doc-outline button {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 5px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+}
+.doc-outline button:hover {
+  background: var(--selection);
+  color: var(--text);
+}
+.doc-scroll {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-y: auto;
+  /* Room for the floating toolbar below the last line. */
+  padding: 32px clamp(20px, 7%, 72px) 96px;
+}
+.doc-editor {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+  caret-color: var(--accent);
+}
+.doc-editor > .doc-block > :first-child {
+  margin-top: 0;
+}
+.doc-editor > .doc-block > * {
+  margin-bottom: 0;
+}
+.doc-editor > .doc-block + .doc-block {
+  margin-top: 14px;
+}
+.doc-editor :is(h1, h2, h3) {
+  font-family: ui-serif, 'New York', Georgia, serif;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.doc-editor h1 {
+  font-size: clamp(24px, 6cqi, 34px);
+}
+.doc-editor h2 {
+  font-size: 24px;
+  margin-top: 28px;
+}
+.doc-editor h3 {
+  font-size: 19px;
+  margin-top: 20px;
+}
+.doc-editor ul,
+.doc-editor ol {
+  padding-left: 24px;
+}
+.doc-editor .task-mark {
+  cursor: pointer;
+}
+/* The block the agent wrote last carries its name, like a collaborator's cursor. */
+.doc-editor .doc-agent {
+  position: relative;
+  box-shadow: -10px 0 0 -8px var(--accent);
+}
+.doc-editor .doc-agent::before {
+  content: attr(data-agent);
+  position: absolute;
+  top: -18px;
+  left: -2px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--canvas);
+  font:
+    600 10px/16px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  pointer-events: none;
+}
+.doc-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+.doc-toolbar .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.doc-style {
+  flex: none;
+  width: 116px;
+}
+.doc-toolbar-rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--rule);
+}
+.doc-dialog textarea {
+  resize: vertical;
+}
+.doc-editor pre {
+  border: 1px solid var(--rule);
+  tab-size: 4;
 }
