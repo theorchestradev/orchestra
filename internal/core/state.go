@@ -72,6 +72,8 @@ type Session struct {
 	CreateRequestID string `json:"createRequestID,omitempty"`
 	// AgentStarted marks a session the CLI started, which counts toward the workspace's limit.
 	AgentStarted bool `json:"agentStarted,omitempty"`
+	// Deck is the slide deck folder the session builds, relative to its repository folder.
+	Deck string `json:"deck,omitempty"`
 }
 
 // WorkItemReference identifies a session's item by its provider and the item's ID there, apart
@@ -187,6 +189,10 @@ type Preferences struct {
 	SidebarWidth          float64 `json:"sidebarWidth"`
 	DiffPaneWidth         float64 `json:"diffPaneWidth"`
 	DiffPaneOpen          bool    `json:"diffPaneOpen"`
+	// DeckSplit is the share of a deck session's width its terminal takes; the slides get the rest.
+	DeckSplit float64 `json:"deckSplit"`
+	// DeckRailWidth is the width of a deck's slide thumbnails.
+	DeckRailWidth float64 `json:"deckRailWidth"`
 	// SidebarTabs is the order of the session sidebar's tabs; empty means Changes, Files, PR.
 	SidebarTabs           []string `json:"sidebarTabs,omitempty"`
 	DefaultAgent          string   `json:"defaultAgent"`
@@ -1002,11 +1008,15 @@ func (s *Store) DeleteScratchpad(id string) (State, error) {
 // The frontend clamps the Changes pane to the same range.
 const minDiffPaneWidth, maxDiffPaneWidth = 280, 900
 
+// The deck view clamps its split and thumbnail rail to the same ranges.
+const minDeckSplit, maxDeckSplit, defaultDeckSplit = 0.2, 0.8, 0.4
+const minDeckRailWidth, maxDeckRailWidth, defaultDeckRailWidth = 96, 320, 168
+
 // Settings uses the same opacity range.
 const minWindowOpacity, maxWindowOpacity, defaultWindowOpacity = 30, 95, 78
 
 func defaultPreferences() Preferences {
-	return Preferences{AppIcon: "gold", Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
+	return Preferences{AppIcon: "gold", Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DeckSplit: defaultDeckSplit, DeckRailWidth: defaultDeckRailWidth, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
 }
 func normalizeGeneralPreferences(p Preferences) Preferences {
 	if p.AppIcon == "" {
@@ -1035,6 +1045,14 @@ func normalizeGeneralPreferences(p Preferences) Preferences {
 	if p.WindowOpacity == 0 {
 		p.WindowOpacity = defaultWindowOpacity
 	}
+	if p.DeckSplit == 0 {
+		p.DeckSplit = defaultDeckSplit
+	}
+	if p.DeckRailWidth == 0 {
+		p.DeckRailWidth = defaultDeckRailWidth
+	}
+	p.DeckSplit = max(minDeckSplit, min(p.DeckSplit, maxDeckSplit))
+	p.DeckRailWidth = max(minDeckRailWidth, min(p.DeckRailWidth, maxDeckRailWidth))
 	p.WindowOpacity = max(minWindowOpacity, min(p.WindowOpacity, maxWindowOpacity))
 	return p
 }

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/theorchestradev/orchestra/internal/appearance"
 	"github.com/theorchestradev/orchestra/internal/apps"
 	"github.com/theorchestradev/orchestra/internal/core"
+	"github.com/theorchestradev/orchestra/internal/deckpdf"
 	"github.com/theorchestradev/orchestra/internal/telemetry"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log/slog"
@@ -949,4 +952,58 @@ func (a *App) SessionBranch(id string) (string, error) {
 		return "", err
 	}
 	return a.store.SessionBranch(id)
+}
+
+// CreateDeck starts an agent session that builds a slide deck in the repository.
+func (a *App) CreateDeck(workspace, repository, agent, name, topic, profileID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateDeck(workspace, repository, agent, name, topic, profileID)
+}
+
+// ExportDeckPDF asks where to save the deck and prints its slides there. An empty path means
+// the user cancelled.
+func (a *App) ExportDeckPDF(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	name, slides, err := a.store.DeckSlides(id)
+	if err != nil {
+		return "", err
+	}
+	if len(slides) == 0 {
+		return "", errors.New("The deck has no slides yet.")
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Deck as PDF",
+		DefaultFilename: name + ".pdf",
+		Filters:         []runtime.FileFilter{{DisplayName: "PDF", Pattern: "*.pdf"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		path += ".pdf"
+	}
+	if err = deckpdf.Write(slides, 1920, 1080, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// WriteDeckSlide saves a slide whose text the user edited in the deck view.
+func (a *App) WriteDeckSlide(id, name, content string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.WriteDeckSlide(id, name, content)
+}
+
+// ReorderDeck renames a deck's slides into the order the user dragged them to.
+func (a *App) ReorderDeck(id string, names []string) ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.store.ReorderDeck(id, names)
 }

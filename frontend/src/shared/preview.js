@@ -49,6 +49,8 @@ let state = {
     terminalPaddingY: 8,
     sidebarWidth: 280,
     diffPaneWidth: 440,
+    deckSplit: 0.4,
+    deckRailWidth: 168,
     diffPaneOpen: false,
     arcMode: false,
     hideSearch: false,
@@ -454,6 +456,20 @@ function previewAddress(input) {
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value))
     throw 'Browser views open only http and https addresses. Open other addresses in an external app.'
   return (/^(localhost|127\.|\[::1\])/i.test(value) ? 'http://' : 'https://') + value
+}
+
+// Preview decks keep their slides here, so edits and reordering last until reload.
+const previewDecks = new Map()
+function previewDeck(deck) {
+  const slide = (title, text) =>
+    `<style>html,body{margin:0;width:1920px;height:1080px;overflow:hidden;font-family:system-ui;background:#14161c;color:#f4f1ea}main{padding:160px}h1{font-size:120px;margin:0}p{font-size:44px;color:#c9a46a}</style><main><h1>${title}</h1><p>${text}</p></main>`
+  if (!previewDecks.has(deck))
+    previewDecks.set(deck, [
+      { name: '01-title.html', content: slide('Category Theory', 'Objects, arrows and composition') },
+      { name: '02-agenda.html', content: slide('Agenda', 'Functors · Natural transformations · Monads') },
+      { name: '03-functors.html', content: '' },
+    ])
+  return previewDecks.get(deck)
 }
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
@@ -1130,8 +1146,52 @@ export const backend = {
     ],
   }),
   SetChatDraft: () => {},
+  WriteDeckSlide: (target, name, content) => {
+    previewDeck(session(target).deck).find((slide) => slide.name === name).content = content
+  },
+  ReorderDeck: (target, names) => {
+    const deck = session(target).deck,
+      slides = previewDeck(deck)
+    const ordered = names.map((name, i) => ({
+      ...slides.find((slide) => slide.name === name),
+      name: String(i + 1).padStart(2, '0') + '-' + name.replace(/^\d+[-_ ]?/, ''),
+    }))
+    previewDecks.set(deck, ordered)
+    return ordered.map((slide) => slide.name)
+  },
+  ExportDeckPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).name + '.pdf'
+  },
+  // A preview deck starts with two sample slides and a third that is being written.
+  CreateDeck: async (pid, rid, agent, name, topic, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the deck.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).deck =
+      'decks/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'deck')
+    return changed()
+  },
   SessionFiles: (target, path) => {
-    session(target)
+    const deck = session(target).deck
+    if (deck && path === deck)
+      return {
+        directory: true,
+        entries: ['DECK.md', ...previewDeck(deck).map((slide) => slide.name)].map((name) => ({
+          name,
+          path: deck + '/' + name,
+        })),
+      }
+    if (deck && path.startsWith(deck + '/'))
+      return {
+        directory: false,
+        entries: [],
+        content: previewDeck(deck).find((slide) => deck + '/' + slide.name === path)?.content || '',
+      }
     const tree = {
       '': [
         { name: 'frontend', path: 'frontend', directory: true },
