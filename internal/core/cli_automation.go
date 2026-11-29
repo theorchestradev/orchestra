@@ -2,7 +2,9 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 )
 
 // Pointers distinguish omitted update fields from explicit empty values.
@@ -17,6 +19,7 @@ type AutomationPatch struct {
 	Date         *string `json:"date,omitempty"`
 	TimeZone     *string `json:"timeZone,omitempty"`
 	Days         *[]int  `json:"days,omitempty"`
+	Interval     *int    `json:"interval,omitempty"`
 	Enabled      *bool   `json:"enabled,omitempty"`
 }
 
@@ -104,6 +107,9 @@ func (c *Collaboration) automationLocked(p *Workspace, req WireRequest) (any, er
 		if patch.Days != nil {
 			a.Days = *patch.Days
 		}
+		if patch.Interval != nil {
+			a.Interval = *patch.Interval
+		}
 		if patch.Enabled != nil {
 			a.Enabled = *patch.Enabled
 		}
@@ -123,6 +129,18 @@ func (c *Collaboration) automationLocked(p *Workspace, req WireRequest) (any, er
 		}
 	}
 	return nil, errors.New("Automation unavailable.")
+}
+
+// automationInterval parses --every as a Go duration in whole minutes; "off" returns to --time.
+func automationInterval(value string) (int, error) {
+	if value == "off" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d%time.Minute != 0 || d < MinAutomationInterval*time.Minute || d > MaxAutomationInterval*time.Minute {
+		return 0, fmt.Errorf("Use --every with whole minutes between %dm and 168h (for example 30m or 2h), or off.", MinAutomationInterval)
+	}
+	return int(d / time.Minute), nil
 }
 
 func automationDays(value string) ([]int, error) {

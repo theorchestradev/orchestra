@@ -150,6 +150,7 @@ Use the authenticated Orchestra session connection while the app is open:
 
 ```sh
 orchestra automation create --name "Monday review" --agent codex --prompt "Review this repository" --days mon --time 09:00 --timezone America/Sao_Paulo
+orchestra automation create --name "Inbox triage" --agent claude --prompt "Triage new issues" --every 30m
 orchestra automation list
 orchestra automation show AUTOMATION_ID
 orchestra automation update AUTOMATION_ID --prompt-file ./review.txt --model gpt-6.1-sol --effort high
@@ -163,6 +164,9 @@ Creation is disabled unless `--enabled` is explicit. Timezone defaults to UTC;
 `--timezone` accepts IANA zones. Use `--time HH:MM` with `--days daily`, weekday
 names separated by commas (`sun,mon,tue,wed,thu,fri,sat`), or `--date YYYY-MM-DD`
 for a one-time trigger. To change a recurring trigger to one-time, also use `--days once`.
+`--every DURATION` repeats at a fixed interval in whole minutes, from `5m` to `168h`
+(for example `30m` or `2h`), counted from when it is saved or last ran; it ignores
+`--time`, `--days` and `--date`. `--every off` returns to the time-based trigger.
 Prompt input accepts exactly one of `--prompt`, `--prompt-file` or `--stdin`.
 
 Automations are global, visible and editable in the app. `list` returns all, or

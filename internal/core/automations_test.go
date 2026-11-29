@@ -20,6 +20,7 @@ func TestAutomationSchedule(t *testing.T) {
 		{"next week", Automation{Days: []int{1}, Time: "09:00", TimeZone: "America/Sao_Paulo"}, "2026-11-02T12:00:00Z", "2026-11-09T12:00:00Z"},
 		{"once", Automation{Date: "2026-11-03", Time: "09:00", TimeZone: "UTC"}, "2026-11-02T12:00:00Z", "2026-11-03T09:00:00Z"},
 		{"DST gap", Automation{Days: []int{0}, Time: "02:30", TimeZone: "America/New_York"}, "2026-03-07T12:00:00Z", "2026-03-15T06:30:00Z"},
+		{"interval", Automation{Interval: 90, Days: []int{1}, Time: "bad"}, "2026-11-02T11:59:30Z", "2026-11-02T13:29:30Z"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,6 +36,9 @@ func TestAutomationSchedule(t *testing.T) {
 		{Time: "09:00", TimeZone: "Unknown", Days: []int{1}},
 		{Time: "09:00", TimeZone: "UTC", Days: []int{7}},
 		{Time: "09:00", TimeZone: "UTC", Date: "2000-01-01"},
+		{Interval: MinAutomationInterval - 1},
+		{Interval: -5},
+		{Interval: MaxAutomationInterval + 1},
 	} {
 		if _, err := a.next(time.Now()); err == nil {
 			t.Fatalf("accepted invalid schedule: %+v", a)
@@ -81,6 +85,48 @@ func TestAutomationPersistenceAndFailedRun(t *testing.T) {
 	}
 	if len(s.Snapshot().Automations) != 1 {
 		t.Fatal("failed delete changed state")
+	}
+}
+
+func TestAutomationIntervalRepeatsAndCoalescesMissedRuns(t *testing.T) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	before := time.Now()
+	state, err := s.SaveAutomation(Automation{Name: "Triage", WorkspaceID: p.ID, Agent: "codex", Prompt: "Triage", Enabled: true, Interval: 15})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := state.Automations[0]
+	if a.NextRun.Before(before.Add(15*time.Minute-time.Second)) || a.NextRun.After(time.Now().Add(15*time.Minute)) {
+		t.Fatalf("first interval run: %+v", a.NextRun)
+	}
+	// Saving unrelated fields keeps the pending occurrence.
+	a.Prompt = "Triage again"
+	state, _ = s.SaveAutomation(a)
+	if !state.Automations[0].NextRun.Equal(a.NextRun) {
+		t.Fatal("unrelated edit moved the next run")
+	}
+	// The removed workspace keeps the test away from agents; the schedule still advances.
+	s.mu.Lock()
+	s.state.Automations[0].WorkspaceID = "missing"
+	s.mu.Unlock()
+	late := a.NextRun.Add(2 * time.Hour)
+	s.runDueAutomations(late)
+	got := s.Snapshot().Automations[0]
+	if !got.Enabled || len(got.Runs) != 1 || !got.NextRun.Equal(late.Truncate(time.Second).Add(15*time.Minute)) {
+		t.Fatalf("missed intervals were not coalesced: %+v", got)
+	}
+	s.mu.Lock()
+	s.state.Automations[0].WorkspaceID = p.ID
+	s.mu.Unlock()
+	got.WorkspaceID, got.Interval = p.ID, 30
+	state, err = s.SaveAutomation(got)
+	if err != nil || state.Automations[0].NextRun.Equal(got.NextRun) {
+		t.Fatalf("changing the interval must reschedule: %v", err)
+	}
+	got.Interval = 4
+	if _, err := s.SaveAutomation(got); err == nil {
+		t.Fatal("accepted interval below the minimum")
 	}
 }
 

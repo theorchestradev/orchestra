@@ -96,6 +96,19 @@ func TestCLIAutomationLifecycle(t *testing.T) {
 			t.Fatalf("accepted %v", args)
 		}
 	}
+	json.Unmarshal(must("update", a.ID, "--every", "2h"), &a)
+	if a.Interval != 120 || a.NextRun.Equal(original.NextRun) {
+		t.Fatalf("interval update: %+v", a)
+	}
+	json.Unmarshal(must("update", a.ID, "--every", "off"), &a)
+	if a.Interval != 0 || a.NextRun.Weekday() != 1 {
+		t.Fatalf("interval off: %+v", a)
+	}
+	for _, every := range []string{"4m", "90s", "169h", "soon"} {
+		if _, err := call("update", a.ID, "--every", every); err == nil {
+			t.Fatalf("accepted --every %s", every)
+		}
+	}
 	var list []Automation
 	json.Unmarshal(must("list"), &list)
 	if len(list) != 1 || list[0].ID != a.ID {
