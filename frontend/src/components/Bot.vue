@@ -4,6 +4,13 @@ import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
 import { botColorStyle, botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
 import Icon from './Icon.vue'
+import { Renderer } from '@openuidev/vue-lang'
+import { botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
+
+setBotLinkOpener(openURL)
+// Assistant replies may hold ```openui blocks that render as components; user text stays Markdown.
+const replyParts = (m) => (m.role === 'assistant' ? splitReply(m.text) : [{ kind: 'markdown', text: m.text }])
+const rich = (m) => m.role === 'assistant' && m.text.includes('```openui')
 
 const bot = ref(null)
 const draft = ref('')
@@ -203,7 +210,7 @@ onBeforeUnmount(() => {
               v-for="m in group.messages"
               :key="m.id"
               class="bot-message"
-              :class="[m.role, { failed: m.error }]"
+              :class="[m.role, { failed: m.error, rich: rich(m) }]"
               :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
               <div v-if="m.steps?.length" class="bot-steps">
@@ -217,7 +224,18 @@ onBeforeUnmount(() => {
                   <pre v-if="step.error || step.output">{{ [step.error, step.output].filter(Boolean).join('\n') }}</pre>
                 </details>
               </div>
-              <div v-if="m.text" class="markdown" v-html="renderMarkdown(m.text)" />
+              <template v-if="m.text">
+                <template v-for="(part, i) in replyParts(m)" :key="i">
+                  <div v-if="part.kind === 'markdown'" class="markdown" v-html="renderMarkdown(part.text)" />
+                  <div v-else class="bot-ui">
+                    <Renderer
+                      :response="part.text"
+                      :library="botLibrary"
+                      :is-streaming="m.id === bot.replying && part.open"
+                    />
+                  </div>
+                </template>
+              </template>
               <p v-else-if="m.id === bot.replying" class="bot-typing" :aria-label="`${bot.name} is replying`">
                 <span /><span /><span />
               </p>
@@ -451,6 +469,10 @@ onBeforeUnmount(() => {
   align-self: flex-start;
   background: var(--surface);
   border: 1px solid var(--rule);
+}
+.bot-message.rich {
+  width: 100%;
+  max-width: 100%;
 }
 .bot-message.user {
   align-self: flex-end;

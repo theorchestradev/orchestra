@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -221,6 +222,12 @@ func (b *Bot) SetProfile(p BotProfile) (BotState, error) {
 	return b.changedLocked()
 }
 
+// botUIPrompt teaches the bot the components Orchestra draws for ```openui blocks. It is
+// generated from frontend/src/shared/botUI.js by scripts/BotUIPrompt.mjs.
+//
+//go:embed bot_ui_prompt.txt
+var botUIPrompt string
+
 var botColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
 // systemPromptLocked is the user's prompt, or the default, with the bot's name and computer.
@@ -229,7 +236,7 @@ func (b *Bot) systemPromptLocked() string {
 	if prompt == "" {
 		prompt = BotDefaultPrompt
 	}
-	return "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt
+	return "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + strings.TrimSpace(botUIPrompt)
 }
 
 // SetPaused stops any reply in progress; a paused bot accepts no new messages.

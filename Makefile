@@ -1,3 +1,5 @@
+# @openuidev/lang-core reports installs to its vendor unless this is set; wails runs npm ci.
+export OPENUI_TELEMETRY_DISABLED := 1
 WAILS ?= $(shell command -v wails 2>/dev/null || echo $(shell go env GOPATH)/bin/wails)
 # The Wails CLI must be at least the runtime version in go.mod. Older CLIs bundle
 # golang.org/x/tools versions that cannot load standard library types with newer Go.

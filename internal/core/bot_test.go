@@ -491,7 +491,7 @@ func TestBotProfileShapesTheSystemPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitReply(t, b)
-	if !strings.HasPrefix(systems[0], "Your name is Bot.\n\n"+BotDefaultPrompt) || !strings.Contains(systems[0], "run_command") {
+	if !strings.HasPrefix(systems[0], "Your name is Bot.\n\n"+BotDefaultPrompt) || !strings.Contains(systems[0], "run_command") || !strings.HasSuffix(systems[0], strings.TrimSpace(botUIPrompt)) || !strings.Contains(systems[0], "NewsCard(") {
 		t.Fatalf("default system prompt = %q", systems[0])
 	}
 	s, err := b.SetProfile(BotProfile{Name: "  Ada   Lovelace ", Color: "#3B82F6", Prompt: "  Answer like a pirate.  "})
