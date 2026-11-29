@@ -101,10 +101,19 @@ watch(
     screenTimer = setInterval(refreshScreen, 1000)
   },
 )
+// The screen starts in watching mode; the user's input reaches the desktop only after they
+// take control, so a stray click cannot disturb what the bot is doing.
+const control = ref(false)
+watch(screen, (frame) => frame || (control.value = false))
+function setControl(on) {
+  control.value = on
+  if (on) nextTick(() => document.querySelector('.bot-screen-view')?.focus())
+}
 // The user's clicks, scrolls and keys go to the desktop in order, and the view refreshes
 // right after each so the result shows without waiting for the next poll.
 let inputQueue = Promise.resolve()
 function sendInput(name, input) {
+  if (!control.value) return
   inputQueue = inputQueue
     .then(() => call('BotScreenInput', name, input))
     .then(() => setTimeout(refreshScreen, 150))
@@ -126,6 +135,7 @@ function screenWheel(event) {
   })
 }
 function screenKeydown(event) {
+  if (!control.value) return
   const input = screenKey(event)
   if (!input) return
   event.preventDefault()
@@ -134,6 +144,7 @@ function screenKeydown(event) {
 }
 function toggleScreen(open) {
   screenOpen.value = open
+  control.value = false
   nextTick(() => document.querySelector(open ? '.bot-screen-bar button' : '.bot-show-screen')?.focus())
 }
 
@@ -267,10 +278,11 @@ onBeforeUnmount(() => {
       </header>
       <div
         class="bot-screen-view"
-        :tabindex="screen ? 0 : undefined"
-        :role="screen ? 'application' : undefined"
-        :aria-label="screen ? 'Bot\'s desktop. Click to control it; type while it is focused.' : undefined"
-        @keydown="screen && screenKeydown($event)"
+        :class="{ controlled: control }"
+        :tabindex="control ? 0 : undefined"
+        :role="control ? 'application' : undefined"
+        :aria-label="control ? 'Bot\'s desktop. Clicks, scrolling and typing go to it.' : undefined"
+        @keydown="screenKeydown"
       >
         <img
           v-if="screen"
@@ -309,6 +321,14 @@ onBeforeUnmount(() => {
             </button>
           </template>
         </div>
+      </div>
+      <div v-if="screen" class="bot-screen-mode" role="group" aria-label="Screen Mode">
+        <button :aria-pressed="!control" :class="{ selected: !control }" @click="setControl(false)">
+          <Icon name="eye" :size="13" />Watching
+        </button>
+        <button :aria-pressed="control" :class="{ selected: control }" @click="setControl(true)">
+          <Icon name="cursor.click" :size="13" />Take Control
+        </button>
       </div>
     </section>
     <aside v-else-if="bot" class="bot-panel" aria-label="Bot details">
@@ -597,10 +617,48 @@ onBeforeUnmount(() => {
   border-radius: 16px;
   background: var(--surface);
 }
-.bot-screen-view:focus-visible,
-.bot-screen-view:focus-within {
+.bot-screen-view.controlled {
+  border-color: var(--accent);
+}
+.bot-screen-view.controlled:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
+}
+.bot-screen-view.controlled img {
+  cursor: crosshair;
+}
+.bot-screen-mode {
+  display: flex;
+  align-self: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.bot-screen-mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bot-screen-mode button:hover {
+  color: var(--text);
+}
+.bot-screen-mode button.selected {
+  color: var(--text);
+  background: var(--selection);
+}
+.bot-screen-mode button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .bot-screen-view img {
   cursor: default;

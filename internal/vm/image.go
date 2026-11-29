@@ -312,21 +312,27 @@ umount /proc /sys /dev
 exec /sbin/init
 `
 
-// guestDesktop manages the bot's desktop: a virtual X display with a window manager, installed
-// on the persistent disk the first time it starts.
+// guestDesktop manages the bot's desktop: a virtual X display running Xfce, installed on the
+// persistent disk the first time it starts.
 const guestDesktop = `#!/bin/sh
-export DISPLAY=:0
+export DISPLAY=:0 HOME=/root
 case "$1" in
 start)
 	missing=
-	for tool in Xvfb openbox scrot xdotool xsetroot chromium; do
+	for tool in Xvfb xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-terminal dbus-launch scrot xdotool chromium; do
 		command -v "$tool" >/dev/null || missing=1
 	done
 	if [ -n "$missing" ]; then
-		apk add --no-cache xvfb openbox scrot xdotool xsetroot xterm chromium font-dejavu >/var/log/orchestra-desktop.log 2>&1 || {
+		apk add --no-cache xvfb xfce4 xfce4-terminal dbus-x11 adwaita-icon-theme scrot xdotool chromium font-dejavu >/var/log/orchestra-desktop.log 2>&1 || {
 			tail -n 5 /var/log/orchestra-desktop.log
 			exit 1
 		}
+	fi
+	# Without a saved layout, the panel asks how to set itself up on first start.
+	panel=/root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+	if [ ! -e "$panel" ] && [ -e /etc/xdg/xfce4/panel/default.xml ]; then
+		mkdir -p "${panel%/*}"
+		cp /etc/xdg/xfce4/panel/default.xml "$panel"
 	fi
 	if ! pgrep -x Xvfb >/dev/null; then
 		rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
@@ -337,12 +343,17 @@ start)
 			i=$((i + 1))
 		done
 	fi
-	# openbox paints the root window as it starts, so it sets the background once it is ready.
-	if pgrep -x openbox >/dev/null; then
-		xsetroot -solid '#2e3440' 2>/dev/null
-	else
-		setsid openbox --startup "xsetroot -solid '#2e3440'" </dev/null >/var/log/openbox.log 2>&1 &
+	pkill -x openbox 2>/dev/null
+	if ! pgrep -x xfce4-session >/dev/null; then
+		setsid dbus-launch --exit-with-session xfce4-session </dev/null >/var/log/xfce4-session.log 2>&1 &
 	fi
+	# A browser opened before the window manager is ready would not be maximized.
+	i=0
+	while ! pgrep -x xfwm4 >/dev/null && [ $i -lt 150 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	sleep 1
 	# A browser makes the desktop useful to look at and click from the start.
 	pgrep -x chromium >/dev/null || "$0" open
 	true
