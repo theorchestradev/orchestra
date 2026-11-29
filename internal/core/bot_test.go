@@ -155,8 +155,9 @@ func TestBotReportsErrors(t *testing.T) {
 
 func TestBotStartsNewConversationWhenResumeFails(t *testing.T) {
 	var calls [][]string
-	b, _ := testBot(t, func(_ context.Context, _ string, args []string, _ string, out io.Writer) error {
-		calls = append(calls, args)
+	var prompts []string
+	b, _ := testBot(t, func(_ context.Context, _ string, args []string, prompt string, out io.Writer) error {
+		calls, prompts = append(calls, args), append(prompts, prompt)
 		if slices.Contains(args, "--resume") {
 			return fmt.Errorf("No conversation found with session ID: %s", args[len(args)-1])
 		}
@@ -164,12 +165,18 @@ func TestBotStartsNewConversationWhenResumeFails(t *testing.T) {
 		return nil
 	})
 	b.data.Conversation, b.data.Started = "lost", true
+	b.data.System = botSystemID(b.systemPromptLocked())
+	b.data.Messages = []BotMessage{{ID: "a", Role: "user", Text: "Remember 42"}, {ID: "b", Role: "assistant", Text: "Noted."}}
 	if _, err := b.Send("Hi"); err != nil {
 		t.Fatal(err)
 	}
 	s := waitReply(t, b)
-	if len(calls) != 2 || s.Messages[1].Text != "Fresh" || b.data.Conversation == "lost" || !b.data.Started {
+	if len(calls) != 2 || s.Messages[3].Text != "Fresh" || b.data.Conversation == "lost" || !b.data.Started {
 		t.Fatalf("calls = %q state = %+v data = %+v", calls, s, b.data)
+	}
+	// The resumed turn sends only the message; the new session gets the earlier ones too.
+	if prompts[0] != "Hi" || !strings.Contains(prompts[1], "User: Remember 42\n\nYou: Noted.") || !strings.HasSuffix(prompts[1], "</history>\n\nHi") {
+		t.Fatalf("prompts = %q", prompts)
 	}
 }
 
@@ -523,5 +530,42 @@ func TestBotProfileShapesTheSystemPrompt(t *testing.T) {
 		if _, err := b.SetProfile(p); err == nil {
 			t.Errorf("SetProfile(%.20v) accepted", p)
 		}
+	}
+}
+
+func TestBotStartsNewSessionWhenSystemPromptChanges(t *testing.T) {
+	var calls [][]string
+	var prompts []string
+	b, _ := testBot(t, func(_ context.Context, _ string, args []string, prompt string, out io.Writer) error {
+		calls, prompts = append(calls, args), append(prompts, prompt)
+		io.WriteString(out, streamDelta("Ok"))
+		return nil
+	})
+	send := func(text string) {
+		t.Helper()
+		if _, err := b.Send(text); err != nil {
+			t.Fatal(err)
+		}
+		waitReply(t, b)
+	}
+	send("One")
+	send("Two")
+	first := b.data.Conversation
+	if !slices.Contains(calls[1], "--resume") || prompts[1] != "Two" {
+		t.Fatalf("second turn = %q %q", calls[1], prompts[1])
+	}
+	if _, err := b.SetProfile(BotProfile{Name: "Ada"}); err != nil {
+		t.Fatal(err)
+	}
+	send("Three")
+	if slices.Contains(calls[2], "--resume") || b.data.Conversation == first {
+		t.Fatalf("a changed system prompt resumed the old session: %q", calls[2])
+	}
+	if !strings.Contains(prompts[2], "User: One\n\nYou: Ok\n\nUser: Two\n\nYou: Ok\n</history>\n\nThree") {
+		t.Fatalf("history prompt = %q", prompts[2])
+	}
+	send("Four")
+	if !slices.Contains(calls[3], "--resume") || prompts[3] != "Four" {
+		t.Fatalf("the new session did not resume: %q %q", calls[3], prompts[3])
 	}
 }

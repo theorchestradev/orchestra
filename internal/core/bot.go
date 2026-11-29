@@ -3,7 +3,9 @@ package core
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -80,6 +82,9 @@ type botFile struct {
 	Conversation string `json:"conversation,omitempty"`
 	// Started is set once Claude Code has saved Conversation, so the next turn resumes it.
 	Started bool `json:"started,omitempty"`
+	// System identifies the system prompt Conversation started with. Claude Code keeps a
+	// session's first system prompt when it resumes, so a different one needs a new session.
+	System string `json:"system,omitempty"`
 }
 
 // botRun runs one Claude Code turn and writes its stream-json output; tests replace it.
@@ -287,8 +292,17 @@ func (b *Bot) Send(text string) (BotState, error) {
 	if b.replying != "" {
 		return BotState{}, errors.New("Wait for the current reply or stop it.")
 	}
-	if b.data.Conversation == "" {
+	system := b.systemPromptLocked()
+	systemID := botSystemID(system)
+	if b.data.Conversation == "" || (b.data.Started && b.data.System != systemID) {
 		b.data.Conversation, b.data.Started = uuid.NewString(), false
+	}
+	// A new session starts with the earlier messages, so the bot keeps the conversation's
+	// context after its name or prompt changes, or after Claude Code loses the session.
+	fresh := botHistoryPrompt(b.data.Messages, text)
+	prompt := text
+	if !b.data.Started {
+		prompt, b.data.System = fresh, systemID
 	}
 	now := time.Now().UnixMilli()
 	b.data.Messages = append(b.data.Messages,
@@ -313,7 +327,7 @@ func (b *Bot) Send(text string) (BotState, error) {
 		b.replying, b.cancel, b.done = "", nil, nil
 		return BotState{}, err
 	}
-	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, system: b.systemPromptLocked(), prompt: text, tools: tools}
+	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, system: system, prompt: prompt, fresh: fresh, tools: tools}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
 }
@@ -324,6 +338,7 @@ type botTurn struct {
 	model        string
 	system       string // The system prompt, sent with every turn so changes apply right away.
 	prompt       string
+	fresh        string // The prompt with earlier messages, for when the session is lost.
 	tools        string // MCP config for the computer; "" leaves the bot without tools.
 }
 
@@ -350,6 +365,51 @@ func (t botTurn) args() []string {
 	return args
 }
 
+func botSystemID(system string) string {
+	sum := sha256.Sum256([]byte(system))
+	return hex.EncodeToString(sum[:8])
+}
+
+const (
+	botHistoryMessages    = 40
+	botHistoryMessageSize = 2 << 10
+	botHistorySize        = 32 << 10
+)
+
+// botHistoryPrompt puts the recent messages before text, trimmed to fit, for a new session.
+func botHistoryPrompt(messages []BotMessage, text string) string {
+	var parts []string
+	size := 0
+	for i := len(messages) - 1; i >= 0 && len(parts) < botHistoryMessages; i-- {
+		m := messages[i]
+		body := strings.TrimSpace(m.Text)
+		if body == "" {
+			continue
+		}
+		if len(body) > botHistoryMessageSize {
+			cut := botHistoryMessageSize
+			for cut > 0 && !utf8RuneStart(body[cut]) {
+				cut--
+			}
+			body = body[:cut] + "…"
+		}
+		who := "User"
+		if m.Role == "assistant" {
+			who = "You"
+		}
+		entry := who + ": " + body
+		if size += len(entry); size > botHistorySize {
+			break
+		}
+		parts = append(parts, entry)
+	}
+	if len(parts) == 0 {
+		return text
+	}
+	slices.Reverse(parts)
+	return "Earlier messages in this conversation, for context:\n\n<history>\n" + strings.Join(parts, "\n\n") + "\n</history>\n\n" + text
+}
+
 func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan struct{}) {
 	defer close(done)
 	var text strings.Builder
@@ -369,7 +429,7 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 	result, err := b.turn(ctx, turn, write)
 	// Claude Code may have lost the conversation; start a new one rather than fail every turn.
 	if err != nil && turn.resume && text.Len() == 0 && claudeAgent.ResumeFailed.MatchString(err.Error()) {
-		turn.conversation, turn.resume = uuid.NewString(), false
+		turn.conversation, turn.resume, turn.prompt = uuid.NewString(), false, turn.fresh
 		result, err = b.turn(ctx, turn, write)
 	}
 	b.mu.Lock()

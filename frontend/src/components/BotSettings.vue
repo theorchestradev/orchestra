@@ -143,8 +143,8 @@ onBeforeUnmount(() => stop?.())
           <div>
             <label for="bot-prompt">System Prompt</label>
             <p class="muted caption">
-              Sent with every message, so a change applies to the next reply. Orchestra always adds the bot's name and
-              how to use its computer.
+              A change applies from the next message, which starts a new Claude Code session with the recent messages as
+              context. Orchestra always adds the bot's name, how to use its computer and the cards it can draw.
             </p>
           </div>
           <textarea
