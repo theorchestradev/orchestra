@@ -969,3 +969,9 @@ func (a *App) BotScreen() (string, error) {
 	}
 	return a.bot.Screen(a.ctx)
 }
+func (a *App) BotScreenInput(name string, input core.BotInput) error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	return a.bot.ScreenInput(a.ctx, name, input)
+}

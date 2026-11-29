@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
-import { botGroups, botStatus, computerLabel, stepStatus } from '../shared/bot'
+import { botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
 import Icon from './Icon.vue'
 
 const bot = ref(null)
@@ -101,6 +101,37 @@ watch(
     screenTimer = setInterval(refreshScreen, 1000)
   },
 )
+// The user's clicks, scrolls and keys go to the desktop in order, and the view refreshes
+// right after each so the result shows without waiting for the next poll.
+let inputQueue = Promise.resolve()
+function sendInput(name, input) {
+  inputQueue = inputQueue
+    .then(() => call('BotScreenInput', name, input))
+    .then(() => setTimeout(refreshScreen, 150))
+    .catch((e) => (error.value = String(e?.message || e)))
+}
+function screenClick(event, button = 'left') {
+  sendInput('click', { ...screenPoint(event, event.currentTarget), button })
+}
+let wheel = 0
+function screenWheel(event) {
+  wheel += event.deltaY
+  const steps = Math.trunc(wheel / 60)
+  if (!steps) return
+  wheel -= steps * 60
+  sendInput('scroll', {
+    ...screenPoint(event, event.currentTarget),
+    direction: steps > 0 ? 'down' : 'up',
+    amount: Math.min(Math.abs(steps), 10),
+  })
+}
+function screenKeydown(event) {
+  const input = screenKey(event)
+  if (!input) return
+  event.preventDefault()
+  event.stopPropagation()
+  sendInput(input.name, input.input)
+}
 function toggleScreen(open) {
   screenOpen.value = open
   nextTick(() => document.querySelector(open ? '.bot-screen-bar button' : '.bot-show-screen')?.focus())
@@ -234,8 +265,23 @@ onBeforeUnmount(() => {
           <Icon name="xmark" :size="14" />
         </button>
       </header>
-      <div class="bot-screen-view">
-        <img v-if="screen" :src="screen" alt="The bot's desktop" />
+      <div
+        class="bot-screen-view"
+        :tabindex="screen ? 0 : undefined"
+        :role="screen ? 'application' : undefined"
+        :aria-label="screen ? 'Bot\'s desktop. Click to control it; type while it is focused.' : undefined"
+        @keydown="screen && screenKeydown($event)"
+      >
+        <img
+          v-if="screen"
+          :src="screen"
+          alt=""
+          draggable="false"
+          @click="screenClick($event)"
+          @contextmenu.prevent="screenClick($event, 'right')"
+          @auxclick.prevent="$event.button === 1 && screenClick($event, 'middle')"
+          @wheel.prevent="screenWheel"
+        />
         <div v-else class="bot-screen-empty">
           <template v-if="['preparing', 'starting'].includes(bot.computer.status) || bot.desktop.status === 'starting'">
             <span class="spinner" />
@@ -551,7 +597,14 @@ onBeforeUnmount(() => {
   border-radius: 16px;
   background: var(--surface);
 }
+.bot-screen-view:focus-visible,
+.bot-screen-view:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
 .bot-screen-view img {
+  cursor: default;
+  user-select: none;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;

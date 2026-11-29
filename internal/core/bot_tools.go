@@ -84,7 +84,8 @@ func toolImage(text string, image []byte) map[string]any {
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9_+]+( [A-Za-z0-9_+]+)*$`)
 
-type toolArguments struct {
+// BotInput carries a tool call's arguments, or the user's input on the screen view.
+type BotInput struct {
 	Command   string `json:"command"`
 	Timeout   int    `json:"timeout"`
 	X         *int   `json:"x"`
@@ -98,7 +99,7 @@ type toolArguments struct {
 }
 
 // desktopAction turns a desktop tool call into its step label and xdotool command.
-func desktopAction(name string, a toolArguments) (string, string, error) {
+func desktopAction(name string, a BotInput) (string, string, error) {
 	at := func() (string, error) {
 		if a.X == nil || a.Y == nil || *a.X < 0 || *a.Y < 0 || *a.X > 10000 || *a.Y > 10000 {
 			return "", errors.New("Provide x and y in screenshot pixels.")
@@ -168,8 +169,8 @@ func truncateLabel(s string) string {
 
 func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any {
 	var params struct {
-		Name      string        `json:"name"`
-		Arguments toolArguments `json:"arguments"`
+		Name      string   `json:"name"`
+		Arguments BotInput `json:"arguments"`
 	}
 	if json.Unmarshal(raw, &params) != nil {
 		return toolText("Unreadable tool call.", true)
@@ -306,6 +307,27 @@ func (b *Bot) setDesktop(s vm.State) {
 func (b *Bot) StartDesktop() BotState {
 	go func() { _ = b.ensureDesktop(b.ctx) }()
 	return b.Snapshot()
+}
+
+// ScreenInput replays the user's click, scroll or key from the screen view on the desktop.
+func (b *Bot) ScreenInput(ctx context.Context, name string, input BotInput) error {
+	b.mu.Lock()
+	running := b.desktopState.Status == vm.Running
+	b.mu.Unlock()
+	if !running {
+		return errors.New("The desktop is off.")
+	}
+	_, command, err := desktopAction(name, input)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	res, err := b.computer.Exec(ctx, command, 10*time.Second)
+	if err == nil && res.Exit != 0 {
+		err = errors.New(strings.TrimSpace(res.Output))
+	}
+	return err
 }
 
 // Screen returns the desktop as a JPEG data URL for the live view, or "" while it is off.

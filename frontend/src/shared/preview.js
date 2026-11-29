@@ -545,6 +545,7 @@ export const backend = {
           '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#2e3440"/><rect x="80" y="60" width="1120" height="680" rx="8" fill="#eceff4"/><rect x="80" y="60" width="1120" height="44" rx="8" fill="#d8dee9"/><text x="640" y="420" font-family="sans-serif" font-size="32" text-anchor="middle" fill="#2e3440">Synthetic desktop preview</text></svg>',
         )
       : '',
+  BotScreenInput: () => {},
   StopBotComputer: () => {
     bot.desktop = { status: 'off' }
     bot.computer = { status: 'off' }

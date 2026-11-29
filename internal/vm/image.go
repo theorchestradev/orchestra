@@ -337,8 +337,14 @@ start)
 			i=$((i + 1))
 		done
 	fi
-	pgrep -x openbox >/dev/null || setsid openbox </dev/null >/var/log/openbox.log 2>&1 &
-	xsetroot -solid '#2e3440' 2>/dev/null
+	# openbox paints the root window as it starts, so it sets the background once it is ready.
+	if pgrep -x openbox >/dev/null; then
+		xsetroot -solid '#2e3440' 2>/dev/null
+	else
+		setsid openbox --startup "xsetroot -solid '#2e3440'" </dev/null >/var/log/openbox.log 2>&1 &
+	fi
+	# A browser makes the desktop useful to look at and click from the start.
+	pgrep -x chromium >/dev/null || "$0" open
 	true
 	;;
 open)

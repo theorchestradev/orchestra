@@ -34,3 +34,28 @@ test('computer and command labels', () => {
   assert.equal(stepStatus({ exit: 2 }), 'Exit 2')
   assert.equal(stepStatus({ exit: 0 }), '')
 })
+
+test('screen keys become desktop input', async () => {
+  const { screenKey } = await import('../src/shared/bot.js')
+  const key = (key, mods = {}) => screenKey({ key, ...mods })
+  assert.deepEqual(key('a'), { name: 'type_text', input: { text: 'a' } })
+  assert.deepEqual(key('Ç'), { name: 'type_text', input: { text: 'Ç' } })
+  assert.deepEqual(key('Enter'), { name: 'press_keys', input: { keys: 'Return' } })
+  assert.deepEqual(key('ArrowLeft', { shiftKey: true }), { name: 'press_keys', input: { keys: 'shift+Left' } })
+  assert.deepEqual(key('c', { metaKey: true }), { name: 'press_keys', input: { keys: 'ctrl+c' } })
+  assert.deepEqual(key('T', { ctrlKey: true, shiftKey: true }), { name: 'press_keys', input: { keys: 'ctrl+shift+t' } })
+  assert.deepEqual(key('F5'), { name: 'press_keys', input: { keys: 'F5' } })
+  assert.equal(key('Tab'), null)
+  assert.equal(key('Shift'), null)
+  assert.equal(key('å', { altKey: true }), null)
+  assert.equal(key('a', { isComposing: true }), null)
+})
+
+test('screen points scale to desktop pixels', async () => {
+  const { screenPoint } = await import('../src/shared/bot.js')
+  assert.deepEqual(screenPoint({ offsetX: 320, offsetY: 200 }, { naturalWidth: 1280, clientWidth: 640 }), {
+    x: 640,
+    y: 400,
+  })
+  assert.deepEqual(screenPoint({ offsetX: -2, offsetY: 5 }, { naturalWidth: 0, clientWidth: 0 }), { x: 0, y: 5 })
+})

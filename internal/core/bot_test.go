@@ -389,16 +389,16 @@ func TestDesktopActions(t *testing.T) {
 	x, y := 640, 400
 	for _, test := range []struct {
 		name  string
-		args  toolArguments
+		args  BotInput
 		label string
 		cmd   string
 	}{
-		{"click", toolArguments{X: &x, Y: &y}, "Click at 640, 400", "xdotool mousemove --sync 640 400 click 1"},
-		{"click", toolArguments{X: &x, Y: &y, Double: true}, "Double-click at 640, 400", "xdotool mousemove --sync 640 400 click --repeat 2 --delay 120 1"},
-		{"click", toolArguments{X: &x, Y: &y, Button: "right"}, "Right-click at 640, 400", "xdotool mousemove --sync 640 400 click 3"},
-		{"type_text", toolArguments{Text: "it's $HOME"}, "Type “it's $HOME”", `xdotool type --delay 12 -- 'it'\''s $HOME'`},
-		{"press_keys", toolArguments{Keys: "ctrl+l Return"}, "Press ctrl+l Return", "xdotool key --delay 60 -- ctrl+l Return"},
-		{"scroll", toolArguments{X: &x, Y: &y, Direction: "down"}, "Scroll down", "xdotool mousemove --sync 640 400 click --repeat 5 --delay 40 5"},
+		{"click", BotInput{X: &x, Y: &y}, "Click at 640, 400", "xdotool mousemove --sync 640 400 click 1"},
+		{"click", BotInput{X: &x, Y: &y, Double: true}, "Double-click at 640, 400", "xdotool mousemove --sync 640 400 click --repeat 2 --delay 120 1"},
+		{"click", BotInput{X: &x, Y: &y, Button: "right"}, "Right-click at 640, 400", "xdotool mousemove --sync 640 400 click 3"},
+		{"type_text", BotInput{Text: "it's $HOME"}, "Type “it's $HOME”", `xdotool type --delay 12 -- 'it'\''s $HOME'`},
+		{"press_keys", BotInput{Keys: "ctrl+l Return"}, "Press ctrl+l Return", "xdotool key --delay 60 -- ctrl+l Return"},
+		{"scroll", BotInput{X: &x, Y: &y, Direction: "down"}, "Scroll down", "xdotool mousemove --sync 640 400 click --repeat 5 --delay 40 5"},
 	} {
 		label, cmd, err := desktopAction(test.name, test.args)
 		if err != nil || label != test.label || cmd != test.cmd {
@@ -407,13 +407,13 @@ func TestDesktopActions(t *testing.T) {
 	}
 	for _, bad := range []struct {
 		name string
-		args toolArguments
+		args BotInput
 	}{
-		{"click", toolArguments{X: &x}},
-		{"click", toolArguments{X: &x, Y: &y, Button: "side"}},
-		{"press_keys", toolArguments{Keys: "ctrl+l; rm -rf /"}},
-		{"type_text", toolArguments{}},
-		{"scroll", toolArguments{X: &x, Y: &y, Direction: "left"}},
+		{"click", BotInput{X: &x}},
+		{"click", BotInput{X: &x, Y: &y, Button: "side"}},
+		{"press_keys", BotInput{Keys: "ctrl+l; rm -rf /"}},
+		{"type_text", BotInput{}},
+		{"scroll", BotInput{X: &x, Y: &y, Direction: "left"}},
 	} {
 		if _, _, err := desktopAction(bad.name, bad.args); err == nil {
 			t.Errorf("%s %+v accepted", bad.name, bad.args)
@@ -464,5 +464,18 @@ func TestBotDrivesTheDesktop(t *testing.T) {
 	}
 	if screen, _ := b.Screen(t.Context()); screen != "" {
 		t.Fatal("no screen while the desktop is off")
+	}
+	if err := b.ScreenInput(t.Context(), "press_keys", BotInput{Keys: "Return"}); err == nil {
+		t.Fatal("input needs the desktop")
+	}
+	b.setDesktop(vm.State{Status: vm.Running})
+	if err := b.ScreenInput(t.Context(), "press_keys", BotInput{Keys: "ctrl+c"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ScreenInput(t.Context(), "press_keys", BotInput{Keys: "x; reboot"}); err == nil {
+		t.Fatal("unsafe keys accepted")
+	}
+	if last := computer.commands[len(computer.commands)-1]; last != "xdotool key --delay 60 -- ctrl+c@10s" {
+		t.Fatalf("last command = %q", last)
 	}
 }
