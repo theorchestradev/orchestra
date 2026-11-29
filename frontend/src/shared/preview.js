@@ -528,6 +528,10 @@ export const backend = {
     bot.computer = { status: 'running' }
     return botChanged()
   },
+  EraseBotComputer: () => {
+    bot.computer = { status: 'off' }
+    return botChanged()
+  },
   StopBotComputer: () => {
     bot.computer = { status: 'off' }
     return botChanged()

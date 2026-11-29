@@ -951,3 +951,9 @@ func (a *App) StopBotComputer() (core.BotState, error) {
 	}
 	return a.bot.StopComputer(), nil
 }
+func (a *App) EraseBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.EraseComputer()
+}

@@ -269,6 +269,10 @@ func (f *fakeComputer) Start() <-chan struct{} {
 	return ready
 }
 func (f *fakeComputer) Stop() { f.mu.Lock(); f.stopped++; f.mu.Unlock() }
+func (f *fakeComputer) Erase() error {
+	f.Stop()
+	return nil
+}
 func (f *fakeComputer) Exec(_ context.Context, command string, timeout time.Duration) (agent.Response, error) {
 	f.mu.Lock()
 	f.commands = append(f.commands, fmt.Sprintf("%s@%s", command, timeout))

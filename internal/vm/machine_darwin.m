@@ -20,8 +20,8 @@ static char *copyMessage(NSError *error, const char *fallback) {
   return strdup(text ? text : fallback);
 }
 
-char *orchestraComputerCreate(const char *kernel, const char *initrd, const char *commandLine, int cpus,
-                              unsigned long long memory, int console, void **out) {
+char *orchestraComputerCreate(const char *kernel, const char *initrd, const char *commandLine, const char *disk,
+                              int cpus, unsigned long long memory, int console, void **out) {
   @autoreleasepool {
     VZLinuxBootLoader *loader =
         [[VZLinuxBootLoader alloc] initWithKernelURL:[NSURL fileURLWithPath:@(kernel)]];
@@ -39,6 +39,14 @@ char *orchestraComputerCreate(const char *kernel, const char *initrd, const char
                                                                           fileHandleForWriting:output];
     config.serialPorts = @[ serial ];
 
+    NSError *error = nil;
+    VZDiskImageStorageDeviceAttachment *storage =
+        [[VZDiskImageStorageDeviceAttachment alloc] initWithURL:[NSURL fileURLWithPath:@(disk)]
+                                                       readOnly:NO
+                                                          error:&error];
+    if (!storage) return copyMessage(error, "The computer's disk is unreadable.");
+    config.storageDevices = @[ [[VZVirtioBlockDeviceConfiguration alloc] initWithAttachment:storage] ];
+
     VZVirtioNetworkDeviceConfiguration *network = [[VZVirtioNetworkDeviceConfiguration alloc] init];
     network.attachment = [[VZNATNetworkDeviceAttachment alloc] init];
     network.MACAddress = [VZMACAddress randomLocallyAdministeredAddress];
@@ -46,7 +54,6 @@ char *orchestraComputerCreate(const char *kernel, const char *initrd, const char
     config.entropyDevices = @[ [[VZVirtioEntropyDeviceConfiguration alloc] init] ];
     config.socketDevices = @[ [[VZVirtioSocketDeviceConfiguration alloc] init] ];
 
-    NSError *error = nil;
     if (![config validateWithError:&error]) {
       return copyMessage(error, "The virtual machine configuration is invalid.");
     }

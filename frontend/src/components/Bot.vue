@@ -59,6 +59,13 @@ function composerKey(event) {
     send()
   }
 }
+// Erasing deletes everything the bot installed, so it takes a second click.
+const confirmErase = ref(false)
+async function erase() {
+  if (!confirmErase.value) return (confirmErase.value = true)
+  confirmErase.value = false
+  await run(() => call('EraseBotComputer'))
+}
 function linkClick(event) {
   const link = event.target.closest('a')
   if (!link) return
@@ -200,6 +207,14 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
           @click="run(() => call(bot.computer.status === 'running' ? 'StopBotComputer' : 'StartBotComputer'))"
         >
           {{ bot.computer.status === 'running' ? 'Turn Off' : 'Turn On' }}
+        </button>
+        <button
+          class="standard-button destructive"
+          :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
+          @click="erase"
+          @blur="confirmErase = false"
+        >
+          {{ confirmErase ? 'Confirm Erase' : 'Erase Computer…' }}
         </button>
       </section>
       <label class="bot-field">

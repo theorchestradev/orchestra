@@ -41,6 +41,7 @@ type BotStep struct {
 type botComputer interface {
 	Start() <-chan struct{}
 	Stop()
+	Erase() error
 	Exec(ctx context.Context, command string, timeout time.Duration) (agent.Response, error)
 }
 
@@ -70,6 +71,15 @@ func (b *Bot) StartComputer() BotState {
 func (b *Bot) StopComputer() BotState {
 	b.computer.Stop()
 	return b.Snapshot()
+}
+
+// EraseComputer deletes the computer's disk; a reply in progress is stopped first.
+func (b *Bot) EraseComputer() (BotState, error) {
+	b.Stop()
+	if err := b.computer.Erase(); err != nil {
+		return BotState{}, err
+	}
+	return b.Snapshot(), nil
 }
 
 // Close stops the reply, the tool server and the computer when Orchestra quits.

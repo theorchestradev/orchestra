@@ -33,4 +33,16 @@ func TestBootComputer(t *testing.T) {
 	if res.Exit != 0 || !strings.Contains(res.Output, "Linux aarch64") || !strings.Contains(res.Output, "online") {
 		t.Fatalf("unexpected result %+v", res)
 	}
+	// What the bot writes survives a restart on the persistent disk.
+	if res, err = c.Exec(ctx, "findmnt -n -o SOURCE,FSTYPE / || mount | grep ' / '; date > /root/persist.txt", 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("root: %s", res.Output)
+	c.Stop()
+	res, err = c.Exec(ctx, "cat /root/persist.txt", 30*time.Second)
+	if err != nil || res.Exit != 0 || res.Output == "" {
+		console, _ := os.ReadFile(dir + "/console.log")
+		t.Fatalf("after restart: %+v %v\nconsole:\n%s", res, err, console)
+	}
+	t.Logf("states: %q", states)
 }

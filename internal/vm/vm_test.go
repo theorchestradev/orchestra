@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -139,6 +141,9 @@ func TestModulesIncludeDependencies(t *testing.T) {
 			"kernel/net/vmw_vsock/vmw_vsock_virtio_transport.ko.gz: kernel/net/vmw_vsock/vsock.ko.gz",
 			"kernel/net/vmw_vsock/vsock.ko.gz:",
 			"kernel/drivers/char/hw_random/virtio-rng.ko.gz:",
+			"kernel/drivers/block/virtio_blk.ko.gz:",
+			"kernel/fs/ext4/ext4.ko.gz: kernel/fs/jbd2/jbd2.ko.gz",
+			"kernel/fs/jbd2/jbd2.ko.gz:",
 			"kernel/unused.ko.gz:",
 		}, "\n")),
 	}
@@ -156,7 +161,7 @@ func TestModulesIncludeDependencies(t *testing.T) {
 	if _, ok := got[root+"kernel/unused.ko.gz"]; ok {
 		t.Fatal("unneeded module copied")
 	}
-	for _, name := range []string{"kernel/net/core/failover.ko.gz", "kernel/net/vmw_vsock/vsock.ko.gz", "kernel/drivers/char/hw_random/virtio-rng.ko.gz"} {
+	for _, name := range []string{"kernel/fs/jbd2/jbd2.ko.gz", "kernel/net/core/failover.ko.gz", "kernel/net/vmw_vsock/vsock.ko.gz", "kernel/drivers/char/hw_random/virtio-rng.ko.gz"} {
 		if _, ok := got[root+name]; !ok {
 			t.Fatalf("missing %s", name)
 		}
@@ -195,6 +200,9 @@ func (f *fakeMachine) Connect(uint32) (net.Conn, error) {
 			return
 		}
 		agent.Write(guest, agent.Response{Output: "ran " + req.Command + " " + strconv.Itoa(req.Timeout), Exit: 0})
+		if strings.Contains(req.Command, "poweroff") {
+			f.Stop()
+		}
 	}()
 	return host, nil
 }
@@ -217,7 +225,7 @@ func testComputer(t *testing.T, m *fakeMachine, prepareErr error) (*Computer, *[
 		progress("Downloading Linux…")
 		return Image{}, prepareErr
 	}
-	c.boot = func(Image, string) (machine, error) { return m, nil }
+	c.boot = func(Image, string, string) (machine, error) { return m, nil }
 	return c, &states
 }
 
@@ -237,6 +245,15 @@ func TestComputerStartsOnDemandAndStops(t *testing.T) {
 	c.Stop()
 	if c.State().Status != Off || strings.Join(*states, ",") != "preparing,preparing,starting,running,off" {
 		t.Fatalf("states = %q", *states)
+	}
+	if info, err := os.Stat(filepath.Join(c.dir, "disk.img")); err != nil || info.Size() != DiskSize {
+		t.Fatalf("disk: %v %v", info, err)
+	}
+	if err := c.Erase(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "disk.img")); !os.IsNotExist(err) {
+		t.Fatal("erase must delete the disk")
 	}
 }
 

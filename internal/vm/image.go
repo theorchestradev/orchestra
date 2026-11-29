@@ -31,12 +31,12 @@ const (
 	alpineMirror = "https://dl-cdn.alpinelinux.org/alpine/"
 	alpineBranch = "v3.24"
 	alpineArch   = "aarch64"
-	// CommandLine boots straight into busybox init from the initramfs.
-	CommandLine = "console=hvc0 rdinit=/sbin/init"
+	// CommandLine starts guestStage, which boots from the persistent disk.
+	CommandLine = "console=hvc0 rdinit=/init"
 )
 
 // guestModules are loaded at boot; their dependencies come from modules.dep.
-var guestModules = []string{"virtio_net", "af_packet", "vmw_vsock_virtio_transport", "virtio-rng"}
+var guestModules = []string{"virtio_net", "af_packet", "vmw_vsock_virtio_transport", "virtio-rng", "virtio_blk", "ext4"}
 
 type Image struct {
 	Kernel string `json:"kernel"`
@@ -78,8 +78,7 @@ func fetchAll(ctx context.Context, url string, limit int64) ([]byte, error) {
 // Prepare returns a ready image in dir, building one when the guest agent changed or none
 // exists. Building needs the network; an existing image starts offline.
 func Prepare(ctx context.Context, dir string, guest []byte, progress func(string)) (Image, error) {
-	sum := sha256.Sum256(guest)
-	guestKey := hex.EncodeToString(sum[:8])
+	guestKey := recipeKey(guest)
 	var image Image
 	if raw, err := os.ReadFile(filepath.Join(dir, "image.json")); err == nil && json.Unmarshal(raw, &image) == nil && strings.HasSuffix(image.Key, "/"+guestKey) {
 		if _, err := os.Stat(image.Kernel); err == nil {
@@ -256,10 +255,66 @@ func unzboot(kernel []byte) ([]byte, error) {
 	return image, nil
 }
 
+// recipeKey changes whenever what the app puts in the image changes, so an update rebuilds it.
+func recipeKey(guest []byte) string {
+	h := sha256.New()
+	h.Write(guest)
+	for _, part := range append([]string{guestStage, guestInit, guestInittab}, guestModules...) {
+		h.Write([]byte{0})
+		h.Write([]byte(part))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// guestStage is the initramfs's /init. It formats the computer's disk on first use, copies
+// Linux onto it, refreshes Orchestra's own files there on every boot, and switches to it.
+// Without a usable disk, the computer runs from memory.
+const guestStage = `#!/bin/sh
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+modprobe virtio_blk
+modprobe ext4
+# The ext2/3/4 superblock magic is 0xEF53 at byte 1080; anything else is a new disk.
+if [ -b /dev/vda ] && [ "$(dd if=/dev/vda bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" != "53ef" ]; then
+	echo "orchestra: formatting the disk"
+	modprobe virtio_net
+	modprobe af_packet
+	ip link set lo up
+	ip link set eth0 up
+	udhcpc -i eth0 -q -n -t 10 -T 2 && apk add --no-cache e2fsprogs && mkfs.ext4 -q -L orchestra /dev/vda
+	ip addr flush dev eth0
+	ip link set eth0 down
+fi
+mkdir -p /newroot
+if [ -b /dev/vda ] && mount -t ext4 /dev/vda /newroot; then
+	if [ ! -e /newroot/etc/orchestra-root ]; then
+		echo "orchestra: copying Linux to the disk"
+		for entry in /*; do
+			case "$entry" in
+			/proc | /sys | /dev | /newroot) mkdir -p "/newroot$entry" ;;
+			*) cp -a "$entry" /newroot/ ;;
+			esac
+		done
+		touch /newroot/etc/orchestra-root
+	fi
+	cp /usr/bin/orchestra-guest /newroot/usr/bin/orchestra-guest
+	cp /etc/inittab /etc/orchestra-init /newroot/etc/
+	rm -rf /newroot/lib/modules
+	cp -a /lib/modules /newroot/lib/
+	umount /proc /sys /dev
+	exec switch_root /newroot /sbin/init
+fi
+echo "orchestra: running from memory"
+umount /proc /sys /dev
+exec /sbin/init
+`
+
 const guestInit = `#!/bin/sh
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
+mount -o remount,rw /
 mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
@@ -323,6 +378,7 @@ func buildInitrd(rootfs []byte, modules map[string][]byte, guest []byte) ([]byte
 	}
 	c.File("etc/inittab", 0o644, []byte(guestInittab))
 	c.File("etc/hostname", 0o644, []byte("computer\n"))
+	c.File("init", 0o755, []byte(guestStage))
 	c.File("etc/orchestra-init", 0o755, []byte(fmt.Sprintf(guestInit, strings.Join(guestModules, " "))))
 	c.Dir("root", 0o700)
 	c.File("usr/bin/orchestra-guest", 0o755, guest)

@@ -6,8 +6,8 @@ package vm
 #cgo CFLAGS: -fobjc-arc
 #cgo LDFLAGS: -framework Virtualization -framework Foundation
 #include <stdlib.h>
-char *orchestraComputerCreate(const char *kernel, const char *initrd, const char *commandLine, int cpus,
-                              unsigned long long memory, int console, void **out);
+char *orchestraComputerCreate(const char *kernel, const char *initrd, const char *commandLine, const char *disk,
+                              int cpus, unsigned long long memory, int console, void **out);
 char *orchestraComputerStart(void *handle);
 int orchestraComputerRunning(void *handle);
 int orchestraComputerRequestStop(void *handle);
@@ -45,7 +45,7 @@ func takeMessage(message *C.char) error {
 	return errors.New("macOS could not start the bot's computer: " + text)
 }
 
-func boot(image Image, consolePath string) (machine, error) {
+func boot(image Image, consolePath, diskPath string) (machine, error) {
 	console, err := os.OpenFile(consolePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return nil, err
@@ -60,8 +60,10 @@ func boot(image Image, consolePath string) (machine, error) {
 	defer C.free(unsafe.Pointer(kernel))
 	defer C.free(unsafe.Pointer(initrd))
 	defer C.free(unsafe.Pointer(commandLine))
+	disk := C.CString(diskPath)
+	defer C.free(unsafe.Pointer(disk))
 	m := &vzMachine{done: make(chan struct{})}
-	if err := takeMessage(C.orchestraComputerCreate(kernel, initrd, commandLine, 2, 2<<30, C.int(fd), &m.handle)); err != nil {
+	if err := takeMessage(C.orchestraComputerCreate(kernel, initrd, commandLine, disk, 2, 2<<30, C.int(fd), &m.handle)); err != nil {
 		return nil, err
 	}
 	if err := takeMessage(C.orchestraComputerStart(m.handle)); err != nil {

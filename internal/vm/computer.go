@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -25,6 +26,9 @@ type State struct {
 	Message string `json:"message,omitempty"`
 }
 
+// DiskSize is the persistent disk's capacity; the file only uses what Linux writes.
+const DiskSize = 32 << 30
+
 // machine is a booted virtual machine.
 type machine interface {
 	Connect(port uint32) (net.Conn, error)
@@ -41,7 +45,7 @@ type Computer struct {
 	machine machine
 	ready   chan struct{} // Closed when the current start attempt ends.
 	cancel  context.CancelFunc
-	boot    func(Image, string) (machine, error)
+	boot    func(image Image, console, disk string) (machine, error)
 	guest   func() ([]byte, error)
 	prepare func(context.Context, string, []byte, func(string)) (Image, error)
 }
@@ -134,13 +138,18 @@ func (c *Computer) bootGuest(ctx context.Context) (machine, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	disk := filepath.Join(c.dir, "disk.img")
+	if err := ensureDisk(disk); err != nil {
+		return nil, err
+	}
 	c.set(State{Status: Starting, Message: "Starting Linux…"})
-	m, err := c.boot(image, filepath.Join(c.dir, "console.log"))
+	m, err := c.boot(image, filepath.Join(c.dir, "console.log"), disk)
 	if err != nil {
 		return nil, err
 	}
-	// The agent answers once init has loaded the drivers and brought up the network.
-	deadline := time.Now().Add(90 * time.Second)
+	// The agent answers once init has loaded the drivers and brought up the network. The
+	// first boot also formats the disk and copies Linux onto it.
+	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		if err := ping(m); err == nil {
 			return m, nil
@@ -172,7 +181,49 @@ func ping(m machine) error {
 	return agent.Read(conn, &res)
 }
 
-// Stop shuts the computer down; its RAM file system and everything installed is lost.
+func ensureDisk(path string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return errors.New("Could not create the computer's disk.")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err == nil && info.Size() < DiskSize {
+		err = f.Truncate(DiskSize) // Sparse: no space is used until Linux writes.
+	}
+	if err != nil {
+		return errors.New("Could not create the computer's disk.")
+	}
+	return nil
+}
+
+// Erase stops the computer and deletes its disk, so the next start begins from a fresh Linux.
+func (c *Computer) Erase() error {
+	c.Stop()
+	if err := os.Remove(filepath.Join(c.dir, "disk.img")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("Could not erase the computer's disk.")
+	}
+	return nil
+}
+
+// shutdown asks Linux to sync and power off, so the disk is consistent before the machine
+// is forced off.
+func shutdown(m machine) {
+	conn, err := m.Connect(agent.Port)
+	if err == nil {
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		_ = agent.Write(conn, agent.Request{Op: "exec", Command: "sync; poweroff", Timeout: 5})
+		var res agent.Response
+		_ = agent.Read(conn, &res)
+		conn.Close()
+	}
+	select {
+	case <-m.Done():
+	case <-time.After(15 * time.Second):
+	}
+}
+
+// Stop shuts the computer down. Its disk keeps what the bot installed and wrote.
 func (c *Computer) Stop() {
 	c.mu.Lock()
 	cancel, ready, m := c.cancel, c.ready, c.machine
@@ -183,6 +234,7 @@ func (c *Computer) Stop() {
 		<-ready
 	}
 	if m != nil {
+		shutdown(m)
 		_ = m.Stop()
 		c.set(State{Status: Off})
 	}
