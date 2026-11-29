@@ -232,13 +232,28 @@ function useTemplate(template) {
 }
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const frequency = ref('weekly')
+// Interval automations repeat every N minutes; the backend enforces the same bounds.
+const minInterval = 5
+const maxInterval = 7 * 24 * 60
+const intervalAmount = ref(30)
+const intervalUnit = ref('minutes')
+const intervalMinutes = computed(() => Number(intervalAmount.value) * (intervalUnit.value === 'hours' ? 60 : 1))
 const workspace = computed(() => props.state.workspaces.find((p) => p.id === draft.value?.workspaceID))
 function edit(item) {
   closeMenu()
   tab.value = 'configuration'
   error.value = ''
   notice.value = ''
-  frequency.value = !item || item.days?.length ? (item?.days?.length === 7 ? 'daily' : 'weekly') : 'once'
+  frequency.value = item?.interval
+    ? 'interval'
+    : !item || item.days?.length
+      ? item?.days?.length === 7
+        ? 'daily'
+        : 'weekly'
+      : 'once'
+  const hours = item?.interval && item.interval % 60 === 0
+  intervalUnit.value = hours ? 'hours' : 'minutes'
+  intervalAmount.value = item?.interval ? (hours ? item.interval / 60 : item.interval) : 30
   draft.value = item
     ? JSON.parse(JSON.stringify(item))
     : {
@@ -279,6 +294,7 @@ async function save() {
     const savedState = await call('SaveAutomation', {
       ...draft.value,
       days: frequency.value === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : frequency.value === 'weekly' ? draft.value.days : [],
+      interval: frequency.value === 'interval' ? intervalMinutes.value : 0,
     })
     const saved = savedState.automations.find((item) =>
       draft.value.id ? item.id === draft.value.id : !previousIDs.has(item.id),
@@ -328,7 +344,12 @@ function dateLabel(value) {
       })
     : ''
 }
+function intervalLabel(minutes) {
+  if (minutes % 60) return `Every ${minutes} minutes`
+  return minutes === 60 ? 'Every hour' : `Every ${minutes / 60} hours`
+}
 function schedule(item) {
+  if (item.interval) return intervalLabel(item.interval)
   const days = [...new Set(item.days || [])].sort().join(',')
   const label =
     days === '0,1,2,3,4,5,6'
@@ -430,7 +451,7 @@ function schedule(item) {
               <p v-if="item.lastError" class="error" role="alert">{{ item.lastError }}</p>
             </div>
           </div>
-          <p class="automation-schedule" :title="'Time zone: ' + item.timeZone">
+          <p class="automation-schedule" :title="item.interval ? undefined : 'Time zone: ' + item.timeZone">
             <Icon name="clock" :size="12" />{{ schedule(item) }}
           </p>
           <div
@@ -622,11 +643,33 @@ function schedule(item) {
                     <select v-model="frequency" aria-label="Schedule">
                       <option value="once">Once</option>
                       <option value="daily">Every day</option>
-                      <option value="weekly">Selected weekdays</option></select
+                      <option value="weekly">Selected weekdays</option>
+                      <option value="interval">Repeat at an interval</option></select
                     ><Icon name="chevron.up.chevron.down" :size="10" />
                   </div>
-                  <span>at</span
-                  ><input v-model="draft.time" type="time" aria-label="Time" class="automation-token" required />
+                  <template v-if="frequency === 'interval'">
+                    <span>every</span
+                    ><input
+                      v-model.number="intervalAmount"
+                      type="number"
+                      aria-label="Interval"
+                      class="automation-token automation-interval"
+                      :min="intervalUnit === 'hours' ? 1 : minInterval"
+                      :max="intervalUnit === 'hours' ? maxInterval / 60 : maxInterval"
+                      step="1"
+                      required
+                    />
+                    <div class="theme-select general-select automation-interval-unit">
+                      <select v-model="intervalUnit" aria-label="Interval unit">
+                        <option value="minutes">minutes</option>
+                        <option value="hours">hours</option></select
+                      ><Icon name="chevron.up.chevron.down" :size="10" />
+                    </div>
+                  </template>
+                  <template v-else>
+                    <span>at</span
+                    ><input v-model="draft.time" type="time" aria-label="Time" class="automation-token" required />
+                  </template>
                 </div>
                 <fieldset v-if="frequency === 'weekly'" class="weekdays">
                   <legend>Days</legend>
@@ -637,7 +680,10 @@ function schedule(item) {
                 <label v-if="frequency === 'once'" class="automation-date"
                   >Date<input v-model="draft.date" type="date" required
                 /></label>
-                <p class="automation-timezone">Time zone: {{ draft.timeZone }}</p>
+                <p v-if="frequency === 'interval'" class="automation-timezone">
+                  The first run starts one interval after saving. The minimum is {{ minInterval }} minutes.
+                </p>
+                <p v-else class="automation-timezone">Time zone: {{ draft.timeZone }}</p>
               </div>
             </fieldset>
             <fieldset class="automation-step">
@@ -1021,6 +1067,14 @@ function schedule(item) {
 }
 .automation-date {
   max-width: 240px;
+}
+.automation-trigger-line .automation-interval {
+  width: 80px;
+  flex-shrink: 0;
+}
+.automation-trigger-line .automation-interval-unit {
+  width: 120px;
+  flex-shrink: 1;
 }
 .automation-editor .weekday-option {
   padding: 6px 8px;

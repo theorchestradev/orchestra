@@ -29,8 +29,8 @@ var Version = "dev"
 var cliOptions = map[string][]string{
 	"automation.list":   {"--workspace"},
 	"automation.show":   nil,
-	"automation.create": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--enabled", "--disabled", "--workspace"},
-	"automation.update": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--enabled", "--disabled"},
+	"automation.create": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--every", "--enabled", "--disabled", "--workspace"},
+	"automation.update": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--every", "--enabled", "--disabled"},
 	"automation.enable": nil, "automation.disable": nil, "automation.run": nil, "automation.delete": nil,
 	"session.create":    {"--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--name", "--workspace", "--repository", "--worktree", "--branch", "--base", "--request-id", "--start"},
 	"session.list":      nil,
@@ -54,8 +54,8 @@ orchestra guide
 orchestra --version
 orchestra automation list [--workspace ID_OR_NAME]
 orchestra automation show AUTOMATION_ID
-orchestra automation create --name NAME --agent AGENT (--prompt TEXT | --prompt-file PATH | --stdin) --time HH:MM (--days daily|mon,wed,... | --date YYYY-MM-DD) [--timezone IANA_ZONE] [--workspace ID_OR_NAME] [--repository ID] [--model MODEL] [--effort EFFORT] [--enabled]
-orchestra automation update AUTOMATION_ID [--name NAME] [--agent AGENT] [--model MODEL] [--effort EFFORT] [--prompt TEXT | --prompt-file PATH | --stdin] [--repository ID] [--time HH:MM] [--days daily|once|mon,wed,...] [--date YYYY-MM-DD] [--timezone IANA_ZONE] [--enabled | --disabled]
+orchestra automation create --name NAME --agent AGENT (--prompt TEXT | --prompt-file PATH | --stdin) (--every DURATION | --time HH:MM (--days daily|mon,wed,... | --date YYYY-MM-DD)) [--timezone IANA_ZONE] [--workspace ID_OR_NAME] [--repository ID] [--model MODEL] [--effort EFFORT] [--enabled]
+orchestra automation update AUTOMATION_ID [--name NAME] [--agent AGENT] [--model MODEL] [--effort EFFORT] [--prompt TEXT | --prompt-file PATH | --stdin] [--repository ID] [--every DURATION|off] [--time HH:MM] [--days daily|once|mon,wed,...] [--date YYYY-MM-DD] [--timezone IANA_ZONE] [--enabled | --disabled]
 orchestra automation enable AUTOMATION_ID
 orchestra automation disable AUTOMATION_ID
 orchestra automation run AUTOMATION_ID
@@ -82,7 +82,9 @@ A different workspace uses its default repository. update preserves omitted fiel
 move workspaces. --repository changes the repository inside the saved workspace.
 Creation is disabled unless --enabled is supplied. Timezone defaults to UTC; --timezone
 accepts an IANA zone such as America/Sao_Paulo. --days accepts daily, once or comma-separated
-sun,mon,tue,wed,thu,fri,sat. once requires --date. All triggers require --time.
+sun,mon,tue,wed,thu,fri,sat. once requires --date. Day and date triggers require --time.
+--every repeats from the save time at a fixed interval such as 30m or 2h (5m to 168h) and
+ignores --time, --days and --date; --every off returns to the --time trigger.
 run uses the existing app execution path without changing enabled state or next run.
 Agents must create, activate or run automations only when the user requests it.
 Automation commands return JSON and require the authenticated session connection.
@@ -279,6 +281,14 @@ func runCLI(args []string, out io.Writer) error {
 			fields := map[string]**string{"--name": &patch.Name, "--agent": &patch.Agent, "--model": &patch.Model, "--effort": &patch.Effort, "--repository": &patch.RepositoryID, "--time": &patch.Time, "--date": &patch.Date, "--timezone": &patch.TimeZone}
 			if field := fields[flag]; field != nil {
 				*field = &value
+				continue
+			}
+			if flag == "--every" {
+				interval, err := automationInterval(value)
+				if err != nil {
+					return err
+				}
+				patch.Interval = &interval
 				continue
 			}
 			if flag == "--days" {

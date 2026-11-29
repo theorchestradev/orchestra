@@ -668,7 +668,7 @@ export const backend = {
     const item = {
       ...structuredClone(automation),
       id: automation.id || crypto.randomUUID(),
-      nextRun: new Date(Date.now() + 86400000).toISOString(),
+      nextRun: new Date(Date.now() + (automation.interval ? automation.interval * 60000 : 86400000)).toISOString(),
     }
     const index = state.automations.findIndex((a) => a.id === item.id)
     if (index < 0) state.automations.push(item)
