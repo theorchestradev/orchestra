@@ -426,20 +426,6 @@ onBeforeUnmount(() => {
   padding: 8px max(4px, calc((100% - 760px) / 2)) 16px;
   overflow-y: auto;
 }
-.bot-thread::-webkit-scrollbar {
-  width: 10px;
-}
-.bot-thread::-webkit-scrollbar-track {
-  background: transparent;
-}
-.bot-thread::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 35%, transparent) padding-box;
-}
-.bot-thread::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--muted) 60%, transparent);
-}
 .bot-time {
   margin: 16px 0 4px;
   color: var(--muted);
@@ -792,6 +778,28 @@ onBeforeUnmount(() => {
 .bot-computer .standard-button,
 .bot-actions .standard-button {
   justify-content: flex-start;
+}
+/* Without the screen, the thread scrolls at the window's edge and the panel floats over its
+   right side. The padding keeps the messages in line with the composer. */
+@media (min-width: 901px) {
+  .bot-page:not(.with-screen) {
+    position: relative;
+  }
+  .bot-page:not(.with-screen) .bot-main {
+    padding-right: 304px;
+  }
+  .bot-page:not(.with-screen) .bot-thread {
+    align-self: stretch;
+    width: auto;
+    margin: -24px -328px 0 -24px;
+    padding: 32px calc(328px + max(4px, (100% - 760px) / 2)) 16px calc(24px + max(4px, (100% - 760px) / 2));
+  }
+  .bot-page:not(.with-screen) .bot-panel {
+    position: absolute;
+    top: 24px;
+    right: 24px;
+    z-index: 1;
+  }
 }
 @media (max-width: 900px) {
   .bot-page.with-screen {

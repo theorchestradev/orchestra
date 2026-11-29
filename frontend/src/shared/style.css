@@ -15,6 +15,23 @@ body {
   font-size: calc(13px * var(--ui-font-scale, 1));
   -webkit-font-smoothing: antialiased;
 }
+/* Scrollbars stay thin and quiet, even with "Always show scrollbars" on. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
 button,
 input,
 textarea,
@@ -5437,8 +5454,25 @@ h2 {
   padding-top: var(--page-top-space);
   padding-bottom: var(--page-bottom-space);
 }
+/* --page-inline is a page's side space as a length, so a list inside can reach back to the
+   window's edge. It is registered so the page's width resolves where it is set, not in the list. */
+@property --page-inline {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 24px;
+}
+.content-body {
+  container-type: inline-size;
+}
 .app-shell:not(.full-width-pages) .content-page:is(.github-page, .automations-page) {
+  --page-inline: max(24px, calc((100cqw - var(--page-content-width)) / 2));
   padding: var(--page-top-space) var(--page-side-space) var(--page-bottom-space);
+}
+/* Lists scroll at the window's edge, where the scrollbar belongs, and their rows keep the
+   page's margins. */
+.github-page .github-rows {
+  margin-inline: calc(-1 * var(--page-inline));
+  padding-inline: var(--page-inline);
 }
 .app-shell:not(.full-width-pages) .content-page.github-detail > .detail-toolbar {
   padding-inline: var(--page-side-space);
