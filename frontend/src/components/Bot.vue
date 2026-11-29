@@ -1,0 +1,463 @@
+<script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { call, on, openURL } from '../shared/api'
+import { renderMarkdown } from '../shared/markdown'
+import { botGroups, botStatus } from '../shared/bot'
+import Icon from './Icon.vue'
+
+const bot = ref(null)
+const draft = ref('')
+const error = ref('')
+const busy = ref(false)
+const thread = ref(null)
+const composer = ref(null)
+let stick = true
+
+const status = computed(() => botStatus(bot.value))
+const groups = computed(() => botGroups(bot.value?.messages || []))
+const modelName = computed(() => bot.value?.models.find((m) => m.id === bot.value.model)?.name || 'Claude')
+
+function apply(state) {
+  bot.value = { ...state, messages: state.messages || [], models: state.models || [] }
+  follow()
+}
+async function run(fn) {
+  error.value = ''
+  busy.value = true
+  try {
+    const state = await fn()
+    if (state) apply(state)
+    return true
+  } catch (e) {
+    error.value = String(e?.message || e)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+// Keep the newest reply in view unless the user scrolled up to read.
+function scrolled() {
+  const el = thread.value
+  if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+}
+function follow(force = false) {
+  if (!force && !stick) return
+  nextTick(() => {
+    if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
+  })
+}
+async function send() {
+  const text = draft.value.trim()
+  if (!text || bot.value?.replying || bot.value?.paused) return
+  stick = true
+  if (await run(() => call('SendBotMessage', text))) draft.value = ''
+  composer.value?.focus()
+}
+function composerKey(event) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    send()
+  }
+}
+function linkClick(event) {
+  const link = event.target.closest('a')
+  if (!link) return
+  event.preventDefault()
+  openURL(link.href)
+}
+function time(ms) {
+  return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+const stops = []
+onMounted(async () => {
+  stops.push(
+    on('bot', apply),
+    on('bot-delta', ({ id, delta }) => {
+      const message = bot.value?.messages.find((m) => m.id === id)
+      if (!message) return
+      message.text += delta
+      follow()
+    }),
+  )
+  await run(() => call('BotState'))
+  follow(true)
+  nextTick(() => document.querySelector('.bot-page h1')?.focus())
+})
+onBeforeUnmount(() => stops.forEach((stop) => stop()))
+</script>
+
+<template>
+  <section class="bot-page" aria-label="Bot">
+    <div class="bot-main">
+      <h1 class="bot-title" tabindex="-1">Bot</h1>
+      <div v-if="!bot" class="bot-empty">
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <span v-else class="spinner" />
+      </div>
+      <template v-else>
+        <div
+          ref="thread"
+          class="bot-thread"
+          role="log"
+          aria-live="polite"
+          aria-label="Conversation"
+          @scroll="scrolled"
+          @click="linkClick"
+        >
+          <div v-if="!bot.messages.length" class="bot-empty">
+            <span class="bot-avatar large"><Icon name="bot.message" :size="28" /></span>
+            <h2>Ask your bot anything</h2>
+            <p class="muted">Replies come from {{ modelName }} through Claude Code.</p>
+          </div>
+          <template v-for="group in groups" :key="group.id">
+            <p class="bot-time">{{ time(group.at) }}</p>
+            <article
+              v-for="m in group.messages"
+              :key="m.id"
+              class="bot-message"
+              :class="[m.role, { failed: m.error }]"
+              :aria-label="m.role === 'user' ? 'You' : 'Bot'"
+            >
+              <div v-if="m.text" class="markdown" v-html="renderMarkdown(m.text)" />
+              <p v-else-if="m.id === bot.replying" class="bot-typing" aria-label="Bot is replying">
+                <span /><span /><span />
+              </p>
+              <p v-if="m.error" class="bot-error">{{ m.error }}</p>
+            </article>
+          </template>
+        </div>
+        <p v-if="error" class="error bot-alert" role="alert">{{ error }}</p>
+        <div v-if="bot.paused" class="bot-paused">
+          <button class="standard-button" :disabled="busy" @click="run(() => call('SetBotPaused', false))">
+            <Icon name="play.fill" :size="12" />Resume
+          </button>
+        </div>
+        <form v-else class="bot-composer" @submit.prevent="send">
+          <textarea
+            ref="composer"
+            v-model="draft"
+            rows="1"
+            aria-label="Message the bot"
+            placeholder="Message your bot…"
+            @keydown="composerKey"
+          />
+          <button
+            v-if="bot.replying"
+            type="button"
+            class="bot-send"
+            aria-label="Stop Reply"
+            title="Stop Reply"
+            @click="run(() => call('StopBotReply'))"
+          >
+            <Icon name="stop" :size="14" />
+          </button>
+          <button
+            v-else
+            type="submit"
+            class="bot-send"
+            aria-label="Send"
+            title="Send"
+            :disabled="!draft.trim() || busy"
+          >
+            <Icon name="arrow.up" :size="15" />
+          </button>
+        </form>
+      </template>
+    </div>
+    <aside v-if="bot" class="bot-panel" aria-label="Bot details">
+      <header class="bot-identity">
+        <span class="bot-avatar"><Icon name="bot.message" :size="22" /></span>
+        <div>
+          <strong>Bot</strong>
+          <span class="muted" role="status">{{ status }}</span>
+        </div>
+      </header>
+      <div class="bot-row muted" title="The bot's computer is not available yet.">
+        <Icon name="macwindow" :size="15" /><span>Bot's computer</span><small>Not set up</small>
+      </div>
+      <label class="bot-field">
+        <span>Model</span>
+        <div class="theme-select general-select">
+          <select :value="bot.model" :disabled="busy" @change="run(() => call('SetBotModel', $event.target.value))">
+            <option value="">Default</option>
+            <option v-for="m in bot.models" :key="m.id" :value="m.id">{{ m.name }}</option></select
+          ><Icon name="chevron.up.chevron.down" :size="10" />
+        </div>
+      </label>
+      <div class="bot-actions">
+        <button class="standard-button" :disabled="busy" @click="run(() => call('SetBotPaused', !bot.paused))">
+          <Icon :name="bot.paused ? 'play.fill' : 'pause'" :size="12" />{{ bot.paused ? 'Resume' : 'Pause' }}
+        </button>
+        <button class="standard-button" :disabled="busy || !bot.messages.length" @click="run(() => call('ClearBot'))">
+          Clear Conversation
+        </button>
+      </div>
+    </aside>
+  </section>
+</template>
+
+<style scoped>
+.bot-page {
+  display: flex;
+  flex: 1;
+  gap: 24px;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px;
+  color: var(--text);
+  background: var(--canvas);
+  overflow: hidden;
+}
+.bot-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+.bot-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.bot-thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 760px;
+  min-height: 0;
+  padding: 8px 4px 16px;
+  overflow-y: auto;
+}
+.bot-time {
+  margin: 16px 0 4px;
+  color: var(--muted);
+  font-size: 0.85em;
+  text-align: center;
+}
+.bot-message {
+  max-width: 88%;
+  padding: 10px 16px;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.bot-message .markdown {
+  padding: 0;
+}
+.bot-message.assistant {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+.bot-message.user {
+  align-self: flex-end;
+  background: var(--selection);
+}
+.bot-error {
+  margin: 4px 0 0;
+  color: #e45656;
+  font-size: 0.9em;
+}
+.bot-message.failed:not(:has(.markdown)) .bot-error {
+  margin: 0;
+}
+.bot-typing {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+.bot-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: bot-pulse 1.2s ease-in-out infinite;
+}
+.bot-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.bot-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes bot-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-typing span {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+.bot-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  max-width: 760px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.bot-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.bot-composer textarea {
+  flex: 1;
+  min-height: 24px;
+  max-height: 200px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  box-shadow: none;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+}
+.bot-send {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.bot-send:disabled {
+  opacity: 0.4;
+}
+.bot-send:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bot-paused {
+  padding: 8px;
+}
+.bot-alert {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 0 8px;
+}
+.bot-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  max-width: 420px;
+  margin: auto;
+  text-align: center;
+}
+.bot-empty h2 {
+  margin: 0;
+  font-size: 1.15em;
+}
+.bot-empty p {
+  margin: 0;
+}
+.bot-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.bot-avatar.large {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+}
+.bot-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-self: flex-start;
+  width: 280px;
+  flex-shrink: 0;
+  padding: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.bot-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.bot-identity div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.bot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bot-row small {
+  margin-left: auto;
+}
+.bot-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bot-field > span {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.bot-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bot-actions .standard-button {
+  justify-content: flex-start;
+}
+@media (max-width: 900px) {
+  .bot-page {
+    flex-direction: column-reverse;
+    padding: 16px;
+    gap: 12px;
+  }
+  .bot-panel {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: stretch;
+    width: auto;
+    padding: 12px 16px;
+  }
+  .bot-row,
+  .bot-actions {
+    display: none;
+  }
+  .bot-panel .bot-field {
+    flex: 1;
+    min-width: 160px;
+  }
+}
+</style>

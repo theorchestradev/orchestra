@@ -137,11 +137,12 @@ type Preferences struct {
 	ArcMode             bool   `json:"arcMode"`
 	// ShowWorkItemCounts displays loaded sidebar counts; the zero value keeps them hidden.
 	ShowWorkItemCounts bool `json:"showWorkItemCounts"`
-	// HideSearch, HideAutomations and HideBoard hide their respective global sidebar entries; false
-	// shows them.
+	// HideSearch, HideAutomations, HideBoard and HideBot hide their respective global sidebar
+	// entries; false shows them.
 	HideSearch      bool   `json:"hideSearch"`
 	HideAutomations bool   `json:"hideAutomations"`
 	HideBoard       bool   `json:"hideBoard"`
+	HideBot         bool   `json:"hideBot"`
 	Appearance      string `json:"appearance"`
 	Theme           string `json:"theme"`
 	RoundedViewport bool   `json:"roundedViewport"`

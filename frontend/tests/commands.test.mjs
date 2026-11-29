@@ -29,6 +29,7 @@ test('command bar lists navigation, creation and app commands for the selected w
     'github',
     'reviews',
     'board',
+    'bot',
     'scratchpad',
     'session',
     'worktreeSession',
@@ -53,6 +54,7 @@ test('command bar lists navigation, creation and app commands for the selected w
   assert.deepEqual(none, [
     'goto',
     'board',
+    'bot',
     'workspace',
     'automations',
     'settings',

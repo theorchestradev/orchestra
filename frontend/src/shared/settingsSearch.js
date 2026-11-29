@@ -26,6 +26,7 @@ export const settingsSearchItems = [
   ['Sidebar', 'Show Search in Sidebar', 'show-search'],
   ['Sidebar', 'Show Automations in Sidebar', 'show-automations'],
   ['Sidebar', 'Show Board in Sidebar', 'show-board'],
+  ['Sidebar', 'Show Bot in Sidebar', 'show-bot'],
   ['Status Bar', 'Show Status Bar', 'show-status-bar'],
   ['Terminal', 'Font', 'font-family'],
   ['Terminal', 'Font Size', 'font-size'],

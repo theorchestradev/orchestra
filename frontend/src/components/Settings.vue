@@ -855,6 +855,24 @@ if (!mac)
               <hr />
               <div class="setting-row">
                 <div>
+                  <label for="show-bot">Show Bot in Sidebar</label>
+                  <p class="muted caption">Show the Bot entry below Board.</p>
+                </div>
+                <button
+                  id="show-bot"
+                  class="switch"
+                  :class="{ on: !preferences.hideBot }"
+                  role="switch"
+                  :aria-checked="!preferences.hideBot"
+                  aria-label="Show Bot in Sidebar"
+                  @click="choose('hideBot', !preferences.hideBot)"
+                >
+                  <span />
+                </button>
+              </div>
+              <hr />
+              <div class="setting-row">
+                <div>
                   <label for="show-work-item-counts">Show Work Items and Reviews counts</label>
                   <p class="muted caption">Show loaded list counts in the sidebar.</p>
                 </div>

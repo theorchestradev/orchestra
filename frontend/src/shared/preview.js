@@ -53,6 +53,7 @@ let state = {
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
+    hideBot: false,
     defaultAgent: 'claude',
     startupView: 'last',
     confirmQuit: true,
@@ -414,6 +415,38 @@ const gitHubReference = (repositoryID, number, url) => ({
   number,
   review: true,
 })
+// The bot preview streams a canned reply; it never contacts a model.
+const previewNow = Date.now()
+const bot = {
+  model: '',
+  models: [
+    { id: 'fable', name: 'Fable', efforts: [] },
+    { id: 'opus', name: 'Opus', efforts: [] },
+    { id: 'sonnet', name: 'Sonnet', efforts: [] },
+    { id: 'haiku', name: 'Haiku', efforts: [] },
+  ],
+  paused: false,
+  replying: '',
+  messages: [
+    {
+      id: id(),
+      role: 'user',
+      text: 'Which pull requests are waiting for my review?',
+      createdAt: previewNow - 3 * 3600e3,
+    },
+    {
+      id: id(),
+      role: 'assistant',
+      text: 'Two are waiting on you:\n\n- **#128 Sort Work Items by column**, opened yesterday.\n- **#131 Read Linear issue comments**, with checks passing.\n\nThe second one is small. [Open it on GitHub](https://github.com).',
+      createdAt: previewNow - 3 * 3600e3 + 4000,
+    },
+  ],
+}
+const botState = () => structuredClone(bot)
+const botChanged = () => {
+  emitPreview('bot', botState())
+  return botState()
+}
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
   ConnectLinear: (pid) => {
@@ -446,6 +479,50 @@ export const backend = {
     state.preferences.telemetryEnabled = enabled
     state.preferences.telemetryChoiceMade = true
     return changed()
+  },
+  BotState: () => botState(),
+  SendBotMessage: (text) => {
+    if (bot.paused) throw Error('The bot is paused. Resume it to send messages.')
+    const reply = { id: id(), role: 'assistant', text: '', createdAt: Date.now() }
+    bot.messages.push({ id: id(), role: 'user', text, createdAt: Date.now() }, reply)
+    bot.replying = reply.id
+    const words = 'This is a synthetic preview reply. The real bot streams its answer from the model you choose.'.split(
+      ' ',
+    )
+    words.forEach((word, i) =>
+      setTimeout(
+        () => {
+          if (bot.replying !== reply.id) return
+          const delta = (i ? ' ' : '') + word
+          reply.text += delta
+          emitPreview('bot-delta', { id: reply.id, delta })
+          if (i === words.length - 1) {
+            bot.replying = ''
+            botChanged()
+          }
+        },
+        80 * (i + 1),
+      ),
+    )
+    return botState()
+  },
+  StopBotReply: () => {
+    bot.replying = ''
+    return botChanged()
+  },
+  SetBotPaused: (paused) => {
+    bot.paused = paused
+    bot.replying = ''
+    return botChanged()
+  },
+  SetBotModel: (model) => {
+    bot.model = model
+    return botChanged()
+  },
+  ClearBot: () => {
+    bot.messages = []
+    bot.replying = ''
+    return botChanged()
   },
   OpenRouterUsage: () => openRouterAccount(),
   SetOpenRouterKey: (key) => {

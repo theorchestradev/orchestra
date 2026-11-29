@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"sync"
 	"syscall"
@@ -55,18 +54,7 @@ func readAgentUsage(parent context.Context, agent string, folders map[string]str
 		}
 		env[agentConfigEnv[agent]] = folder
 	}
-	home, _ := os.UserHomeDir()
-	searchPath := env["PATH"] + ":" + filepath.Join(home, ".local", "bin") + ":/opt/homebrew/bin:/usr/local/bin"
-	var executable string
-	for _, directory := range filepath.SplitList(searchPath) {
-		if !filepath.IsAbs(directory) {
-			continue
-		}
-		if path, err := exec.LookPath(filepath.Join(directory, agent)); err == nil {
-			executable = path
-			break
-		}
-	}
+	executable := agentExecutable(env, agent)
 	if executable == "" {
 		result.Message = "Install and sign in to the CLI to see subscription limits."
 		return result

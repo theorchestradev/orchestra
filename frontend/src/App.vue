@@ -50,6 +50,7 @@ import { track } from './shared/telemetry'
 import CommandBar from './components/CommandBar.vue'
 import Scratchpad from './components/Scratchpad.vue'
 import Board from './components/Board.vue'
+import Bot from './components/Bot.vue'
 import TerminalView from './components/Terminal.vue'
 import WorkItems from './components/WorkItems.vue'
 import Messages from './components/Messages.vue'
@@ -90,6 +91,7 @@ const appState = ref({
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
+    hideBot: false,
     defaultAgent: 'claude',
     startupView: 'last',
     confirmQuit: true,
@@ -442,8 +444,15 @@ function openAutomations() {
   menu.value = null
   nextTick(() => document.querySelector('.automations-page h1')?.focus())
 }
+function openBot() {
+  closeModal()
+  globalView.value = 'bot'
+  activeFileID.value = ''
+  menu.value = null
+}
 function command(kind) {
   if (kind === 'automations') return openAutomations()
+  if (kind === 'bot') return openBot()
   if (kind === 'previous' || kind === 'next') {
     navigate(kind === 'next' ? 1 : -1)
     return
@@ -1339,6 +1348,15 @@ onBeforeUnmount(() => {
         >
           <Icon name="board" :size="15" /><span>Board</span>
         </button>
+        <button
+          v-if="!preferences.hideBot"
+          class="sidebar-row"
+          :class="{ selected: globalView === 'bot' }"
+          :aria-current="globalView === 'bot' ? 'page' : undefined"
+          @click="openBot"
+        >
+          <Icon name="bot.message" :size="15" /><span>Bot</span>
+        </button>
       </nav>
       <div v-if="!preferences.arcMode" class="sidebar-heading">
         <strong>Workspaces</strong
@@ -1578,6 +1596,7 @@ onBeforeUnmount(() => {
           @session="select($event.workspace, $event.id)"
           @state="apply"
         />
+        <Bot v-else-if="globalView === 'bot'" />
         <Board
           v-else-if="globalView === 'board' || currentDestination === 'board'"
           :workspaces="appState.workspaces"

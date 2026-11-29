@@ -1,0 +1,391 @@
+package core
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+// The bot is a single global assistant beside the Board. It answers through the signed-in
+// Claude Code CLI in print mode, without tools, so it never touches files, terminals or
+// sessions. Its conversation lives in its own file beside the workspace state, so Store
+// stays the only writer of state.json.
+
+const (
+	maxBotMessages    = 500
+	maxBotMessageSize = 32 << 10
+	botSystemPrompt   = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
+)
+
+type BotMessage struct {
+	ID        string `json:"id"`
+	Role      string `json:"role"` // "user" or "assistant"
+	Text      string `json:"text"`
+	CreatedAt int64  `json:"createdAt"` // Unix milliseconds.
+	Error     string `json:"error,omitempty"`
+}
+
+type BotState struct {
+	Model    string       `json:"model"` // A Claude Code model alias; "" is the CLI default.
+	Models   []AgentModel `json:"models"`
+	Paused   bool         `json:"paused"`
+	Replying string       `json:"replying,omitempty"` // The assistant message being streamed.
+	Messages []BotMessage `json:"messages"`
+}
+
+type botFile struct {
+	Model    string       `json:"model,omitempty"`
+	Paused   bool         `json:"paused"`
+	Messages []BotMessage `json:"messages"`
+	// Conversation is the Claude Code session that holds the model's context.
+	Conversation string `json:"conversation,omitempty"`
+	// Started is set once Claude Code has saved Conversation, so the next turn resumes it.
+	Started bool `json:"started,omitempty"`
+}
+
+// botRun runs one Claude Code turn and writes its stream-json output; tests replace it.
+type botRun func(ctx context.Context, directory string, args []string, prompt string, output io.Writer) error
+
+type Bot struct {
+	mu       sync.Mutex
+	path     string
+	dir      string // Claude Code keys conversations by working directory.
+	data     botFile
+	emit     func(string, any)
+	run      botRun
+	ctx      context.Context
+	replying string
+	cancel   context.CancelFunc
+	done     chan struct{}
+}
+
+func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, error) {
+	b := &Bot{path: path, dir: filepath.Join(filepath.Dir(path), "Bot"), emit: emit, ctx: ctx, run: runClaude}
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &b.data); err != nil {
+			return nil, errors.New("The bot conversation file is unreadable.")
+		}
+	}
+	// A reply cut off by quitting stays as written, marked so it is not mistaken for complete.
+	for i := range b.data.Messages {
+		m := &b.data.Messages[i]
+		if m.Role == "assistant" && m.Text == "" && m.Error == "" {
+			m.Error = "Orchestra stopped before this reply finished."
+		}
+	}
+	return b, nil
+}
+
+func (b *Bot) Snapshot() BotState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.snapshotLocked()
+}
+
+func (b *Bot) snapshotLocked() BotState {
+	return BotState{
+		Model:    b.data.Model,
+		Models:   claudeAgent.Model.Catalog,
+		Paused:   b.data.Paused,
+		Replying: b.replying,
+		Messages: append([]BotMessage{}, b.data.Messages...), // Never null for the view.
+	}
+}
+
+func (b *Bot) changedLocked() (BotState, error) {
+	data, err := json.Marshal(b.data)
+	if err != nil {
+		return BotState{}, err
+	}
+	if err := atomicWrite(b.path, data, 0600); err != nil {
+		return BotState{}, errors.New("Could not save the bot conversation.")
+	}
+	state := b.snapshotLocked()
+	if b.emit != nil {
+		b.emit("bot", state)
+	}
+	return state, nil
+}
+
+func (b *Bot) SetModel(model string) (BotState, error) {
+	if model != "" && !slices.ContainsFunc(claudeAgent.Model.Catalog, func(m AgentModel) bool { return m.ID == model }) {
+		return BotState{}, errors.New("Choose a Claude model.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data.Model = model
+	return b.changedLocked()
+}
+
+// SetPaused stops any reply in progress; a paused bot accepts no new messages.
+func (b *Bot) SetPaused(paused bool) (BotState, error) {
+	if paused {
+		b.Stop()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data.Paused = paused
+	return b.changedLocked()
+}
+
+// Clear forgets the messages and starts a new Claude Code conversation.
+func (b *Bot) Clear() (BotState, error) {
+	b.Stop()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data.Messages, b.data.Conversation, b.data.Started = nil, "", false
+	return b.changedLocked()
+}
+
+// Stop cancels the reply in progress and waits until its text is saved.
+func (b *Bot) Stop() {
+	b.mu.Lock()
+	cancel, done := b.cancel, b.done
+	b.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+// Send records the user's message and streams the reply in the background.
+func (b *Bot) Send(text string) (BotState, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return BotState{}, errors.New("Write a message first.")
+	}
+	if len(text) > maxBotMessageSize || !utf8.ValidString(text) {
+		return BotState{}, errors.New("This message is too long.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.data.Paused {
+		return BotState{}, errors.New("The bot is paused. Resume it to send messages.")
+	}
+	if b.replying != "" {
+		return BotState{}, errors.New("Wait for the current reply or stop it.")
+	}
+	if b.data.Conversation == "" {
+		b.data.Conversation, b.data.Started = uuid.NewString(), false
+	}
+	now := time.Now().UnixMilli()
+	b.data.Messages = append(b.data.Messages,
+		BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now},
+		BotMessage{ID: uuid.NewString(), Role: "assistant", CreatedAt: now},
+	)
+	if over := len(b.data.Messages) - maxBotMessages; over > 0 {
+		b.data.Messages = slices.Delete(b.data.Messages, 0, over)
+	}
+	reply := b.data.Messages[len(b.data.Messages)-1].ID
+	ctx, cancel := context.WithCancel(b.ctx)
+	b.replying, b.cancel, b.done = reply, cancel, make(chan struct{})
+	state, err := b.changedLocked()
+	if err != nil {
+		cancel()
+		b.replying, b.cancel, b.done = "", nil, nil
+		return BotState{}, err
+	}
+	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, prompt: text}
+	go b.reply(ctx, reply, turn, b.done)
+	return state, nil
+}
+
+type botTurn struct {
+	conversation string
+	resume       bool
+	model        string
+	prompt       string
+}
+
+func (t botTurn) args() []string {
+	args := []string{
+		"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+		// No tools, hooks, MCP servers or project settings: the bot only talks.
+		"--tools", "", "--setting-sources=", "--settings", `{"disableAllHooks":true}`,
+		"--mcp-config", `{"mcpServers":{}}`, "--strict-mcp-config",
+		"--system-prompt", botSystemPrompt,
+	}
+	if t.resume {
+		args = append(args, "--resume", t.conversation)
+	} else {
+		args = append(args, "--session-id", t.conversation)
+	}
+	if t.model != "" {
+		args = append(args, "--model", t.model)
+	}
+	return args
+}
+
+func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan struct{}) {
+	defer close(done)
+	var text strings.Builder
+	result, err := b.turn(ctx, turn, func(delta string) {
+		text.WriteString(delta)
+		if b.emit != nil {
+			b.emit("bot-delta", map[string]string{"id": id, "delta": delta})
+		}
+	})
+	// Claude Code may have lost the conversation; start a new one rather than fail every turn.
+	if err != nil && turn.resume && text.Len() == 0 && claudeAgent.ResumeFailed.MatchString(err.Error()) {
+		turn.conversation, turn.resume = uuid.NewString(), false
+		result, err = b.turn(ctx, turn, func(delta string) {
+			text.WriteString(delta)
+			if b.emit != nil {
+				b.emit("bot-delta", map[string]string{"id": id, "delta": delta})
+			}
+		})
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.replying, b.cancel, b.done = "", nil, nil
+	if b.data.Conversation != "" { // Not cleared while replying.
+		b.data.Conversation = turn.conversation
+		b.data.Started = b.data.Started || err == nil || text.Len() > 0
+	}
+	i := slices.IndexFunc(b.data.Messages, func(m BotMessage) bool { return m.ID == id })
+	if i < 0 {
+		return
+	}
+	m := &b.data.Messages[i]
+	m.Text = text.String()
+	if m.Text == "" {
+		m.Text = result
+	}
+	switch {
+	case ctx.Err() != nil:
+		if m.Text == "" {
+			m.Error = "Stopped."
+		}
+	case err != nil:
+		m.Error = err.Error()
+	case m.Text == "":
+		m.Error = "Claude returned an empty reply."
+	}
+	_, _ = b.changedLocked()
+}
+
+// turn runs Claude Code once, streaming text deltas, and returns the final result text.
+func (b *Bot) turn(ctx context.Context, turn botTurn, delta func(string)) (string, error) {
+	if err := os.MkdirAll(b.dir, 0700); err != nil {
+		return "", errors.New("Could not prepare the bot's folder.")
+	}
+	reader, writer := io.Pipe()
+	runErr := make(chan error, 1)
+	go func() {
+		err := b.run(ctx, b.dir, turn.args(), turn.prompt, writer)
+		writer.CloseWithError(err)
+		runErr <- err
+	}()
+	result, failed := "", ""
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	for scanner.Scan() {
+		var line struct {
+			Type  string `json:"type"`
+			Event struct {
+				Type  string `json:"type"`
+				Delta struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"delta"`
+			} `json:"event"`
+			IsError bool   `json:"is_error"`
+			Result  string `json:"result"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &line) != nil {
+			continue
+		}
+		switch {
+		case line.Type == "stream_event" && line.Event.Type == "content_block_delta" && line.Event.Delta.Type == "text_delta":
+			delta(line.Event.Delta.Text)
+		case line.Type == "result" && line.IsError:
+			failed = strings.TrimSpace(line.Result)
+		case line.Type == "result":
+			result = line.Result
+		}
+	}
+	_, _ = io.Copy(io.Discard, reader)
+	err := <-runErr
+	switch {
+	case ctx.Err() != nil:
+		return result, ctx.Err()
+	case failed != "":
+		return result, errors.New(failed)
+	case err != nil:
+		return result, err
+	}
+	return result, nil
+}
+
+// runClaude finds the signed-in Claude Code CLI and runs one print-mode turn.
+func runClaude(ctx context.Context, directory string, args []string, prompt string, output io.Writer) error {
+	env := environmentMap()
+	executable := agentExecutable(env, "claude")
+	if executable == "" {
+		return errors.New("Install Claude Code and sign in to talk to the bot.")
+	}
+	delete(env, "CLAUDECODE")
+	env["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
+	env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+	env["CLAUDE_CODE_AUTO_CONNECT_IDE"] = "0"
+	env["CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL"] = "1"
+	env["DISABLE_AUTOUPDATER"] = "1"
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir, cmd.Env = directory, environmentList(env)
+	cmd.Stdin, cmd.Stdout = strings.NewReader(prompt), output
+	var stderr strings.Builder
+	cmd.Stderr = &limitedWriter{w: &stderr, n: 4 << 10}
+	if err := cmd.Run(); err != nil {
+		if message := strings.TrimSpace(stderr.String()); message != "" {
+			return errors.New(message)
+		}
+		return errors.New("Claude Code could not answer. Check that you are signed in.")
+	}
+	return nil
+}
+
+type limitedWriter struct {
+	w io.Writer
+	n int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.n > 0 {
+		chunk := p[:min(len(p), l.n)]
+		l.n -= len(chunk)
+		_, _ = l.w.Write(chunk)
+	}
+	return len(p), nil
+}
+
+// agentExecutable looks for an agent CLI on PATH and in the usual install folders, since an
+// app opened from Finder starts with a minimal PATH.
+func agentExecutable(env map[string]string, agent string) string {
+	home, _ := os.UserHomeDir()
+	searchPath := env["PATH"] + ":" + filepath.Join(home, ".local", "bin") + ":/opt/homebrew/bin:/usr/local/bin"
+	for _, directory := range filepath.SplitList(searchPath) {
+		if !filepath.IsAbs(directory) {
+			continue
+		}
+		if path, err := exec.LookPath(filepath.Join(directory, agent)); err == nil {
+			return path
+		}
+	}
+	return ""
+}

@@ -34,6 +34,7 @@ type App struct {
 	openRouterMu      sync.Mutex
 	openRouterCache   core.OpenRouterAccount
 	openRouterChecked time.Time
+	bot               *core.Bot
 }
 
 // statePath returns the workspace file, which ORCHESTRA_STATE_FILE overrides for QA.
@@ -83,6 +84,10 @@ func (a *App) startup(ctx context.Context) {
 		})
 		go a.updater.Run(ctx)
 		go store.RunAutomations(ctx)
+		emit := func(event string, data any) { runtime.EventsEmit(ctx, event, data) }
+		if a.bot, err = core.OpenBot(ctx, filepath.Join(filepath.Dir(path), "bot.json"), emit); err != nil {
+			a.log.Error("bot open failed", "error", err)
+		}
 	}
 	// A custom state file keeps worktrees beside it so QA runs stay isolated.
 	if a.store != nil && os.Getenv("ORCHESTRA_STATE_FILE") == "" {
@@ -98,6 +103,9 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 func (a *App) shutdown(context.Context) {
+	if a.bot != nil {
+		a.bot.Stop()
+	}
 	if a.store != nil {
 		a.store.Shutdown()
 	}
@@ -883,4 +891,51 @@ func (a *App) SessionBranch(id string) (string, error) {
 		return "", err
 	}
 	return a.store.SessionBranch(id)
+}
+
+func (a *App) readyBot() error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	if a.bot == nil {
+		return fmt.Errorf("The bot could not start. Check %s.", filepath.Join(filepath.Dir(statePath()), "bot.json"))
+	}
+	return nil
+}
+func (a *App) BotState() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Snapshot(), nil
+}
+func (a *App) SendBotMessage(text string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Send(text)
+}
+func (a *App) StopBotReply() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	a.bot.Stop()
+	return a.bot.Snapshot(), nil
+}
+func (a *App) SetBotPaused(paused bool) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetPaused(paused)
+}
+func (a *App) SetBotModel(model string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetModel(model)
+}
+func (a *App) ClearBot() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Clear()
 }

@@ -38,6 +38,7 @@ export function commandItems({
       icon: 'arrow.triangle.pull',
     },
     { id: 'board', group: 'Navigation', name: 'Open Board', icon: 'board' },
+    { id: 'bot', group: 'Navigation', name: 'Open Bot', icon: 'bot.message' },
     workspace && {
       id: 'scratchpad',
       group: 'Navigation',
