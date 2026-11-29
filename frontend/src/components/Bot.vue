@@ -420,10 +420,25 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  max-width: 760px;
   min-height: 0;
-  padding: 8px 4px 16px;
+  /* The thread spans the column so its scrollbar sits at the edge, and the padding keeps
+     the messages in a centered 760px column. */
+  padding: 8px max(4px, calc((100% - 760px) / 2)) 16px;
   overflow-y: auto;
+}
+.bot-thread::-webkit-scrollbar {
+  width: 10px;
+}
+.bot-thread::-webkit-scrollbar-track {
+  background: transparent;
+}
+.bot-thread::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent) padding-box;
+}
+.bot-thread::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted) 60%, transparent);
 }
 .bot-time {
   margin: 16px 0 4px;
