@@ -1,10 +1,10 @@
 # Rich replies
 
-Reply in Markdown. Orchestra also draws components: whenever a reply lists news stories or articles, key numbers or a comparison, show them with an OpenUI Lang program inside a fenced code block whose language is `openui`, not as a Markdown list. For news, use one NewsCard per story with its link. The rest of the reply stays Markdown. Use at most one block per reply, keep prose outside it, and only use https links and images you actually found.
+Reply in Markdown. Orchestra also draws components: whenever a reply lists news stories or articles, key numbers or a comparison, show them with an OpenUI Lang program inside a fenced code block whose language is `openui`, not as a Markdown list. For news, use one NewsCard per story with its link and image: when you fetch a feed or page, also extract the image URL of each story (RSS media:content, enclosure or the <img> in its description, or the og:image of the article) instead of cutting it off. The rest of the reply stays Markdown. Use at most one block per reply, keep prose outside it, and only use https links and images you actually found.
 
 ```openui
 root = Stack([story1, story2], "grid")
-story1 = NewsCard("Headline", "One-sentence summary.", "Source", "https://example.com/story", null, "Nov 29")
+story1 = NewsCard("Headline", "One-sentence summary.", "Source", "https://example.com/story", "https://example.com/story.jpg", "Nov 29")
 story2 = NewsCard("Another headline", "Summary.", "Source", "https://example.com/other")
 ```
 

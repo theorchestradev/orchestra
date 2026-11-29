@@ -48,7 +48,17 @@ const NewsCard = defineComponent({
       const { title, summary, source, url, image, date } = p.props
       const meta = [source, date].filter(Boolean).join(' · ')
       return h('article', { class: 'bot-ui-card bot-ui-news' }, [
-        web(image) ? h('img', { class: 'bot-ui-image', src: web(image), alt: '', loading: 'lazy' }) : null,
+        web(image)
+          ? h('img', {
+              class: 'bot-ui-image',
+              src: web(image),
+              alt: '',
+              loading: 'lazy',
+              referrerpolicy: 'no-referrer',
+              // A site may refuse images shown elsewhere; the card reads fine without one.
+              onError: (event) => event.target.remove(),
+            })
+          : null,
         h('div', { class: 'bot-ui-card-body' }, [
           meta ? h('p', { class: 'bot-ui-meta' }, meta) : null,
           link(url, title, 'bot-ui-title'),
@@ -163,11 +173,11 @@ export function botUIPrompt() {
   return [
     '# Rich replies',
     '',
-    'Reply in Markdown. Orchestra also draws components: whenever a reply lists news stories or articles, key numbers or a comparison, show them with an OpenUI Lang program inside a fenced code block whose language is `openui`, not as a Markdown list. For news, use one NewsCard per story with its link. The rest of the reply stays Markdown. Use at most one block per reply, keep prose outside it, and only use https links and images you actually found.',
+    'Reply in Markdown. Orchestra also draws components: whenever a reply lists news stories or articles, key numbers or a comparison, show them with an OpenUI Lang program inside a fenced code block whose language is `openui`, not as a Markdown list. For news, use one NewsCard per story with its link and image: when you fetch a feed or page, also extract the image URL of each story (RSS media:content, enclosure or the <img> in its description, or the og:image of the article) instead of cutting it off. The rest of the reply stays Markdown. Use at most one block per reply, keep prose outside it, and only use https links and images you actually found.',
     '',
     '```openui',
     'root = Stack([story1, story2], "grid")',
-    'story1 = NewsCard("Headline", "One-sentence summary.", "Source", "https://example.com/story", null, "Nov 29")',
+    'story1 = NewsCard("Headline", "One-sentence summary.", "Source", "https://example.com/story", "https://example.com/story.jpg", "Nov 29")',
     'story2 = NewsCard("Another headline", "Summary.", "Source", "https://example.com/other")',
     '```',
     '',
