@@ -48,6 +48,7 @@ type BotState struct {
 	Replying string       `json:"replying,omitempty"` // The assistant message being streamed.
 	Messages []BotMessage `json:"messages"`
 	Computer vm.State     `json:"computer"`
+	Desktop  vm.State     `json:"desktop"`
 }
 
 type botFile struct {
@@ -77,13 +78,15 @@ type Bot struct {
 
 	computer      botComputer
 	computerState vm.State
+	desktopState  vm.State
+	desktopMu     sync.Mutex // Serializes starting the desktop.
 	tools         *botTools
 	token         string
 }
 
 func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, error) {
 	b := &Bot{path: path, dir: filepath.Join(filepath.Dir(path), "Bot"), emit: emit, ctx: ctx, run: runClaude}
-	b.computerState = vm.State{Status: vm.Off}
+	b.computerState, b.desktopState = vm.State{Status: vm.Off}, vm.State{Status: vm.Off}
 	b.computer = vm.New(filepath.Join(b.dir, "Computer"), b.computerChanged)
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -123,6 +126,7 @@ func (b *Bot) snapshotLocked() BotState {
 		Replying: b.replying,
 		Messages: b.messagesLocked(),
 		Computer: b.computerState,
+		Desktop:  b.desktopState,
 	}
 }
 
@@ -256,7 +260,7 @@ func (t botTurn) args() []string {
 		"--strict-mcp-config", "--system-prompt", botSystemPrompt,
 	}
 	if t.tools != "" {
-		args = append(args, "--mcp-config", t.tools, "--allowedTools", "mcp__computer__"+botToolName)
+		args = append(args, "--mcp-config", t.tools, "--allowedTools", "mcp__computer")
 	} else {
 		args = append(args, "--mcp-config", `{"mcpServers":{}}`)
 	}

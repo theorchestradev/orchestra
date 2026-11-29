@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
@@ -53,6 +54,8 @@ func serve(conn *os.File) {
 		_ = agent.Write(conn, agent.Response{})
 	case "exec":
 		_ = agent.Write(conn, run(req))
+	case "screenshot":
+		_ = agent.Write(conn, screenshot())
 	default:
 		_ = agent.Write(conn, agent.Response{Error: "unknown operation"})
 	}
@@ -72,13 +75,35 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.Buffer.Write(p)
 }
 
+// screenshot captures the desktop as a JPEG.
+func screenshot() agent.Response {
+	file, err := os.CreateTemp("", "orchestra-screen-*.jpg")
+	if err != nil {
+		return agent.Response{Error: err.Error()}
+	}
+	file.Close()
+	defer os.Remove(file.Name())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "scrot", "--overwrite", "--quality", "70", file.Name())
+	cmd.Env = []string{"DISPLAY=" + agent.Display, "PATH=/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return agent.Response{Error: "The desktop is not running. " + strings.TrimSpace(string(out))}
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil {
+		return agent.Response{Error: err.Error()}
+	}
+	return agent.Response{Data: data}
+}
+
 func run(req agent.Request) agent.Response {
-	timeout := time.Duration(min(max(req.Timeout, 1), 600)) * time.Second
+	timeout := time.Duration(min(max(req.Timeout, 1), 3600)) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-lc", req.Command)
 	cmd.Dir = "/root"
-	cmd.Env = []string{"HOME=/root", "USER=root", "TERM=dumb", "LANG=C.UTF-8", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+	cmd.Env = []string{"HOME=/root", "USER=root", "TERM=dumb", "LANG=C.UTF-8", "DISPLAY=" + agent.Display, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
 	// A new process group lets a timeout stop everything the command started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

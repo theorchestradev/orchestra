@@ -46,3 +46,33 @@ func TestBootComputer(t *testing.T) {
 	}
 	t.Logf("states: %q", states)
 }
+
+// TestDesktop installs and starts the desktop on a real computer and saves a screenshot of
+// a browser window to ORCHESTRA_VM_TEST/screen.jpg.
+func TestDesktop(t *testing.T) {
+	dir := os.Getenv("ORCHESTRA_VM_TEST")
+	if dir == "" {
+		t.Skip("set ORCHESTRA_VM_TEST to boot a real virtual machine")
+	}
+	c := New(dir, nil)
+	defer c.Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	start := time.Now()
+	res, err := c.Exec(ctx, "orchestra-desktop start", 30*time.Minute)
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("start: %+v %v", res, err)
+	}
+	t.Logf("desktop ready after %s", time.Since(start))
+	if res, err = c.Exec(ctx, "orchestra-desktop open https://example.com && sleep 8", time.Minute); err != nil || res.Exit != 0 {
+		t.Fatalf("open: %+v %v", res, err)
+	}
+	image, err := c.Screenshot(ctx)
+	if err != nil || len(image) < 1000 {
+		t.Fatalf("screenshot: %d bytes, %v", len(image), err)
+	}
+	if err := os.WriteFile(dir+"/screen.jpg", image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("screenshot: %d bytes", len(image))
+}

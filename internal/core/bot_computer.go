@@ -7,12 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/theorchestradev/orchestra/internal/vm"
@@ -43,6 +41,7 @@ type botComputer interface {
 	Stop()
 	Erase() error
 	Exec(ctx context.Context, command string, timeout time.Duration) (agent.Response, error)
+	Screenshot(ctx context.Context) ([]byte, error)
 }
 
 type botTools struct {
@@ -54,6 +53,9 @@ func (b *Bot) computerChanged(s vm.State) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.computerState = s
+	if s.Status != vm.Running { // The desktop stops with the computer.
+		b.desktopState = vm.State{Status: vm.Off}
+	}
 	b.emitLocked()
 }
 
@@ -168,18 +170,7 @@ func (b *Bot) serveTools(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = map[string]any{"tools": []any{map[string]any{
-			"name":        botToolName,
-			"description": "Run a shell command as root on your own Linux computer (Alpine Linux with internet access) and return its combined output and exit code. Install software with apk add. The computer cannot reach the user's Mac files.",
-			"inputSchema": map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"command": map[string]string{"type": "string", "description": "The shell command to run with /bin/sh."},
-					"timeout": map[string]any{"type": "integer", "description": "Seconds to wait before stopping the command, up to 600. Defaults to 120.", "minimum": 1, "maximum": 600},
-				},
-				"required": []string{"command"},
-			},
-		}}}
+		result = map[string]any{"tools": botToolList()}
 	case "tools/call":
 		result = b.callTool(r.Context(), req.Params)
 	default:
@@ -196,68 +187,6 @@ func (b *Bot) serveTools(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
-}
-
-func toolText(text string, failed bool) map[string]any {
-	return map[string]any{"content": []any{map[string]string{"type": "text", "text": text}}, "isError": failed}
-}
-
-func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any {
-	var params struct {
-		Name      string `json:"name"`
-		Arguments struct {
-			Command string `json:"command"`
-			Timeout int    `json:"timeout"`
-		} `json:"arguments"`
-	}
-	if json.Unmarshal(raw, &params) != nil || params.Name != botToolName {
-		return toolText("Unknown tool.", true)
-	}
-	command := strings.TrimSpace(params.Arguments.Command)
-	if command == "" || len(command) > maxBotMessageSize {
-		return toolText("Provide a command.", true)
-	}
-	timeout := botCommandTimeout
-	if params.Arguments.Timeout > 0 {
-		timeout = time.Duration(min(params.Arguments.Timeout, 600)) * time.Second
-	}
-	// Commands only run for the reply in progress, so a stray request cannot use the computer.
-	b.mu.Lock()
-	id := b.replying
-	step := -1
-	if m := b.messageLocked(id); m != nil {
-		m.Steps = append(m.Steps, BotStep{Command: command, Running: true})
-		step = len(m.Steps) - 1
-		b.emitLocked()
-	}
-	b.mu.Unlock()
-	if step < 0 {
-		return toolText("The bot is not replying.", true)
-	}
-	res, err := b.computer.Exec(ctx, command, timeout)
-	output := res.Output
-	if res.Truncated {
-		output += "\n(output truncated)"
-	}
-	b.mu.Lock()
-	if m := b.messageLocked(id); m != nil && step < len(m.Steps) {
-		s := &m.Steps[step]
-		s.Running, s.Exit, s.Output = false, res.Exit, trimOutput(output)
-		if err != nil {
-			s.Error = err.Error()
-		} else if res.TimedOut {
-			s.Error = "Timed out."
-		}
-		b.emitLocked()
-	}
-	b.mu.Unlock()
-	if err != nil {
-		return toolText(err.Error(), true)
-	}
-	if res.TimedOut {
-		return toolText(output+fmt.Sprintf("\n[stopped after %s]", timeout), true)
-	}
-	return toolText(output+fmt.Sprintf("\n[exit code %d]", res.Exit), false)
 }
 
 func (b *Bot) messageLocked(id string) *BotMessage {

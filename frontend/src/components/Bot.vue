@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
 import { botGroups, botStatus, computerLabel, stepStatus } from '../shared/bot'
@@ -76,6 +76,36 @@ function time(ms) {
   return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
+// The screen view polls the desktop while it is visible; it shows nothing when it is off.
+const screenOpen = ref(false)
+const screen = ref('')
+let screenTimer = 0
+let screenBusy = false
+async function refreshScreen() {
+  if (screenBusy) return
+  screenBusy = true
+  try {
+    screen.value = (await call('BotScreen')) || ''
+  } catch {
+    // Keep the last frame; the desktop state explains why it stopped.
+  } finally {
+    screenBusy = false
+  }
+}
+watch(
+  () => screenOpen.value && bot.value?.desktop?.status === 'running',
+  (live) => {
+    clearInterval(screenTimer)
+    if (!live) return (screen.value = '')
+    refreshScreen()
+    screenTimer = setInterval(refreshScreen, 1000)
+  },
+)
+function toggleScreen(open) {
+  screenOpen.value = open
+  nextTick(() => document.querySelector(open ? '.bot-screen-bar button' : '.bot-show-screen')?.focus())
+}
+
 const stops = []
 onMounted(async () => {
   stops.push(
@@ -91,11 +121,14 @@ onMounted(async () => {
   follow(true)
   nextTick(() => document.querySelector('.bot-page h1')?.focus())
 })
-onBeforeUnmount(() => stops.forEach((stop) => stop()))
+onBeforeUnmount(() => {
+  stops.forEach((stop) => stop())
+  clearInterval(screenTimer)
+})
 </script>
 
 <template>
-  <section class="bot-page" aria-label="Bot">
+  <section class="bot-page" :class="{ 'with-screen': screenOpen }" aria-label="Bot">
     <div class="bot-main">
       <h1 class="bot-title" tabindex="-1">Bot</h1>
       <div v-if="!bot" class="bot-empty">
@@ -183,7 +216,56 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
         </form>
       </template>
     </div>
-    <aside v-if="bot" class="bot-panel" aria-label="Bot details">
+    <section v-if="bot && screenOpen" class="bot-screen" aria-label="Bot's computer">
+      <header class="bot-screen-bar">
+        <Icon name="macwindow" :size="15" /><strong>Bot's computer</strong
+        ><span class="muted" role="status">{{
+          bot.desktop.status === 'running' ? 'Desktop' : computerLabel(bot.computer)
+        }}</span>
+        <button
+          v-if="bot.computer.status === 'running'"
+          class="standard-button"
+          :disabled="busy"
+          @click="run(() => call('StopBotComputer'))"
+        >
+          Turn Off
+        </button>
+        <button class="icon-button" aria-label="Hide Screen" title="Hide Screen" @click="toggleScreen(false)">
+          <Icon name="xmark" :size="14" />
+        </button>
+      </header>
+      <div class="bot-screen-view">
+        <img v-if="screen" :src="screen" alt="The bot's desktop" />
+        <div v-else class="bot-screen-empty">
+          <template v-if="['preparing', 'starting'].includes(bot.computer.status) || bot.desktop.status === 'starting'">
+            <span class="spinner" />
+            <p>{{ bot.desktop.message || bot.computer.message || 'Starting…' }}</p>
+          </template>
+          <template v-else>
+            <p :class="{ error: bot.desktop.status === 'error' || bot.computer.status === 'error' }">
+              {{
+                bot.desktop.status === 'error'
+                  ? bot.desktop.message
+                  : bot.computer.status === 'error'
+                    ? bot.computer.message
+                    : bot.desktop.status === 'running'
+                      ? 'Loading the screen…'
+                      : 'The desktop is off. Your bot starts it when it needs to see the screen.'
+              }}
+            </p>
+            <button
+              v-if="bot.desktop.status !== 'running'"
+              class="standard-button"
+              :disabled="busy"
+              @click="run(() => call('StartBotDesktop'))"
+            >
+              Start Desktop
+            </button>
+          </template>
+        </div>
+      </div>
+    </section>
+    <aside v-else-if="bot" class="bot-panel" aria-label="Bot details">
       <header class="bot-identity">
         <span class="bot-avatar"><Icon name="bot.message" :size="22" /></span>
         <div>
@@ -201,6 +283,7 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
         <p v-if="bot.computer.message" class="caption" :class="bot.computer.status === 'error' ? 'error' : 'muted'">
           {{ bot.computer.message }}
         </p>
+        <button class="standard-button bot-show-screen" @click="toggleScreen(true)">Show Screen</button>
         <button
           class="standard-button"
           :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
@@ -431,6 +514,61 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
   height: 56px;
   border-radius: 16px;
 }
+.bot-page.with-screen .bot-main {
+  flex: 0 1 440px;
+}
+.bot-screen {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+.bot-screen-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bot-screen-bar strong {
+  white-space: nowrap;
+}
+.bot-screen-bar .muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-screen-view {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.bot-screen-view img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.bot-screen-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 360px;
+  padding: 24px;
+  text-align: center;
+}
+.bot-screen-empty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .bot-panel {
   display: flex;
   flex-direction: column;
@@ -530,6 +668,13 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
   justify-content: flex-start;
 }
 @media (max-width: 900px) {
+  .bot-page.with-screen {
+    flex-direction: column;
+  }
+  .bot-page.with-screen .bot-main {
+    flex: 1 1 0;
+    min-height: 200px;
+  }
   .bot-page {
     flex-direction: column-reverse;
     padding: 16px;
@@ -543,8 +688,8 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
     width: auto;
     padding: 12px 16px;
   }
-  .bot-computer,
-  .bot-actions {
+  .bot-actions,
+  .bot-computer > :not(.bot-show-screen) {
     display: none;
   }
   .bot-panel .bot-field {

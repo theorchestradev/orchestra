@@ -259,7 +259,7 @@ func unzboot(kernel []byte) ([]byte, error) {
 func recipeKey(guest []byte) string {
 	h := sha256.New()
 	h.Write(guest)
-	for _, part := range append([]string{guestStage, guestInit, guestInittab}, guestModules...) {
+	for _, part := range append([]string{guestStage, guestInit, guestInittab, guestDesktop}, guestModules...) {
 		h.Write([]byte{0})
 		h.Write([]byte(part))
 	}
@@ -300,6 +300,8 @@ if [ -b /dev/vda ] && mount -t ext4 /dev/vda /newroot; then
 	fi
 	cp /usr/bin/orchestra-guest /newroot/usr/bin/orchestra-guest
 	cp /etc/inittab /etc/orchestra-init /newroot/etc/
+	mkdir -p /newroot/usr/local/bin
+	cp /usr/local/bin/orchestra-desktop /newroot/usr/local/bin/orchestra-desktop
 	rm -rf /newroot/lib/modules
 	cp -a /lib/modules /newroot/lib/
 	umount /proc /sys /dev
@@ -308,6 +310,46 @@ fi
 echo "orchestra: running from memory"
 umount /proc /sys /dev
 exec /sbin/init
+`
+
+// guestDesktop manages the bot's desktop: a virtual X display with a window manager, installed
+// on the persistent disk the first time it starts.
+const guestDesktop = `#!/bin/sh
+export DISPLAY=:0
+case "$1" in
+start)
+	missing=
+	for tool in Xvfb openbox scrot xdotool xsetroot chromium; do
+		command -v "$tool" >/dev/null || missing=1
+	done
+	if [ -n "$missing" ]; then
+		apk add --no-cache xvfb openbox scrot xdotool xsetroot xterm chromium font-dejavu >/var/log/orchestra-desktop.log 2>&1 || {
+			tail -n 5 /var/log/orchestra-desktop.log
+			exit 1
+		}
+	fi
+	if ! pgrep -x Xvfb >/dev/null; then
+		rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+		setsid Xvfb :0 -screen 0 1280x800x24 -nolisten tcp </dev/null >/var/log/xvfb.log 2>&1 &
+		i=0
+		while [ ! -e /tmp/.X11-unix/X0 ] && [ $i -lt 100 ]; do
+			sleep 0.1
+			i=$((i + 1))
+		done
+	fi
+	pgrep -x openbox >/dev/null || setsid openbox </dev/null >/var/log/openbox.log 2>&1 &
+	xsetroot -solid '#2e3440' 2>/dev/null
+	true
+	;;
+open)
+	shift
+	setsid chromium --no-sandbox --no-first-run --no-default-browser-check --test-type --disable-dev-shm-usage --start-maximized "$@" </dev/null >/var/log/chromium.log 2>&1 &
+	;;
+*)
+	echo "usage: orchestra-desktop start | open [url]" >&2
+	exit 2
+	;;
+esac
 `
 
 const guestInit = `#!/bin/sh
@@ -382,6 +424,7 @@ func buildInitrd(rootfs []byte, modules map[string][]byte, guest []byte) ([]byte
 	c.File("etc/orchestra-init", 0o755, []byte(fmt.Sprintf(guestInit, strings.Join(guestModules, " "))))
 	c.Dir("root", 0o700)
 	c.File("usr/bin/orchestra-guest", 0o755, guest)
+	c.File("usr/local/bin/orchestra-desktop", 0o755, []byte(guestDesktop))
 	if err := c.Close(); err != nil {
 		return nil, err
 	}

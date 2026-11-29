@@ -957,3 +957,15 @@ func (a *App) EraseBotComputer() (core.BotState, error) {
 	}
 	return a.bot.EraseComputer()
 }
+func (a *App) StartBotDesktop() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StartDesktop(), nil
+}
+func (a *App) BotScreen() (string, error) {
+	if err := a.readyBot(); err != nil {
+		return "", err
+	}
+	return a.bot.Screen(a.ctx)
+}

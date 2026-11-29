@@ -14,7 +14,7 @@ const Port = 1024
 const MaxOutput = 64 << 10
 
 type Request struct {
-	Op      string `json:"op"` // "ping" or "exec"
+	Op      string `json:"op"` // "ping", "exec" or "screenshot"
 	Command string `json:"command,omitempty"`
 	Timeout int    `json:"timeout,omitempty"` // Seconds.
 }
@@ -25,10 +25,14 @@ type Response struct {
 	Exit      int    `json:"exit"`
 	TimedOut  bool   `json:"timedOut,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
+	Data      []byte `json:"data,omitempty"` // A JPEG screenshot.
 }
+
+// Display is the X display the guest's desktop runs on.
+const Display = ":0"
 
 func Write(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) }
 
 func Read(r io.Reader, v any) error {
-	return json.NewDecoder(io.LimitReader(r, 4*MaxOutput)).Decode(v)
+	return json.NewDecoder(io.LimitReader(r, 16<<20)).Decode(v)
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/theorchestradev/orchestra/internal/vm"
 	"github.com/theorchestradev/orchestra/internal/vm/agent"
 )
 
@@ -268,7 +269,8 @@ func (f *fakeComputer) Start() <-chan struct{} {
 	close(ready)
 	return ready
 }
-func (f *fakeComputer) Stop() { f.mu.Lock(); f.stopped++; f.mu.Unlock() }
+func (f *fakeComputer) Stop()                                      { f.mu.Lock(); f.stopped++; f.mu.Unlock() }
+func (f *fakeComputer) Screenshot(context.Context) ([]byte, error) { return []byte("jpeg"), nil }
 func (f *fakeComputer) Erase() error {
 	f.Stop()
 	return nil
@@ -279,6 +281,9 @@ func (f *fakeComputer) Exec(_ context.Context, command string, timeout time.Dura
 	f.mu.Unlock()
 	if command == "fail" {
 		return agent.Response{}, errors.New("The bot's computer is off.")
+	}
+	if strings.HasPrefix(command, "orchestra-desktop") || strings.HasPrefix(command, "xdotool") {
+		return agent.Response{}, nil
 	}
 	return agent.Response{Output: "Linux\n", Exit: 3}, nil
 }
@@ -317,7 +322,7 @@ func TestBotRunsCommandsOnItsComputer(t *testing.T) {
 	var outside map[string]any
 	b, _ := testBot(t, func(_ context.Context, _ string, args []string, _ string, out io.Writer) error {
 		config = args[slices.Index(args, "--mcp-config")+1]
-		if args[slices.Index(args, "--allowedTools")+1] != "mcp__computer__run_command" {
+		if args[slices.Index(args, "--allowedTools")+1] != "mcp__computer" {
 			t.Errorf("args = %q", args)
 		}
 		if code, _ := mcpCall(t, config, "Bearer wrong", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); code != http.StatusNotFound {
@@ -377,5 +382,87 @@ func TestTrimOutputKeepsTheEnd(t *testing.T) {
 	got := trimOutput(long)
 	if !strings.HasSuffix(got, "tail") || len(got) > botStepOutputSize+len("…") || !utf8.ValidString(got) {
 		t.Fatalf("trimmed to %d bytes", len(got))
+	}
+}
+
+func TestDesktopActions(t *testing.T) {
+	x, y := 640, 400
+	for _, test := range []struct {
+		name  string
+		args  toolArguments
+		label string
+		cmd   string
+	}{
+		{"click", toolArguments{X: &x, Y: &y}, "Click at 640, 400", "xdotool mousemove --sync 640 400 click 1"},
+		{"click", toolArguments{X: &x, Y: &y, Double: true}, "Double-click at 640, 400", "xdotool mousemove --sync 640 400 click --repeat 2 --delay 120 1"},
+		{"click", toolArguments{X: &x, Y: &y, Button: "right"}, "Right-click at 640, 400", "xdotool mousemove --sync 640 400 click 3"},
+		{"type_text", toolArguments{Text: "it's $HOME"}, "Type “it's $HOME”", `xdotool type --delay 12 -- 'it'\''s $HOME'`},
+		{"press_keys", toolArguments{Keys: "ctrl+l Return"}, "Press ctrl+l Return", "xdotool key --delay 60 -- ctrl+l Return"},
+		{"scroll", toolArguments{X: &x, Y: &y, Direction: "down"}, "Scroll down", "xdotool mousemove --sync 640 400 click --repeat 5 --delay 40 5"},
+	} {
+		label, cmd, err := desktopAction(test.name, test.args)
+		if err != nil || label != test.label || cmd != test.cmd {
+			t.Errorf("%s %+v = %q %q %v", test.name, test.args, label, cmd, err)
+		}
+	}
+	for _, bad := range []struct {
+		name string
+		args toolArguments
+	}{
+		{"click", toolArguments{X: &x}},
+		{"click", toolArguments{X: &x, Y: &y, Button: "side"}},
+		{"press_keys", toolArguments{Keys: "ctrl+l; rm -rf /"}},
+		{"type_text", toolArguments{}},
+		{"scroll", toolArguments{X: &x, Y: &y, Direction: "left"}},
+	} {
+		if _, _, err := desktopAction(bad.name, bad.args); err == nil {
+			t.Errorf("%s %+v accepted", bad.name, bad.args)
+		}
+	}
+}
+
+func TestBotDrivesTheDesktop(t *testing.T) {
+	computer := &fakeComputer{}
+	var click map[string]any
+	b, _ := testBot(t, func(_ context.Context, _ string, args []string, _ string, out io.Writer) error {
+		config := args[slices.Index(args, "--mcp-config")+1]
+		_, list := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+		for _, name := range []string{"screenshot", "click", "type_text", "press_keys", "scroll"} {
+			if !strings.Contains(fmt.Sprint(list), "name:"+name) {
+				t.Errorf("missing tool %s", name)
+			}
+		}
+		_, click = mcpCall(t, config, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"click","arguments":{"x":10,"y":20}}}`)
+		io.WriteString(out, streamDelta("Clicked"))
+		return nil
+	})
+	b.computer = computer
+	if _, err := b.Send("Click it"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitReply(t, b)
+	content := click["result"].(map[string]any)["content"].([]any)
+	if image := content[1].(map[string]any); image["type"] != "image" || image["data"] != "anBlZw==" {
+		t.Fatalf("click result = %v", click)
+	}
+	if steps := s.Messages[1].Steps; len(steps) != 1 || steps[0].Command != "Click at 10, 20" || steps[0].Error != "" {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if strings.Join(computer.commands, ",") != "orchestra-desktop start@30m0s,xdotool mousemove --sync 10 20 click 1@30s" {
+		t.Fatalf("commands = %q", computer.commands)
+	}
+	if s.Desktop.Status != vm.Running {
+		t.Fatalf("desktop = %+v", s.Desktop)
+	}
+	if screen, err := b.Screen(t.Context()); err != nil || screen != "data:image/jpeg;base64,anBlZw==" {
+		t.Fatalf("screen = %q %v", screen, err)
+	}
+	// The desktop stops with the computer.
+	b.computerChanged(vm.State{Status: vm.Off})
+	if b.Snapshot().Desktop.Status != vm.Off {
+		t.Fatal("desktop must reset when the computer stops")
+	}
+	if screen, _ := b.Screen(t.Context()); screen != "" {
+		t.Fatal("no screen while the desktop is off")
 	}
 }

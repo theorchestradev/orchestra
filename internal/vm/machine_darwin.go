@@ -63,7 +63,7 @@ func boot(image Image, consolePath, diskPath string) (machine, error) {
 	disk := C.CString(diskPath)
 	defer C.free(unsafe.Pointer(disk))
 	m := &vzMachine{done: make(chan struct{})}
-	if err := takeMessage(C.orchestraComputerCreate(kernel, initrd, commandLine, disk, 2, 2<<30, C.int(fd), &m.handle)); err != nil {
+	if err := takeMessage(C.orchestraComputerCreate(kernel, initrd, commandLine, disk, 2, 4<<30, C.int(fd), &m.handle)); err != nil {
 		return nil, err
 	}
 	if err := takeMessage(C.orchestraComputerStart(m.handle)); err != nil {

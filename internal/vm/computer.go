@@ -247,11 +247,21 @@ func (c *Computer) Exec(ctx context.Context, command string, timeout time.Durati
 	case <-ctx.Done():
 		return agent.Response{}, ctx.Err()
 	}
+	return c.request(ctx, agent.Request{Op: "exec", Command: command, Timeout: int(timeout / time.Second)})
+}
+
+// Screenshot captures the desktop as a JPEG without starting the computer.
+func (c *Computer) Screenshot(ctx context.Context) ([]byte, error) {
+	res, err := c.request(ctx, agent.Request{Op: "screenshot"})
+	return res.Data, err
+}
+
+func (c *Computer) request(ctx context.Context, req agent.Request) (agent.Response, error) {
 	c.mu.Lock()
 	m, state := c.machine, c.state
 	c.mu.Unlock()
 	if m == nil {
-		if state.Message != "" {
+		if state.Status == Failed && state.Message != "" {
 			return agent.Response{}, errors.New(state.Message)
 		}
 		return agent.Response{}, errors.New("The bot's computer is off.")
@@ -263,7 +273,7 @@ func (c *Computer) Exec(ctx context.Context, command string, timeout time.Durati
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
-	if err := agent.Write(conn, agent.Request{Op: "exec", Command: command, Timeout: int(timeout / time.Second)}); err != nil {
+	if err := agent.Write(conn, req); err != nil {
 		return agent.Response{}, errors.New("Could not reach the bot's computer.")
 	}
 	var res agent.Response
