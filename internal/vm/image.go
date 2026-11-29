@@ -1,0 +1,395 @@
+package vm
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// The bot's computer boots Alpine Linux's virt kernel with a RAM root file system built
+// from the Alpine mini root file system, the kernel modules the devices need, and the guest
+// agent. Everything is assembled on the Mac, so no disk image tools are needed.
+
+const (
+	alpineMirror = "https://dl-cdn.alpinelinux.org/alpine/"
+	alpineBranch = "v3.24"
+	alpineArch   = "aarch64"
+	// CommandLine boots straight into busybox init from the initramfs.
+	CommandLine = "console=hvc0 rdinit=/sbin/init"
+)
+
+// guestModules are loaded at boot; their dependencies come from modules.dep.
+var guestModules = []string{"virtio_net", "af_packet", "vmw_vsock_virtio_transport", "virtio-rng"}
+
+type Image struct {
+	Kernel string `json:"kernel"`
+	Initrd string `json:"initrd"`
+	Key    string `json:"key"`
+}
+
+// fetch downloads a URL; tests replace it.
+var fetch = func(ctx context.Context, url string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 10 * time.Minute}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("Could not download the computer's Linux image. Check your connection.")
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("Downloading the computer's Linux image failed (%s).", res.Status)
+	}
+	return res.Body, nil
+}
+
+func fetchAll(ctx context.Context, url string, limit int64) ([]byte, error) {
+	body, err := fetch(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, limit))
+	if err != nil {
+		return nil, errors.New("The computer's Linux image download was interrupted.")
+	}
+	return data, nil
+}
+
+// Prepare returns a ready image in dir, building one when the guest agent changed or none
+// exists. Building needs the network; an existing image starts offline.
+func Prepare(ctx context.Context, dir string, guest []byte, progress func(string)) (Image, error) {
+	sum := sha256.Sum256(guest)
+	guestKey := hex.EncodeToString(sum[:8])
+	var image Image
+	if raw, err := os.ReadFile(filepath.Join(dir, "image.json")); err == nil && json.Unmarshal(raw, &image) == nil && strings.HasSuffix(image.Key, "/"+guestKey) {
+		if _, err := os.Stat(image.Kernel); err == nil {
+			if _, err := os.Stat(image.Initrd); err == nil {
+				return image, nil
+			}
+		}
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return Image{}, err
+	}
+	progress("Downloading Linux…")
+	base := alpineMirror + alpineBranch + "/"
+	releases, err := fetchAll(ctx, base+"releases/"+alpineArch+"/latest-releases.yaml", 1<<20)
+	if err != nil {
+		return Image{}, err
+	}
+	rootfsName, rootfsSum, err := minirootfs(releases)
+	if err != nil {
+		return Image{}, err
+	}
+	rootfs, err := fetchAll(ctx, base+"releases/"+alpineArch+"/"+rootfsName, 64<<20)
+	if err != nil {
+		return Image{}, err
+	}
+	if sum := sha256.Sum256(rootfs); hex.EncodeToString(sum[:]) != rootfsSum {
+		return Image{}, errors.New("The downloaded Linux image failed its checksum.")
+	}
+	index, err := fetchAll(ctx, base+"main/"+alpineArch+"/APKINDEX.tar.gz", 16<<20)
+	if err != nil {
+		return Image{}, err
+	}
+	kernelVersion, err := packageVersion(index, "linux-virt")
+	if err != nil {
+		return Image{}, err
+	}
+	progress("Downloading the Linux kernel…")
+	kernelPackage, err := fetchAll(ctx, base+"main/"+alpineArch+"/linux-virt-"+kernelVersion+".apk", 256<<20)
+	if err != nil {
+		return Image{}, err
+	}
+	progress("Preparing the computer…")
+	kernel, modules, err := readKernelPackage(kernelPackage)
+	if err != nil {
+		return Image{}, err
+	}
+	initrd, err := buildInitrd(rootfs, modules, guest)
+	if err != nil {
+		return Image{}, err
+	}
+	image = Image{Kernel: filepath.Join(dir, "kernel"), Initrd: filepath.Join(dir, "initrd.gz"), Key: rootfsName + "/" + kernelVersion + "/" + guestKey}
+	if err := os.WriteFile(image.Kernel, kernel, 0600); err != nil {
+		return Image{}, err
+	}
+	if err := os.WriteFile(image.Initrd, initrd, 0600); err != nil {
+		return Image{}, err
+	}
+	raw, _ := json.Marshal(image)
+	return image, os.WriteFile(filepath.Join(dir, "image.json"), raw, 0600)
+}
+
+// minirootfs finds the mini root file system and its checksum in latest-releases.yaml.
+func minirootfs(yaml []byte) (string, string, error) {
+	var flavor, file, sum string
+	for line := range strings.Lines(string(yaml) + "-\n") {
+		line = strings.TrimSpace(line)
+		if line == "-" {
+			if flavor == "alpine-minirootfs" && file != "" && len(sum) == 64 {
+				return file, sum, nil
+			}
+			flavor, file, sum = "", "", ""
+			continue
+		}
+		key, value, _ := strings.Cut(line, ":")
+		switch value = strings.TrimSpace(value); key {
+		case "flavor":
+			flavor = value
+		case "file":
+			file = value
+		case "sha256":
+			sum = value
+		}
+	}
+	return "", "", errors.New("Alpine Linux did not list a root file system.")
+}
+
+func packageVersion(index []byte, name string) (string, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(index))
+	if err != nil {
+		return "", errors.New("The Alpine package index is unreadable.")
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			return "", errors.New("The Alpine package index is unreadable.")
+		}
+		if h.Name != "APKINDEX" {
+			continue
+		}
+		scanner := bufio.NewScanner(tr)
+		scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
+		found := false
+		for scanner.Scan() {
+			line := scanner.Text()
+			switch {
+			case line == "P:"+name:
+				found = true
+			case line == "":
+				found = false
+			case found && strings.HasPrefix(line, "V:"):
+				return line[2:], nil
+			}
+		}
+		return "", fmt.Errorf("Alpine Linux does not list %s.", name)
+	}
+}
+
+// readKernelPackage returns the uncompressed kernel and the module files by path.
+func readKernelPackage(apk []byte) ([]byte, map[string][]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(apk)) // An apk is several gzip streams in a row.
+	if err != nil {
+		return nil, nil, errors.New("The Linux kernel package is unreadable.")
+	}
+	tr := tar.NewReader(gz)
+	var kernel []byte
+	modules := map[string][]byte{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, nil, errors.New("The Linux kernel package is unreadable.")
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		switch {
+		case h.Name == "boot/vmlinuz-virt":
+			kernel, err = io.ReadAll(tr)
+		case strings.HasPrefix(h.Name, "lib/modules/") && (strings.HasSuffix(h.Name, ".ko.gz") || strings.HasSuffix(h.Name, "/modules.dep")):
+			modules[h.Name], err = io.ReadAll(tr)
+		}
+		if err != nil {
+			return nil, nil, errors.New("The Linux kernel package is unreadable.")
+		}
+	}
+	if kernel == nil {
+		return nil, nil, errors.New("The Linux kernel package has no kernel.")
+	}
+	image, err := unzboot(kernel)
+	return image, modules, err
+}
+
+// unzboot unwraps an arm64 EFI zboot kernel, which Virtualization.framework cannot boot,
+// into the plain Image it carries.
+func unzboot(kernel []byte) ([]byte, error) {
+	if len(kernel) < 64 || string(kernel[4:8]) != "zimg" {
+		return kernel, nil
+	}
+	start, size := binary.LittleEndian.Uint32(kernel[8:12]), binary.LittleEndian.Uint32(kernel[12:16])
+	if strings.TrimRight(string(kernel[24:32]), "\x00") != "gzip" || uint64(start)+uint64(size) > uint64(len(kernel)) {
+		return nil, errors.New("The Linux kernel uses an unsupported compression.")
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(kernel[start : start+size]))
+	if err != nil {
+		return nil, errors.New("The Linux kernel is unreadable.")
+	}
+	image, err := io.ReadAll(io.LimitReader(gz, 256<<20))
+	if err != nil || len(image) < 64 || string(image[56:60]) != "ARM\x64" {
+		return nil, errors.New("The Linux kernel is unreadable.")
+	}
+	return image, nil
+}
+
+const guestInit = `#!/bin/sh
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+hostname -F /etc/hostname
+for module in %s; do modprobe "$module"; done
+ip link set lo up
+ip link set eth0 up
+udhcpc -i eth0 -q -n -t 10 -T 2
+`
+
+const guestInittab = `::sysinit:/etc/orchestra-init
+::respawn:/usr/bin/orchestra-guest
+::shutdown:/bin/umount -a -r
+`
+
+// buildInitrd turns the root file system tarball into a gzip-compressed initramfs.
+func buildInitrd(rootfs []byte, modules map[string][]byte, guest []byte) ([]byte, error) {
+	var out bytes.Buffer
+	gzw, _ := gzip.NewWriterLevel(&out, gzip.BestSpeed)
+	c := newCPIO(gzw)
+	gz, err := gzip.NewReader(bytes.NewReader(rootfs))
+	if err != nil {
+		return nil, errors.New("The Linux root file system is unreadable.")
+	}
+	tr := tar.NewReader(gz)
+	files := map[string][]byte{}
+	replaced := map[string]bool{"etc/inittab": true, "etc/hostname": true}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, errors.New("The Linux root file system is unreadable.")
+		}
+		name := strings.TrimPrefix(path.Clean(h.Name), "/")
+		if name == "." || replaced[name] {
+			continue
+		}
+		perm := int(h.Mode & 0o7777)
+		switch h.Typeflag {
+		case tar.TypeDir:
+			c.Dir(name, perm)
+		case tar.TypeSymlink:
+			c.Symlink(name, h.Linkname)
+		case tar.TypeLink:
+			c.File(name, perm, files[strings.TrimPrefix(path.Clean(h.Linkname), "/")])
+		case tar.TypeReg:
+			data, err := io.ReadAll(tr)
+			if err != nil {
+				return nil, errors.New("The Linux root file system is unreadable.")
+			}
+			files[name] = data
+			c.File(name, perm, data)
+		}
+	}
+	if err := addModules(c, modules); err != nil {
+		return nil, err
+	}
+	c.File("etc/inittab", 0o644, []byte(guestInittab))
+	c.File("etc/hostname", 0o644, []byte("computer\n"))
+	c.File("etc/orchestra-init", 0o755, []byte(fmt.Sprintf(guestInit, strings.Join(guestModules, " "))))
+	c.Dir("root", 0o700)
+	c.File("usr/bin/orchestra-guest", 0o755, guest)
+	if err := c.Close(); err != nil {
+		return nil, err
+	}
+	if err := gzw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// addModules copies guestModules and their dependencies with a matching modules.dep.
+func addModules(c *cpioWriter, modules map[string][]byte) error {
+	var root string
+	deps := map[string][]string{}
+	for name, data := range modules {
+		if !strings.HasSuffix(name, "/modules.dep") {
+			continue
+		}
+		root = strings.TrimSuffix(name, "modules.dep")
+		for line := range strings.Lines(string(data)) {
+			module, list, ok := strings.Cut(strings.TrimSpace(line), ":")
+			if ok {
+				deps[module] = strings.Fields(list)
+			}
+		}
+	}
+	if root == "" {
+		return errors.New("The Linux kernel package has no module list.")
+	}
+	byName := map[string]string{}
+	for module := range deps {
+		base := strings.TrimSuffix(path.Base(module), ".ko.gz")
+		byName[base], byName[strings.ReplaceAll(base, "-", "_")] = module, module
+	}
+	keep := map[string]bool{}
+	var visit func(string) error
+	visit = func(module string) error {
+		if keep[module] {
+			return nil
+		}
+		if _, ok := modules[root+module]; !ok {
+			return fmt.Errorf("The Linux kernel package is missing %s.", module)
+		}
+		keep[module] = true
+		for _, dep := range deps[module] {
+			if err := visit(dep); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, name := range guestModules {
+		module, ok := byName[strings.ReplaceAll(name, "-", "_")]
+		if !ok {
+			return fmt.Errorf("The Linux kernel has no %s module.", name)
+		}
+		if err := visit(module); err != nil {
+			return err
+		}
+	}
+	var dep strings.Builder
+	for _, module := range slices.Sorted(maps.Keys(keep)) {
+		c.File(root+module, 0o644, modules[root+module])
+		fmt.Fprintf(&dep, "%s: %s\n", module, strings.Join(deps[module], " "))
+	}
+	c.File(root+"modules.dep", 0o644, []byte(dep.String()))
+	return nil
+}

@@ -104,7 +104,7 @@ func (a *App) startup(ctx context.Context) {
 }
 func (a *App) shutdown(context.Context) {
 	if a.bot != nil {
-		a.bot.Stop()
+		a.bot.Close()
 	}
 	if a.store != nil {
 		a.store.Shutdown()
@@ -938,4 +938,16 @@ func (a *App) ClearBot() (core.BotState, error) {
 		return core.BotState{}, err
 	}
 	return a.bot.Clear()
+}
+func (a *App) StartBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StartComputer(), nil
+}
+func (a *App) StopBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StopComputer(), nil
 }

@@ -427,6 +427,7 @@ const bot = {
   ],
   paused: false,
   replying: '',
+  computer: { status: 'running' },
   messages: [
     {
       id: id(),
@@ -437,6 +438,14 @@ const bot = {
     {
       id: id(),
       role: 'assistant',
+      steps: [
+        {
+          command: 'gh pr list --search "review-requested:@me"',
+          output: '#128\tSort Work Items by column\n#131\tRead Linear issue comments\n',
+          exit: 0,
+        },
+        { command: 'apk add github-cli', output: 'ERROR: unable to select packages', exit: 1 },
+      ],
       text: 'Two are waiting on you:\n\n- **#128 Sort Work Items by column**, opened yesterday.\n- **#131 Read Linear issue comments**, with checks passing.\n\nThe second one is small. [Open it on GitHub](https://github.com).',
       createdAt: previewNow - 3 * 3600e3 + 4000,
     },
@@ -513,6 +522,14 @@ export const backend = {
   SetBotPaused: (paused) => {
     bot.paused = paused
     bot.replying = ''
+    return botChanged()
+  },
+  StartBotComputer: () => {
+    bot.computer = { status: 'running' }
+    return botChanged()
+  },
+  StopBotComputer: () => {
+    bot.computer = { status: 'off' }
     return botChanged()
   },
   SetBotModel: (model) => {

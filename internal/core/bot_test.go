@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/theorchestradev/orchestra/internal/vm/agent"
 )
 
 type botEvents struct {
@@ -42,6 +46,8 @@ func testBot(t *testing.T, run botRun) (*Bot, *botEvents) {
 		t.Fatal(err)
 	}
 	b.run = run
+	b.computer = &fakeComputer{}
+	t.Cleanup(b.Close)
 	return b, events
 }
 
@@ -244,5 +250,128 @@ func TestBotMarksInterruptedReply(t *testing.T) {
 	}
 	if _, err := OpenBot(t.Context(), path, nil); err == nil {
 		t.Fatal("unreadable file accepted")
+	}
+}
+
+type fakeComputer struct {
+	mu       sync.Mutex
+	commands []string
+	started  int
+	stopped  int
+}
+
+func (f *fakeComputer) Start() <-chan struct{} {
+	f.mu.Lock()
+	f.started++
+	f.mu.Unlock()
+	ready := make(chan struct{})
+	close(ready)
+	return ready
+}
+func (f *fakeComputer) Stop() { f.mu.Lock(); f.stopped++; f.mu.Unlock() }
+func (f *fakeComputer) Exec(_ context.Context, command string, timeout time.Duration) (agent.Response, error) {
+	f.mu.Lock()
+	f.commands = append(f.commands, fmt.Sprintf("%s@%s", command, timeout))
+	f.mu.Unlock()
+	if command == "fail" {
+		return agent.Response{}, errors.New("The bot's computer is off.")
+	}
+	return agent.Response{Output: "Linux\n", Exit: 3}, nil
+}
+
+// mcpCall posts one JSON-RPC request the way Claude Code's HTTP transport does.
+func mcpCall(t *testing.T, config, auth string, body string) (int, map[string]any) {
+	t.Helper()
+	var parsed struct {
+		MCPServers map[string]struct {
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(config), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	server := parsed.MCPServers["computer"]
+	if auth == "" {
+		auth = server.Headers["Authorization"]
+	}
+	req, _ := http.NewRequest(http.MethodPost, server.URL, strings.NewReader(body))
+	req.Header.Set("Authorization", auth)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+func TestBotRunsCommandsOnItsComputer(t *testing.T) {
+	computer := &fakeComputer{}
+	var config string
+	var outside map[string]any
+	b, _ := testBot(t, func(_ context.Context, _ string, args []string, _ string, out io.Writer) error {
+		config = args[slices.Index(args, "--mcp-config")+1]
+		if args[slices.Index(args, "--allowedTools")+1] != "mcp__computer__run_command" {
+			t.Errorf("args = %q", args)
+		}
+		if code, _ := mcpCall(t, config, "Bearer wrong", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); code != http.StatusNotFound {
+			t.Errorf("wrong token answered %d", code)
+		}
+		if code, _ := mcpCall(t, config, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != http.StatusAccepted {
+			t.Errorf("notification answered %d", code)
+		}
+		_, init := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+		if init["result"].(map[string]any)["protocolVersion"] != "2025-03-26" {
+			t.Errorf("initialize = %v", init)
+		}
+		_, list := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+		if !strings.Contains(fmt.Sprint(list), "run_command") {
+			t.Errorf("tools = %v", list)
+		}
+		_, call := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"uname","timeout":5}}}`)
+		if text := fmt.Sprint(call["result"]); !strings.Contains(text, "Linux") || !strings.Contains(text, "exit code 3") {
+			t.Errorf("call = %v", call)
+		}
+		_, failed := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"fail"}}}`)
+		if failed["result"].(map[string]any)["isError"] != true {
+			t.Errorf("failed call = %v", failed)
+		}
+		_, unknown := mcpCall(t, config, "", `{"jsonrpc":"2.0","id":5,"method":"resources/list"}`)
+		if unknown["error"] == nil {
+			t.Errorf("unknown method = %v", unknown)
+		}
+		io.WriteString(out, streamDelta("Done"))
+		return nil
+	})
+	b.computer = computer
+	if _, err := b.Send("What OS?"); err != nil {
+		t.Fatal(err)
+	}
+	s := waitReply(t, b)
+	steps := s.Messages[1].Steps
+	if len(steps) != 2 || steps[0].Command != "uname" || steps[0].Output != "Linux\n" || steps[0].Exit != 3 || steps[0].Running || steps[1].Error == "" {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if strings.Join(computer.commands, ",") != "uname@5s,fail@2m0s" {
+		t.Fatalf("commands = %q", computer.commands)
+	}
+	// Outside a reply the computer refuses commands.
+	_, outside = mcpCall(t, config, "", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"id"}}}`)
+	if outside["result"].(map[string]any)["isError"] != true || len(computer.commands) != 2 {
+		t.Fatalf("outside = %v", outside)
+	}
+	b.Close()
+	if computer.stopped == 0 {
+		t.Fatal("closing the bot must stop its computer")
+	}
+}
+
+func TestTrimOutputKeepsTheEnd(t *testing.T) {
+	long := strings.Repeat("é", botStepOutputSize) + "tail"
+	got := trimOutput(long)
+	if !strings.HasSuffix(got, "tail") || len(got) > botStepOutputSize+len("…") || !utf8.ValidString(got) {
+		t.Fatalf("trimmed to %d bytes", len(got))
 	}
 }

@@ -18,3 +18,21 @@ export function botStatus(bot) {
   if (bot.paused) return 'Paused'
   return bot.replying ? 'Replying…' : 'Ready'
 }
+
+const computerLabels = {
+  off: 'Off',
+  preparing: 'Preparing…',
+  starting: 'Starting…',
+  running: 'Running',
+  error: 'Error',
+}
+
+export function computerLabel(computer) {
+  return computerLabels[computer?.status] || 'Off'
+}
+
+export function stepStatus(step) {
+  if (step.running) return 'Running…'
+  if (step.error) return 'Failed'
+  return step.exit ? `Exit ${step.exit}` : ''
+}

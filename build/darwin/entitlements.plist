@@ -16,5 +16,8 @@
         <true/>
         <key>com.apple.security.personal-information.location</key>
         <true/>
+        <!-- The bot's computer is a Linux virtual machine run with Virtualization.framework. -->
+        <key>com.apple.security.virtualization</key>
+        <true/>
     </dict>
 </plist>

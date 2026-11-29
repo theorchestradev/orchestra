@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
-import { botGroups, botStatus } from '../shared/bot'
+import { botGroups, botStatus, computerLabel, stepStatus } from '../shared/bot'
 import Icon from './Icon.vue'
 
 const bot = ref(null)
@@ -119,6 +119,17 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
               :class="[m.role, { failed: m.error }]"
               :aria-label="m.role === 'user' ? 'You' : 'Bot'"
             >
+              <div v-if="m.steps?.length" class="bot-steps">
+                <details v-for="(step, i) in m.steps" :key="i" class="bot-step">
+                  <summary>
+                    <Icon name="terminal" :size="12" /><code>{{ step.command }}</code
+                    ><span class="bot-step-status" :class="{ failed: step.error || step.exit }">{{
+                      stepStatus(step)
+                    }}</span>
+                  </summary>
+                  <pre v-if="step.error || step.output">{{ [step.error, step.output].filter(Boolean).join('\n') }}</pre>
+                </details>
+              </div>
               <div v-if="m.text" class="markdown" v-html="renderMarkdown(m.text)" />
               <p v-else-if="m.id === bot.replying" class="bot-typing" aria-label="Bot is replying">
                 <span /><span /><span />
@@ -173,9 +184,24 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
           <span class="muted" role="status">{{ status }}</span>
         </div>
       </header>
-      <div class="bot-row muted" title="The bot's computer is not available yet.">
-        <Icon name="macwindow" :size="15" /><span>Bot's computer</span><small>Not set up</small>
-      </div>
+      <section class="bot-computer" aria-label="Bot's computer">
+        <div class="bot-row">
+          <Icon name="macwindow" :size="15" /><span>Bot's computer</span
+          ><small class="muted" :class="{ error: bot.computer.status === 'error' }" role="status">{{
+            computerLabel(bot.computer)
+          }}</small>
+        </div>
+        <p v-if="bot.computer.message" class="caption" :class="bot.computer.status === 'error' ? 'error' : 'muted'">
+          {{ bot.computer.message }}
+        </p>
+        <button
+          class="standard-button"
+          :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
+          @click="run(() => call(bot.computer.status === 'running' ? 'StopBotComputer' : 'StartBotComputer'))"
+        >
+          {{ bot.computer.status === 'running' ? 'Turn Off' : 'Turn On' }}
+        </button>
+      </section>
       <label class="bot-field">
         <span>Model</span>
         <div class="theme-select general-select">
@@ -420,6 +446,56 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
 .bot-row small {
   margin-left: auto;
 }
+.bot-computer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bot-computer p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bot-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.bot-step summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.9em;
+  cursor: pointer;
+}
+.bot-step summary code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.bot-step-status {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.bot-step-status.failed {
+  color: #e45656;
+}
+.bot-step pre {
+  max-height: 240px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--canvas);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .bot-field {
   display: flex;
   flex-direction: column;
@@ -434,6 +510,7 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
   flex-direction: column;
   gap: 8px;
 }
+.bot-computer .standard-button,
 .bot-actions .standard-button {
   justify-content: flex-start;
 }
@@ -451,7 +528,7 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()))
     width: auto;
     padding: 12px 16px;
   }
-  .bot-row,
+  .bot-computer,
   .bot-actions {
     display: none;
   }

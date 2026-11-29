@@ -16,17 +16,19 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/theorchestradev/orchestra/internal/vm"
 )
 
 // The bot is a single global assistant beside the Board. It answers through the signed-in
-// Claude Code CLI in print mode, without tools, so it never touches files, terminals or
-// sessions. Its conversation lives in its own file beside the workspace state, so Store
-// stays the only writer of state.json.
+// Claude Code CLI in print mode without built-in tools, so it never touches the user's
+// files, terminals or sessions; its one tool runs commands on its own Linux computer (see
+// bot_computer.go). Its conversation lives in its own file beside the workspace state, so
+// Store stays the only writer of state.json.
 
 const (
 	maxBotMessages    = 500
 	maxBotMessageSize = 32 << 10
-	botSystemPrompt   = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
+	botSystemPrompt   = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps.\n\nYou have your own Linux computer: an Alpine Linux virtual machine where you are root, with internet access. Use the run_command tool to run shell commands on it whenever doing something beats describing it, and install software with apk add. It starts when you first use it, keeps everything in memory, and is wiped when it stops. It cannot reach the user's Mac or files."
 )
 
 type BotMessage struct {
@@ -35,6 +37,8 @@ type BotMessage struct {
 	Text      string `json:"text"`
 	CreatedAt int64  `json:"createdAt"` // Unix milliseconds.
 	Error     string `json:"error,omitempty"`
+	// Steps are the commands the bot ran on its computer for this reply.
+	Steps []BotStep `json:"steps,omitempty"`
 }
 
 type BotState struct {
@@ -43,6 +47,7 @@ type BotState struct {
 	Paused   bool         `json:"paused"`
 	Replying string       `json:"replying,omitempty"` // The assistant message being streamed.
 	Messages []BotMessage `json:"messages"`
+	Computer vm.State     `json:"computer"`
 }
 
 type botFile struct {
@@ -69,10 +74,17 @@ type Bot struct {
 	replying string
 	cancel   context.CancelFunc
 	done     chan struct{}
+
+	computer      botComputer
+	computerState vm.State
+	tools         *botTools
+	token         string
 }
 
 func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, error) {
 	b := &Bot{path: path, dir: filepath.Join(filepath.Dir(path), "Bot"), emit: emit, ctx: ctx, run: runClaude}
+	b.computerState = vm.State{Status: vm.Off}
+	b.computer = vm.New(filepath.Join(b.dir, "Computer"), b.computerChanged)
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -87,6 +99,11 @@ func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, er
 		m := &b.data.Messages[i]
 		if m.Role == "assistant" && m.Text == "" && m.Error == "" {
 			m.Error = "Orchestra stopped before this reply finished."
+		}
+		for j := range m.Steps {
+			if m.Steps[j].Running {
+				m.Steps[j].Running, m.Steps[j].Error = false, "Interrupted."
+			}
 		}
 	}
 	return b, nil
@@ -104,8 +121,19 @@ func (b *Bot) snapshotLocked() BotState {
 		Models:   claudeAgent.Model.Catalog,
 		Paused:   b.data.Paused,
 		Replying: b.replying,
-		Messages: append([]BotMessage{}, b.data.Messages...), // Never null for the view.
+		Messages: b.messagesLocked(),
+		Computer: b.computerState,
 	}
+}
+
+// messagesLocked copies the messages, never null for the view, so a snapshot stays fixed
+// while a reply keeps changing them.
+func (b *Bot) messagesLocked() []BotMessage {
+	messages := append([]BotMessage{}, b.data.Messages...)
+	for i := range messages {
+		messages[i].Steps = slices.Clone(messages[i].Steps)
+	}
+	return messages
 }
 
 func (b *Bot) changedLocked() (BotState, error) {
@@ -201,7 +229,13 @@ func (b *Bot) Send(text string) (BotState, error) {
 		b.replying, b.cancel, b.done = "", nil, nil
 		return BotState{}, err
 	}
-	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, prompt: text}
+	tools, err := b.toolsLocked()
+	if err != nil {
+		cancel()
+		b.replying, b.cancel, b.done = "", nil, nil
+		return BotState{}, err
+	}
+	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, prompt: text, tools: tools}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
 }
@@ -211,15 +245,20 @@ type botTurn struct {
 	resume       bool
 	model        string
 	prompt       string
+	tools        string // MCP config for the computer; "" leaves the bot without tools.
 }
 
 func (t botTurn) args() []string {
 	args := []string{
 		"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		// No tools, hooks, MCP servers or project settings: the bot only talks.
+		// No built-in tools, hooks or project settings, and only the computer's MCP server.
 		"--tools", "", "--setting-sources=", "--settings", `{"disableAllHooks":true}`,
-		"--mcp-config", `{"mcpServers":{}}`, "--strict-mcp-config",
-		"--system-prompt", botSystemPrompt,
+		"--strict-mcp-config", "--system-prompt", botSystemPrompt,
+	}
+	if t.tools != "" {
+		args = append(args, "--mcp-config", t.tools, "--allowedTools", "mcp__computer__"+botToolName)
+	} else {
+		args = append(args, "--mcp-config", `{"mcpServers":{}}`)
 	}
 	if t.resume {
 		args = append(args, "--resume", t.conversation)
@@ -235,21 +274,24 @@ func (t botTurn) args() []string {
 func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan struct{}) {
 	defer close(done)
 	var text strings.Builder
-	result, err := b.turn(ctx, turn, func(delta string) {
+	write := func(delta string) {
 		text.WriteString(delta)
-		if b.emit != nil {
-			b.emit("bot-delta", map[string]string{"id": id, "delta": delta})
-		}
-	})
-	// Claude Code may have lost the conversation; start a new one rather than fail every turn.
-	if err != nil && turn.resume && text.Len() == 0 && claudeAgent.ResumeFailed.MatchString(err.Error()) {
-		turn.conversation, turn.resume = uuid.NewString(), false
-		result, err = b.turn(ctx, turn, func(delta string) {
-			text.WriteString(delta)
+		// The delta is applied and sent under one lock, so a snapshot never contains a delta
+		// the view will append again.
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if m := b.messageLocked(id); m != nil {
+			m.Text += delta
 			if b.emit != nil {
 				b.emit("bot-delta", map[string]string{"id": id, "delta": delta})
 			}
-		})
+		}
+	}
+	result, err := b.turn(ctx, turn, write)
+	// Claude Code may have lost the conversation; start a new one rather than fail every turn.
+	if err != nil && turn.resume && text.Len() == 0 && claudeAgent.ResumeFailed.MatchString(err.Error()) {
+		turn.conversation, turn.resume = uuid.NewString(), false
+		result, err = b.turn(ctx, turn, write)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

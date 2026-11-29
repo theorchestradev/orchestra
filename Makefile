@@ -33,9 +33,9 @@ else
 TAGS := -tags webkit2_41
 endif
 
-.PHONY: build demo check-wails
+.PHONY: build demo check-wails guest
 
-build: check-wails
+build: check-wails guest
 	$(WAILS) build -skipbindings $(TAGS) $(if $(PLATFORM),-platform $(PLATFORM)) -o orchestra -ldflags "$(LDFLAGS)"
 ifeq ($(shell uname -s),Darwin)
 ifneq ($(VERSION),dev)
@@ -44,6 +44,15 @@ ifneq ($(VERSION),dev)
 	plutil -replace CFBundleShortVersionString -string $(VERSION) build/bin/Orchestra.app/Contents/Info.plist
 	plutil -replace CFBundleVersion -string $(firstword $(subst -, ,$(VERSION))) build/bin/Orchestra.app/Contents/Info.plist
 endif
+# The bot's computer needs the virtualization entitlement even in local builds. Release
+# packaging signs the app again with the same entitlements.
+	codesign --force --sign - --entitlements build/darwin/entitlements.plist build/bin/Orchestra.app
+endif
+
+# The bot's computer runs this agent inside its Linux virtual machine; the app embeds it.
+guest:
+ifeq ($(shell uname -s),Darwin)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o internal/vm/guestbin/orchestra-guest ./cmd/orchestra-guest
 endif
 
 # Keep release telemetry and updates disabled even if VERSION/RELEASE_TELEMETRY were inherited.
