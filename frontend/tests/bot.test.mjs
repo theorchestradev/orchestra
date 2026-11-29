@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { botGroups, botStatus, botGroupGap, computerLabel, stepStatus } from '../src/shared/bot.js'
+import { botColorStyle, botGroups, botStatus, botGroupGap, computerLabel, stepStatus } from '../src/shared/bot.js'
 
 test('bot messages share a timestamp until a long pause', () => {
   const at = 1_000_000
@@ -58,4 +58,12 @@ test('screen points scale to desktop pixels', async () => {
     y: 400,
   })
   assert.deepEqual(screenPoint({ offsetX: -2, offsetY: 5 }, { naturalWidth: 0, clientWidth: 0 }), { x: 0, y: 5 })
+})
+
+test('botColorStyle picks readable text for the bot color', () => {
+  assert.deepEqual(botColorStyle(''), {})
+  assert.deepEqual(botColorStyle('blue'), {})
+  assert.equal(botColorStyle('#1e3a8a')['--on-bot-color'], '#ffffff')
+  assert.equal(botColorStyle('#eab308')['--on-bot-color'], '#111111')
+  assert.equal(botColorStyle('#3b82f6')['--bot-color'], '#3b82f6')
 })

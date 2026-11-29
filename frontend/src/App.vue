@@ -444,6 +444,9 @@ function openAutomations() {
   menu.value = null
   nextTick(() => document.querySelector('.automations-page h1')?.focus())
 }
+// The sidebar shows the bot by the name and color chosen in Settings.
+const botProfile = ref({ name: 'Bot', color: '' })
+const applyBotProfile = (bot) => bot && (botProfile.value = { name: bot.name || 'Bot', color: bot.color || '' })
 function openBot() {
   closeModal()
   globalView.value = 'bot'
@@ -1245,6 +1248,7 @@ onMounted(async () => {
     on('quit-request', requestQuit),
     on('update', (status) => (updateStatus.value = status)),
     on('local-main-behind', (notice) => (localMainNotice.value = notice)),
+    on('bot', applyBotProfile),
   ]
   addEventListener('keydown', keys)
   addEventListener('focus', loadCustomThemes)
@@ -1256,6 +1260,9 @@ onMounted(async () => {
     setSystemPalettes(await call('SystemPalettes'))
     await loadCustomThemes()
     apply(await call('State'))
+    call('BotState')
+      .then(applyBotProfile)
+      .catch(() => {})
     call('UpdateStatus')
       .then((status) => (updateStatus.value = status))
       .catch(() => {})
@@ -1355,7 +1362,11 @@ onBeforeUnmount(() => {
           :aria-current="globalView === 'bot' ? 'page' : undefined"
           @click="openBot"
         >
-          <Icon name="bot.message" :size="15" /><span>Bot</span>
+          <Icon
+            name="bot.message"
+            :size="15"
+            :style="botProfile.color ? { color: botProfile.color } : undefined"
+          /><span class="truncate">{{ botProfile.name }}</span>
         </button>
       </nav>
       <div v-if="!preferences.arcMode" class="sidebar-heading">

@@ -479,3 +479,49 @@ func TestBotDrivesTheDesktop(t *testing.T) {
 		t.Fatalf("last command = %q", last)
 	}
 }
+
+func TestBotProfileShapesTheSystemPrompt(t *testing.T) {
+	var systems []string
+	b, _ := testBot(t, func(_ context.Context, _ string, args []string, _ string, out io.Writer) error {
+		systems = append(systems, args[slices.Index(args, "--system-prompt")+1])
+		io.WriteString(out, streamDelta("Hi"))
+		return nil
+	})
+	if _, err := b.Send("Hello"); err != nil {
+		t.Fatal(err)
+	}
+	waitReply(t, b)
+	if !strings.HasPrefix(systems[0], "Your name is Bot.\n\n"+BotDefaultPrompt) || !strings.Contains(systems[0], "run_command") {
+		t.Fatalf("default system prompt = %q", systems[0])
+	}
+	s, err := b.SetProfile(BotProfile{Name: "  Ada   Lovelace ", Color: "#3B82F6", Prompt: "  Answer like a pirate.  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "Ada Lovelace" || s.Color != "#3b82f6" || s.Prompt != "Answer like a pirate." {
+		t.Fatalf("profile = %q %q %q", s.Name, s.Color, s.Prompt)
+	}
+	if _, err := b.Send("Again"); err != nil {
+		t.Fatal(err)
+	}
+	waitReply(t, b)
+	if !strings.HasPrefix(systems[1], "Your name is Ada Lovelace.\n\nAnswer like a pirate.\n\n") || strings.Contains(systems[1], BotDefaultPrompt) || !strings.Contains(systems[1], "run_command") {
+		t.Fatalf("custom system prompt = %q", systems[1])
+	}
+	// The profile is saved with the conversation, and the defaults are stored as empty.
+	reopened, err := OpenBot(t.Context(), b.path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := reopened.Snapshot(); s.Name != "Ada Lovelace" || s.Prompt != "Answer like a pirate." {
+		t.Fatalf("reopened = %+v", s)
+	}
+	if s, _ := b.SetProfile(BotProfile{Name: "Bot", Prompt: BotDefaultPrompt}); s.Name != "Bot" || s.Prompt != "" || s.Color != "" {
+		t.Fatalf("reset = %+v", s)
+	}
+	for _, p := range []BotProfile{{Name: strings.Repeat("a", 41)}, {Color: "blue"}, {Prompt: strings.Repeat("a", maxBotPromptSize+1)}} {
+		if _, err := b.SetProfile(p); err == nil {
+			t.Errorf("SetProfile(%.20v) accepted", p)
+		}
+	}
+}

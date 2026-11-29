@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
-import { botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
+import { botColorStyle, botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
 import Icon from './Icon.vue'
 
 const bot = ref(null)
@@ -170,9 +170,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="bot-page" :class="{ 'with-screen': screenOpen }" aria-label="Bot">
+  <section
+    class="bot-page"
+    :class="{ 'with-screen': screenOpen }"
+    :style="botColorStyle(bot?.color)"
+    :aria-label="bot?.name || 'Bot'"
+  >
     <div class="bot-main">
-      <h1 class="bot-title" tabindex="-1">Bot</h1>
+      <h1 class="bot-title" tabindex="-1">{{ bot?.name || 'Bot' }}</h1>
       <div v-if="!bot" class="bot-empty">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <span v-else class="spinner" />
@@ -189,7 +194,7 @@ onBeforeUnmount(() => {
         >
           <div v-if="!bot.messages.length" class="bot-empty">
             <span class="bot-avatar large"><Icon name="bot.message" :size="28" /></span>
-            <h2>Ask your bot anything</h2>
+            <h2>Ask {{ bot.name }} anything</h2>
             <p class="muted">Replies come from {{ modelName }} through Claude Code.</p>
           </div>
           <template v-for="group in groups" :key="group.id">
@@ -199,7 +204,7 @@ onBeforeUnmount(() => {
               :key="m.id"
               class="bot-message"
               :class="[m.role, { failed: m.error }]"
-              :aria-label="m.role === 'user' ? 'You' : 'Bot'"
+              :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
               <div v-if="m.steps?.length" class="bot-steps">
                 <details v-for="(step, i) in m.steps" :key="i" class="bot-step">
@@ -213,7 +218,7 @@ onBeforeUnmount(() => {
                 </details>
               </div>
               <div v-if="m.text" class="markdown" v-html="renderMarkdown(m.text)" />
-              <p v-else-if="m.id === bot.replying" class="bot-typing" aria-label="Bot is replying">
+              <p v-else-if="m.id === bot.replying" class="bot-typing" :aria-label="`${bot.name} is replying`">
                 <span /><span /><span />
               </p>
               <p v-if="m.error" class="bot-error">{{ m.error }}</p>
@@ -232,7 +237,7 @@ onBeforeUnmount(() => {
             v-model="draft"
             rows="1"
             aria-label="Message the bot"
-            placeholder="Message your bot…"
+            :placeholder="`Message ${bot.name}…`"
             @keydown="composerKey"
           />
           <button
@@ -258,9 +263,9 @@ onBeforeUnmount(() => {
         </form>
       </template>
     </div>
-    <section v-if="bot && screenOpen" class="bot-screen" aria-label="Bot's computer">
+    <section v-if="bot && screenOpen" class="bot-screen" :aria-label="`${bot.name}'s computer`">
       <header class="bot-screen-bar">
-        <Icon name="macwindow" :size="15" /><strong>Bot's computer</strong
+        <Icon name="macwindow" :size="15" /><strong>{{ bot.name }}'s computer</strong
         ><span class="muted" role="status">{{
           bot.desktop.status === 'running' ? 'Desktop' : computerLabel(bot.computer)
         }}</span>
@@ -281,7 +286,7 @@ onBeforeUnmount(() => {
         :class="{ controlled: control }"
         :tabindex="control ? 0 : undefined"
         :role="control ? 'application' : undefined"
-        :aria-label="control ? 'Bot\'s desktop. Clicks, scrolling and typing go to it.' : undefined"
+        :aria-label="control ? `${bot.name}'s desktop. Clicks, scrolling and typing go to it.` : undefined"
         @keydown="screenKeydown"
       >
         <img
@@ -331,17 +336,17 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </section>
-    <aside v-else-if="bot" class="bot-panel" aria-label="Bot details">
+    <aside v-else-if="bot" class="bot-panel" :aria-label="`${bot.name} details`">
       <header class="bot-identity">
         <span class="bot-avatar"><Icon name="bot.message" :size="22" /></span>
         <div>
-          <strong>Bot</strong>
+          <strong class="truncate">{{ bot.name }}</strong>
           <span class="muted" role="status">{{ status }}</span>
         </div>
       </header>
-      <section class="bot-computer" aria-label="Bot's computer">
+      <section class="bot-computer" :aria-label="`${bot.name}'s computer`">
         <div class="bot-row">
-          <Icon name="macwindow" :size="15" /><span>Bot's computer</span
+          <Icon name="macwindow" :size="15" /><span class="truncate">{{ bot.name }}'s computer</span
           ><small class="muted" :class="{ error: bot.computer.status === 'error' }" role="status">{{
             computerLabel(bot.computer)
           }}</small>
@@ -573,8 +578,8 @@ onBeforeUnmount(() => {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  color: var(--on-accent);
-  background: var(--accent);
+  color: var(--on-bot-color, var(--on-accent));
+  background: var(--bot-color, var(--accent));
 }
 .bot-avatar.large {
   width: 56px;

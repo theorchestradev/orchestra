@@ -417,7 +417,13 @@ const gitHubReference = (repositoryID, number, url) => ({
 })
 // The bot preview streams a canned reply; it never contacts a model.
 const previewNow = Date.now()
+const botDefaultPrompt =
+  "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
 const bot = {
+  name: 'Bot',
+  color: '',
+  prompt: '',
+  defaultPrompt: botDefaultPrompt,
   model: '',
   models: [
     { id: 'fable', name: 'Fable', efforts: [] },
@@ -549,6 +555,12 @@ export const backend = {
   StopBotComputer: () => {
     bot.desktop = { status: 'off' }
     bot.computer = { status: 'off' }
+    return botChanged()
+  },
+  SetBotProfile: ({ name, color, prompt }) => {
+    bot.name = name.trim().replace(/\s+/g, ' ') || 'Bot'
+    bot.color = color.toLowerCase()
+    bot.prompt = prompt.trim() === botDefaultPrompt ? '' : prompt.trim()
     return botChanged()
   },
   SetBotModel: (model) => {

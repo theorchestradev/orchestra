@@ -82,3 +82,17 @@ export function screenPoint(event, image) {
     y: Math.max(0, Math.round(event.offsetY * scale)),
   }
 }
+
+// Colors offered for the bot in Settings; "" follows the theme's accent.
+export const botColors = ['#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6']
+
+// botColorStyle sets --bot-color and a readable --on-bot-color for a #rrggbb color.
+export function botColorStyle(color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return {}
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(color.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return { '--bot-color': color, '--on-bot-color': luminance > 0.4 ? '#111111' : '#ffffff' }
+}

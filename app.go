@@ -933,6 +933,12 @@ func (a *App) SetBotModel(model string) (core.BotState, error) {
 	}
 	return a.bot.SetModel(model)
 }
+func (a *App) SetBotProfile(profile core.BotProfile) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetProfile(profile)
+}
 func (a *App) ClearBot() (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err

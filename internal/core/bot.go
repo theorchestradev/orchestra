@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -28,7 +29,12 @@ import (
 const (
 	maxBotMessages    = 500
 	maxBotMessageSize = 32 << 10
-	botSystemPrompt   = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps.\n\nYou have your own Linux computer: an Alpine Linux virtual machine where you are root, with internet access. Use the run_command tool to run shell commands on it whenever doing something beats describing it, and install software with apk add. It starts when you first use it and keeps its disk between uses, so software you install stays. It cannot reach the user's Mac or files."
+	maxBotNameSize    = 40
+	maxBotPromptSize  = 16 << 10
+	// BotDefaultPrompt is the bot's personality until the user writes their own in Settings.
+	BotDefaultPrompt = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
+	// botComputerPrompt always follows the user's prompt, so the bot keeps knowing its tools.
+	botComputerPrompt = "You have your own Linux computer: an Alpine Linux virtual machine where you are root, with internet access. Use the run_command tool to run shell commands on it whenever doing something beats describing it, and install software with apk add. It starts when you first use it and keeps its disk between uses, so software you install stays. It cannot reach the user's Mac or files."
 )
 
 type BotMessage struct {
@@ -42,16 +48,30 @@ type BotMessage struct {
 }
 
 type BotState struct {
-	Model    string       `json:"model"` // A Claude Code model alias; "" is the CLI default.
-	Models   []AgentModel `json:"models"`
-	Paused   bool         `json:"paused"`
-	Replying string       `json:"replying,omitempty"` // The assistant message being streamed.
-	Messages []BotMessage `json:"messages"`
-	Computer vm.State     `json:"computer"`
-	Desktop  vm.State     `json:"desktop"`
+	Name          string       `json:"name"`
+	Color         string       `json:"color,omitempty"`  // A #rrggbb color; "" follows the theme's accent.
+	Prompt        string       `json:"prompt,omitempty"` // The user's system prompt; "" uses the default.
+	DefaultPrompt string       `json:"defaultPrompt"`
+	Model         string       `json:"model"` // A Claude Code model alias; "" is the CLI default.
+	Models        []AgentModel `json:"models"`
+	Paused        bool         `json:"paused"`
+	Replying      string       `json:"replying,omitempty"` // The assistant message being streamed.
+	Messages      []BotMessage `json:"messages"`
+	Computer      vm.State     `json:"computer"`
+	Desktop       vm.State     `json:"desktop"`
+}
+
+// BotProfile is what the user can change about the bot in Settings.
+type BotProfile struct {
+	Name   string `json:"name"`
+	Color  string `json:"color"`
+	Prompt string `json:"prompt"`
 }
 
 type botFile struct {
+	Name     string       `json:"name,omitempty"`
+	Color    string       `json:"color,omitempty"`
+	Prompt   string       `json:"prompt,omitempty"`
 	Model    string       `json:"model,omitempty"`
 	Paused   bool         `json:"paused"`
 	Messages []BotMessage `json:"messages"`
@@ -120,13 +140,17 @@ func (b *Bot) Snapshot() BotState {
 
 func (b *Bot) snapshotLocked() BotState {
 	return BotState{
-		Model:    b.data.Model,
-		Models:   claudeAgent.Model.Catalog,
-		Paused:   b.data.Paused,
-		Replying: b.replying,
-		Messages: b.messagesLocked(),
-		Computer: b.computerState,
-		Desktop:  b.desktopState,
+		Name:          b.nameLocked(),
+		Color:         b.data.Color,
+		Prompt:        b.data.Prompt,
+		DefaultPrompt: BotDefaultPrompt,
+		Model:         b.data.Model,
+		Models:        claudeAgent.Model.Catalog,
+		Paused:        b.data.Paused,
+		Replying:      b.replying,
+		Messages:      b.messagesLocked(),
+		Computer:      b.computerState,
+		Desktop:       b.desktopState,
 	}
 }
 
@@ -163,6 +187,49 @@ func (b *Bot) SetModel(model string) (BotState, error) {
 	defer b.mu.Unlock()
 	b.data.Model = model
 	return b.changedLocked()
+}
+
+func (b *Bot) nameLocked() string {
+	if b.data.Name == "" {
+		return "Bot"
+	}
+	return b.data.Name
+}
+
+// SetProfile changes the bot's name, color and system prompt. The next reply uses them, in
+// the same conversation.
+func (b *Bot) SetProfile(p BotProfile) (BotState, error) {
+	p.Name = strings.Join(strings.Fields(p.Name), " ")
+	p.Prompt = strings.TrimSpace(p.Prompt)
+	if p.Name == "Bot" {
+		p.Name = ""
+	}
+	if p.Prompt == BotDefaultPrompt {
+		p.Prompt = ""
+	}
+	switch {
+	case utf8.RuneCountInString(p.Name) > maxBotNameSize:
+		return BotState{}, errors.New("Keep the bot's name under 40 characters.")
+	case p.Color != "" && !botColorPattern.MatchString(p.Color):
+		return BotState{}, errors.New("Choose a color like #3b82f6.")
+	case len(p.Prompt) > maxBotPromptSize:
+		return BotState{}, errors.New("The system prompt is too long.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data.Name, b.data.Color, b.data.Prompt = p.Name, strings.ToLower(p.Color), p.Prompt
+	return b.changedLocked()
+}
+
+var botColorPattern = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+
+// systemPromptLocked is the user's prompt, or the default, with the bot's name and computer.
+func (b *Bot) systemPromptLocked() string {
+	prompt := b.data.Prompt
+	if prompt == "" {
+		prompt = BotDefaultPrompt
+	}
+	return "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt
 }
 
 // SetPaused stops any reply in progress; a paused bot accepts no new messages.
@@ -239,7 +306,7 @@ func (b *Bot) Send(text string) (BotState, error) {
 		b.replying, b.cancel, b.done = "", nil, nil
 		return BotState{}, err
 	}
-	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, prompt: text, tools: tools}
+	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, system: b.systemPromptLocked(), prompt: text, tools: tools}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
 }
@@ -248,6 +315,7 @@ type botTurn struct {
 	conversation string
 	resume       bool
 	model        string
+	system       string // The system prompt, sent with every turn so changes apply right away.
 	prompt       string
 	tools        string // MCP config for the computer; "" leaves the bot without tools.
 }
@@ -257,7 +325,7 @@ func (t botTurn) args() []string {
 		"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 		// No built-in tools, hooks or project settings, and only the computer's MCP server.
 		"--tools", "", "--setting-sources=", "--settings", `{"disableAllHooks":true}`,
-		"--strict-mcp-config", "--system-prompt", botSystemPrompt,
+		"--strict-mcp-config", "--system-prompt", t.system,
 	}
 	if t.tools != "" {
 		args = append(args, "--mcp-config", t.tools, "--allowedTools", "mcp__computer")

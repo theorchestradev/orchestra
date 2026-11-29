@@ -15,6 +15,7 @@ import Modal from './Modal.vue'
 import AgentUsage from './AgentUsage.vue'
 import AgentSkill from './AgentSkill.vue'
 import Profiles from './Profiles.vue'
+import BotSettings from './BotSettings.vue'
 import { call, openURL } from '../shared/api'
 import { privacyURL } from '../shared/telemetry'
 import { mac, shortcutLabel } from '../shared/platform'
@@ -75,6 +76,7 @@ watch(
 const sections = {
   General: 'gearshape',
   Agents: 'person.2',
+  Bot: 'bot.message',
   'Source Control': 'arrow.triangle.branch',
   Profiles: 'person.crop.circle',
   Appearance: 'paintpalette',
@@ -545,6 +547,7 @@ if (!mac)
             <div class="settings-card"><AgentSkill :appearance="shownAppearance" /></div>
           </section>
         </div>
+        <BotSettings v-else-if="section === 'Bot'" />
         <div v-else-if="section === 'Source Control'" class="settings-groups general-settings">
           <section class="settings-group" aria-label="Worktrees">
             <h3 class="settings-group-title">Worktrees</h3>
