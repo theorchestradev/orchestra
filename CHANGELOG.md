@@ -4,6 +4,17 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.33.0 — 2026-11-29
+
+### New
+
+- Automations can repeat at a fixed interval, such as every 30 minutes or every 2 hours,
+  instead of at a time of day. Choose **Repeat at an interval** in the Trigger. The
+  shortest interval is 5 minutes, and runs missed while Orchestra was closed run once
+  when it reopens.
+- `orchestra automation create` and `update` accept `--every`, such as `--every 30m`
+  or `--every 2h`; `--every off` returns to the time-based trigger.
+
 ## 0.32.0 — 2026-11-16
 
 ### New
