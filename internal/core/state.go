@@ -19,6 +19,11 @@ import (
 )
 
 type Session struct {
+	// InterfaceMode is independent of the agent; empty preserves the CLI default.
+	InterfaceMode string        `json:"interfaceMode,omitempty"`
+	ChatMessages  []ChatMessage `json:"chatMessages,omitempty"`
+	chatRevision  int64
+
 	ID             string `json:"id"`
 	Name           string `json:"name"`
 	Agent          string `json:"agent"`
@@ -141,6 +146,9 @@ type Workspace struct {
 	Sessions                 []*Session `json:"sessions"`
 }
 type Preferences struct {
+	// ChatAgents selects chat for new sessions of the supported agents only.
+	ChatAgents []string `json:"chatAgents,omitempty"`
+
 	// ManualErrorDismiss keeps error toasts visible until dismissed; the zero value expires them after five seconds.
 	ManualErrorDismiss  bool   `json:"manualErrorDismiss"`
 	TelemetryEnabled    bool   `json:"telemetryEnabled"`
@@ -472,6 +480,16 @@ func (s *Store) restoreLocked() {
 			p.ScratchpadMode = ""
 		}
 		for _, sess := range p.Sessions {
+			if validateSessionMode(sess.Agent, sess.InterfaceMode) != nil {
+				sess.InterfaceMode = ""
+			}
+			for i := range sess.ChatMessages {
+				m := &sess.ChatMessages[i]
+				if chatIncomplete(m.Status) {
+					m.Status = "interrupted"
+				}
+			}
+			trimChatHistory(sess, "")
 			sess.Running = false
 			sess.Restored = true
 			sess.Activity = "unknown"
@@ -507,7 +525,7 @@ func (s *Store) saveLocked() error {
 	if !s.canSave {
 		return errors.New("Saved state is unreadable; recover it before saving changes.")
 	}
-	// Persist metadata only, never live process state or terminal scrollback.
+	// Persist metadata and bounded chat display history, never live process state or terminal scrollback.
 	data, err := json.Marshal(s.state)
 	if err != nil {
 		return err
@@ -546,7 +564,20 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 func (s *Store) snapshotLocked() State {
-	data, _ := json.Marshal(s.state)
+	// The chat bridge delivers display history separately from workspace state.
+	metadata := s.state
+	metadata.Workspaces = make([]*Workspace, len(s.state.Workspaces))
+	for i, p := range s.state.Workspaces {
+		workspace := *p
+		workspace.Sessions = make([]*Session, len(p.Sessions))
+		for j, sess := range p.Sessions {
+			copy := *sess
+			copy.ChatMessages = nil
+			workspace.Sessions[j] = &copy
+		}
+		metadata.Workspaces[i] = &workspace
+	}
+	data, _ := json.Marshal(metadata)
 	var state State
 	if err := json.Unmarshal(data, &state); err != nil {
 		s.log.Warn("workspace snapshot failed", "error", err)
@@ -957,6 +988,14 @@ func defaultPreferences() Preferences {
 	return Preferences{Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
 }
 func normalizeGeneralPreferences(p Preferences) Preferences {
+	// Copy the caller's slice. Unsupported or repeated IDs have no effect.
+	agents := make([]string, 0, len(p.ChatAgents))
+	for _, agent := range p.ChatAgents {
+		if supportsChat(agent) && !slices.Contains(agents, agent) {
+			agents = append(agents, agent)
+		}
+	}
+	p.ChatAgents = agents
 	// Older workspaces and bridge callers have no general preferences.
 	if p.DefaultAgent == "" {
 		p.DefaultAgent = "claude"
@@ -1081,7 +1120,7 @@ func clampSessionName(name string) string {
 // With a worktree, branch names the new session branch, by default orchestra/<session name>,
 // and base is where it starts, by default the repository's current commit. It first keeps local main up to date when the preference is on, and
 // otherwise emits "local-main-behind" when local main lags origin.
-func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, branch, base string) (State, error) {
+func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, branch, base string, interfaceMode ...string) (State, error) {
 	if workItem != nil && workItem.Provider == "linear" && repositoryID == "" {
 		return State{}, errors.New("Choose an execution repository.")
 	}
@@ -1103,7 +1142,7 @@ func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, pro
 	}
 	// ponytail: checkout holds the Store lock; prepare outside it if large repos block navigation.
 	s.mu.Lock()
-	state, err := s.createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt, createWorktree, workItem, model, effort, profileID, "", branch, base, true)
+	state, err := s.createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt, createWorktree, workItem, model, effort, profileID, "", branch, base, true, interfaceMode...)
 	s.mu.Unlock()
 	if err == nil && notice {
 		if branch, behind, behindErr := localMainBehind(directory); behindErr == nil && behind > 0 {
@@ -1165,6 +1204,7 @@ func (s *Store) DismissLocalMainNotice(workspaceID string) (State, error) {
 	s.changedLocked()
 	return s.snapshotLocked(), nil
 }
+
 // defaultSessionNameLocked is "<Agent name> <n>", n counting the workspace's sessions of agent.
 func (s *Store) defaultSessionNameLocked(p *Workspace, agent string) string {
 	name, _ := sessionKindName(agent)
@@ -1176,7 +1216,7 @@ func (s *Store) defaultSessionNameLocked(p *Workspace, agent string) string {
 	}
 	return fmt.Sprintf("%s %d", name, n)
 }
-func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, loginAgent, branch, base string, selectSession bool) (State, error) {
+func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, loginAgent, branch, base string, selectSession bool, interfaceMode ...string) (State, error) {
 	p, err := s.workspaceLocked(workspaceID)
 	if err != nil {
 		return State{}, err
@@ -1220,6 +1260,19 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 		ref := *workItem
 		ref.Title = ""
 		sess.WorkItem = &ref
+	}
+	mode := ""
+	if len(interfaceMode) > 0 {
+		mode = interfaceMode[0]
+	}
+	if mode == "" && supportsChat(agent) && slices.Contains(s.state.Preferences.ChatAgents, agent) {
+		mode = "chat"
+	}
+	if mode != "" {
+		if err := validateSessionMode(agent, mode); err != nil {
+			return State{}, err
+		}
+		sess.InterfaceMode = mode
 	}
 	if presetsID(agent) {
 		sess.AgentSessionID = sess.ID
@@ -1372,6 +1425,7 @@ func (s *Store) Shutdown() {
 	s.shuttingDown = true
 	keep := s.state.Preferences.KeepSessionsRunning && !s.stopOnQuit
 	kept := map[string]bool{}
+	chatStopped := false
 	for id, t := range s.terminals {
 		if keep && t.background && !t.stopped {
 			// readTerminal ignores the closed connection once the session is no longer listed.
@@ -1381,8 +1435,17 @@ func (s *Store) Shutdown() {
 		}
 		if _, sess, err := s.sessionLocked(id); err == nil && !t.stopped {
 			s.trackSessionEndLocked(sess, t, "killed")
+			if t.chat != nil {
+				s.finishChatMessagesLocked(sess)
+				chatStopped = true
+			}
 		}
 		t.terminate()
+	}
+	if chatStopped {
+		if err := s.saveLocked(); err != nil {
+			s.log.Warn("chat history save failed on quit", "error", err)
+		}
 	}
 	if len(kept) > 0 {
 		s.log.Info("sessions kept running", "count", len(kept))

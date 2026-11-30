@@ -390,12 +390,12 @@ func (a *App) SetPreferences(p core.Preferences) (core.State, error) {
 	}
 	return state, err
 }
-func (a *App) CreateSession(workspace, repository, agent, name, prompt string, createWorktree bool, workItem *core.WorkItemReference, model, effort, profileID, branch, base string) (core.State, error) {
+func (a *App) CreateSession(workspace, repository, agent, name, prompt string, createWorktree bool, workItem *core.WorkItemReference, model, effort, profileID, branch, base, interfaceMode string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
 
-	state, err := a.store.CreateSession(workspace, repository, agent, name, prompt, createWorktree, workItem, model, effort, profileID, branch, base)
+	state, err := a.store.CreateSession(workspace, repository, agent, name, prompt, createWorktree, workItem, model, effort, profileID, branch, base, interfaceMode)
 	if err == nil && workItem != nil && workItem.Provider == "github" {
 		action := "work_on"
 		if workItem.Review {
@@ -583,6 +583,49 @@ func (a *App) StartSession(id string, newConversation bool, cols, rows int) (cor
 		a.Track("error_shown", map[string]any{"code": "session_start_failed"})
 	}
 	return output, err
+}
+func (a *App) ChatSnapshot(id string) (core.ChatSnapshot, error) {
+	if err := a.ready(); err != nil {
+		return core.ChatSnapshot{}, err
+	}
+	return a.store.ChatSnapshot(id)
+}
+func (a *App) SendChat(id, text string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.SendChat(id, text)
+}
+func (a *App) SetChatDraft(id string, hasDraft bool) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	a.store.SetChatDraft(id, hasDraft)
+	return nil
+}
+func (a *App) InterruptChat(id string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.InterruptChat(id)
+}
+func (a *App) RespondChat(id, messageID, value string, allow, cancelled bool) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.RespondChat(id, messageID, value, allow, cancelled)
+}
+func (a *App) SetSessionMode(id, mode string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionMode(id, mode)
+}
+func (a *App) StopSession(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.StopSession(id)
 }
 func (a *App) TerminalSnapshot(id string) (core.TerminalOutput, error) {
 	if err := a.ready(); err != nil {

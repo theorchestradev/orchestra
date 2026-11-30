@@ -96,6 +96,12 @@ func launchCommand(sess *Session, dir string) (string, error) {
 		}
 		l.Prompt = shellQuote(sess.InitialPrompt)
 	}
+	if sess.InterfaceMode == "chat" {
+		if spec.Chat == nil {
+			return "", errors.New("This agent does not support chat yet.")
+		}
+		return spec.Chat.command(l), nil
+	}
 	return spec.Command(l), nil
 }
 func tomlString(v string) string {
@@ -120,6 +126,7 @@ func environmentList(m map[string]string) []string {
 }
 
 type TerminalSession struct {
+	chat               *chatRuntime
 	proc               terminalProcess
 	done               chan struct{}
 	statusFile, idFile string
@@ -173,8 +180,20 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if s.closing[id] != "" {
 		return TerminalOutput{}, errSessionClosing
 	}
-	if t := s.terminals[id]; t != nil && !t.stopped && sess.Running {
+	t := s.terminals[id]
+	if t != nil && sess.Running && !t.stopped {
 		return t.output(id), nil
+	}
+	profile, err := s.profileLocked(sess.ProfileID)
+	if err != nil {
+		return TerminalOutput{}, errProfileRemoved
+	}
+	if t != nil {
+		select {
+		case <-t.done:
+		default:
+			return TerminalOutput{}, errors.New("The session is still stopping.")
+		}
 	}
 	if sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID == "" && !newConversation {
 		return TerminalOutput{}, errors.New("Conversation ID unavailable. Choose Start New Conversation explicitly.")
@@ -183,6 +202,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if err != nil {
 		return TerminalOutput{}, err
 	}
+	previous := *sess
 	if newConversation {
 		sess.HasLaunched = false
 		sess.AgentSessionID = ""
@@ -190,10 +210,15 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 			sess.AgentSessionID = uuid.NewString()
 		}
 	}
-	profile, err := s.profileLocked(sess.ProfileID)
-	if err != nil {
-		return TerminalOutput{}, errProfileRemoved
+	if !sess.HasLaunched && sess.AgentSessionID == "" && presetsID(sess.Agent) {
+		sess.AgentSessionID = sess.ID
 	}
+	started := false
+	defer func() {
+		if newConversation && !started {
+			*sess = previous
+		}
+	}()
 	accountAgent := sess.Agent
 	if sess.Agent == terminalAgent && sess.LoginAgent != "" {
 		accountAgent = sess.LoginAgent
@@ -222,7 +247,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		env["LANG"] = "en_US.UTF-8"
 	}
 	statusFile, idFile := sessionFiles(s.runtimeDir, id)
-	t := &TerminalSession{statusFile: statusFile, idFile: idFile, done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
+	t = &TerminalSession{statusFile: statusFile, idFile: idFile, done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
 	env["ORCHESTRA_AGENT_KIND"] = sess.Agent
 	env["ORCHESTRA_STATUS_FILE"] = t.statusFile
 	env["ORCHESTRA_AGENT_ID_FILE"] = t.idFile
@@ -275,6 +300,9 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if rows < 2 || rows > 1000 {
 		rows = 32
 	}
+	if sess.InterfaceMode == "chat" {
+		t.chat = &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}, rpc: rpcChatState{cwd: directory}}
+	}
 	t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
 	if err = s.startProcessLocked(sess, t, []string{shell, "-l", "-i", "-c", setup}, directory, environmentList(env), cols, rows); err != nil {
 		t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
@@ -282,6 +310,10 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	}
 	t.log.Info("session started", "agent", sess.Agent, "worktree", sess.effectiveWorktree() != "", "resume", t.resumed, "background", t.background)
 	s.terminals[id] = t
+	go s.readTerminal(id, t)
+	if newConversation {
+		sess.ChatMessages = nil
+	}
 	sess.HasLaunched = true
 	if sess.Agent == "cursor" {
 		sess.CursorProfileCredentials = isolatedCursor
@@ -297,10 +329,26 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		t.terminate()
 		return TerminalOutput{}, err
 	}
+	started = true
+	if t.chat != nil {
+		s.finishChatMessagesLocked(sess)
+		if err = agentSpecs[sess.Agent].Chat.start(t); err != nil {
+			sess.ExitMessage = err.Error()
+			return TerminalOutput{}, err
+		}
+		time.AfterFunc(resumeFailureWindow, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.terminals[id] == t && !t.stopped && !t.chat.ready {
+				sess.ExitMessage = "The agent did not complete the Chat handshake. Check the CLI version or resume in CLI."
+				t.terminate()
+			}
+		})
+	} else {
+		go s.monitorTerminal(id, t)
+	}
 	s.changedLocked()
 	s.trackLocked("session_started", map[string]any{"agent": sess.Agent, "worktree": sess.effectiveWorktree() != "", "from_github_item": sess.WorkItem != nil && sess.WorkItem.Provider == "github"})
-	go s.readTerminal(id, t)
-	go s.monitorTerminal(id, t)
 	return t.output(id), nil
 }
 
@@ -315,7 +363,9 @@ func (s *Store) readTerminal(id string, t *TerminalSession) {
 		n, err := t.proc.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
-			if s.terminals[id] == t {
+			if s.terminals[id] == t && t.chat != nil && !t.stopped {
+				s.readChatLocked(id, t, buf[:n])
+			} else if s.terminals[id] == t && t.chat == nil {
 				start := t.offset
 				t.buffer = append(t.buffer, buf[:n]...)
 				t.offset += int64(n)
@@ -345,7 +395,17 @@ func (s *Store) readTerminal(id string, t *TerminalSession) {
 	if e != nil {
 		return
 	}
-	s.captureLocked(sess, t)
+	if t.chat == nil {
+		s.captureLocked(sess, t)
+	} else {
+		clear(t.chat.requests)
+		t.chat.busy, t.chat.ready = false, false
+		if !t.resumed && sess.AgentSessionID == "" {
+			sess.HasLaunched = false
+		}
+		s.finishChatMessagesLocked(sess)
+		s.emitChatLocked(sess, nil)
+	}
 	kind := "normal"
 	if t.stopped {
 		kind = "killed"
@@ -367,20 +427,30 @@ func (s *Store) readTerminal(id string, t *TerminalSession) {
 	sess.Background = false
 	sess.Activity = "ended"
 	sess.StatusNeedsSetup = false
+	requestedStop := t.stopped
 	t.stopped = true
 	code := exit.code
 	name, _ := sessionKindName(sess.Agent)
-	sess.ExitMessage = fmt.Sprintf("%s exited (code %d).", name, code)
-	if code == 127 && spec != nil {
+	switch {
+	case sess.ExitMessage != "":
+		// Preserve errors already surfaced by the chat adapter.
+	case code == 127 && spec != nil:
 		sess.ExitMessage = fmt.Sprintf("Could not start %s. Check that the %s CLI is in your shell’s PATH.", spec.Name, spec.Executable)
-	} else if code != 0 && t.resumed && time.Since(t.launched) < resumeFailureWindow && spec != nil && spec.ResumeFailed != nil && spec.ResumeFailed.MatchString(text) {
+	case code != 0 && t.resumed && time.Since(t.launched) < resumeFailureWindow && spec != nil && spec.ResumeFailed != nil &&
+		(spec.ResumeFailed.MatchString(text) || t.chat != nil && spec.ResumeFailed.MatchString(t.chat.startupError)):
 		// Resuming again would fail the same way; without the ID the session offers a new conversation.
 		// A resume that fails exits right away, so a long session that merely printed the text keeps its ID.
 		t.log.Info("saved conversation not found", "agent", sess.Agent)
 		sess.AgentSessionID = ""
 		sess.ExitMessage = fmt.Sprintf("%s has no saved conversation for this session. Start a new conversation to continue.", spec.Name)
-	} else if err != nil && code < 0 {
+	case requestedStop:
+		sess.ExitMessage = "Session stopped."
+	case code != 0 && t.chat != nil:
+		sess.ExitMessage = fmt.Sprintf("%s Chat exited (code %d). Review the agent output or resume in CLI.", name, code)
+	case err != nil && code < 0:
 		sess.ExitMessage = "The terminal connection was closed."
+	default:
+		sess.ExitMessage = fmt.Sprintf("%s exited (code %d).", name, code)
 	}
 	_ = os.Remove(t.statusFile)
 	_ = os.Remove(t.idFile)
@@ -518,6 +588,9 @@ func (s *Store) WriteTerminal(id, data string) error {
 	if t == nil || !sess.Running {
 		return errors.New("Session is not running.")
 	}
+	if t.chat != nil {
+		return errors.New("Use the chat composer for this session.")
+	}
 	if len(data) > 1024*1024 {
 		return errors.New("Terminal input is too large.")
 	}
@@ -556,6 +629,9 @@ func (s *Store) ResizeTerminal(id string, cols, rows int) error {
 	}
 	t := s.terminals[id]
 	if t == nil || t.stopped {
+		return nil
+	}
+	if t.chat != nil {
 		return nil
 	}
 	return t.proc.Resize(cols, rows)

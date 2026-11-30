@@ -109,12 +109,12 @@ export function syntaxTokens(preferences) {
   }
 }
 export const agents = [
-  { id: 'codex', name: 'Codex', icon: 'CodexIcon', dark: true, profiles: true },
-  { id: 'claude', name: 'Claude Code', icon: 'ClaudeIcon', profiles: true },
-  { id: 'pi', name: 'Pi', icon: 'PiIcon' },
+  { id: 'codex', name: 'Codex', icon: 'CodexIcon', dark: true, profiles: true, chat: true },
+  { id: 'claude', name: 'Claude Code', icon: 'ClaudeIcon', profiles: true, chat: true },
+  { id: 'pi', name: 'Pi', icon: 'PiIcon', chat: true },
   { id: 'vibe', name: 'Mistral Vibe', icon: 'MistralIcon' },
   { id: 'opencode', name: 'OpenCode', icon: 'OpenCodeIcon', dark: true },
-  { id: 'antigravity', name: 'Antigravity CLI', icon: 'AntigravityIcon' },
+  { id: 'antigravity', name: 'Antigravity CLI', icon: 'AntigravityIcon', chat: true },
   { id: 'grok', name: 'Grok Build', icon: 'GrokIcon', dark: true },
   { id: 'cline', name: 'Cline', icon: 'ClineIcon', dark: true },
   { id: 'omp', name: 'omp', icon: 'OmpIcon' },

@@ -52,6 +52,10 @@ import CommandBar from './components/CommandBar.vue'
 import Scratchpad from './components/Scratchpad.vue'
 import Board from './components/Board.vue'
 import TerminalView from './components/Terminal.vue'
+import ChatView from './components/Chat.vue'
+import InterfaceChoice from './components/InterfaceChoice.vue'
+import { supportsChat } from './shared/chat'
+import SessionInterface from './components/SessionInterface.vue'
 import WorkItems from './components/WorkItems.vue'
 import Messages from './components/Messages.vue'
 import StatusBar from './components/StatusBar.vue'
@@ -150,6 +154,7 @@ const scratchpadView = ref(null),
   quitting = ref(false),
   newWorktree = ref(true),
   sessionAgent = ref(''),
+  sessionInterfaceMode = ref(''),
   // New Session's branch name (empty names it after the session) and base (empty is the current commit).
   newBranch = ref(''),
   newBase = ref(''),
@@ -408,6 +413,7 @@ function openModal(kind, p = workspace.value, initialCommand = '') {
     worktreeAvailable.value = true
     if (p) sessionWorkspaceID.value = p.id
     sessionAgent.value = sessionAgents.value[0].id
+    sessionInterfaceMode.value = ''
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
     checkWorktree(modalWorkspace.value?.id, sessionRepositoryID.value)
@@ -647,7 +653,12 @@ async function select(p, dest) {
   const sess = p.sessions.find((s) => s.id === dest)
   if (sess) {
     visitedTerminals.value.add(sess.id)
-    if (sess.restored && (!sess.hasLaunched || sess.agentSessionID || isTerminal(sess))) await start(sess, false)
+    if (
+      sess.restored &&
+      sess.interfaceMode !== 'chat' &&
+      (!sess.hasLaunched || sess.agentSessionID || isTerminal(sess))
+    )
+      await start(sess, false)
   }
   return state
 }
@@ -707,6 +718,7 @@ async function createSession(
   base = '',
   // Empty starts in the repository New Session chose last.
   repositoryID = '',
+  interfaceMode = '',
 ) {
   busy.value = true
   try {
@@ -725,6 +737,7 @@ async function createSession(
         profileID,
         branch,
         base,
+        interfaceMode,
       ),
     )
     visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
@@ -1263,7 +1276,8 @@ watch(
   currentDestination,
   (value) => {
     if (gitHubViews.includes(value) && workspace.value) visitedGitHub.value.add(workspace.value.id + ':' + value)
-    if (session.value && !session.value.restored) visitedTerminals.value.add(session.value.id)
+    if (session.value && (!session.value.restored || session.value.interfaceMode === 'chat'))
+      visitedTerminals.value.add(session.value.id)
   },
   { immediate: true },
 )
@@ -1681,7 +1695,13 @@ onBeforeUnmount(() => {
             <button class="standard-button" @click="openModal('session')">New Session</button>
           </div>
           <FileView v-if="activeFile" :file="activeFile" :session="session" @close="closeFile(activeFile)" />
-          <div v-if="session?.restored && !activeFile" class="empty-state">
+          <div v-if="session?.restored && session.interfaceMode !== 'chat' && !activeFile" class="empty-state">
+            <SessionInterface
+              :session="session"
+              :busy="busy"
+              @mode="action('SetSessionMode', session.id, $event)"
+              @stop="action('StopSession', session.id)"
+            />
             <OpenInButton
               v-if="!preferences.hideOpenInButton"
               :apps="openInApps"
@@ -1727,18 +1747,32 @@ onBeforeUnmount(() => {
         <template v-for="p in appState.workspaces" :key="'terminals-' + p.id"
           ><template v-for="sess in p.sessions" :key="sess.id"
             ><section
-              v-if="visitedTerminals.has(sess.id) && !sess.restored"
+              v-if="
+                (visitedTerminals.has(sess.id) || session?.id === sess.id) &&
+                (!sess.restored || sess.interfaceMode === 'chat')
+              "
               v-show="workspace?.id === p.id && currentDestination === sess.id"
               class="terminal-pane"
             >
-              <div v-if="sess.exitMessage" class="exit-banner">
-                <span>{{ sess.exitMessage }}</span
+              <SessionInterface
+                :session="sess"
+                :busy="busy"
+                @mode="action('SetSessionMode', sess.id, $event)"
+                @stop="action('StopSession', sess.id)"
+              />
+              <div v-if="sess.restored || sess.exitMessage" class="exit-banner">
+                <span>{{ sess.exitMessage || (sess.hasLaunched ? 'Session stopped' : 'Ready to start') }}</span
                 ><button v-if="isTerminal(sess)" class="standard-button" :disabled="busy" @click="start(sess, true)">
                   Start New Shell</button
                 ><template v-else
-                  ><button class="standard-button" :disabled="!sess.agentSessionID || busy" @click="start(sess, false)">
-                    Resume Session</button
-                  ><button v-if="!sess.agentSessionID" class="standard-button" @click="start(sess, true)">
+                  ><button
+                    v-if="!sess.hasLaunched || sess.agentSessionID"
+                    class="standard-button"
+                    :disabled="busy"
+                    @click="start(sess, false)"
+                  >
+                    {{ sess.hasLaunched ? 'Resume Session' : 'Start Session' }}</button
+                  ><button v-else class="standard-button" :disabled="busy" @click="start(sess, true)">
                     Start New Conversation
                   </button></template
                 >
@@ -1751,7 +1785,16 @@ onBeforeUnmount(() => {
                   :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
                   @open="openIn(sess, $event)"
                   @copy="copyPath(p, sess)"
+                /><ChatView
+                  v-if="sess.interfaceMode === 'chat'"
+                  :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                  :session="sess"
+                  :appearance="shownPreferences.appearance"
+                  :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
+                  @error="error = $event"
+                  @key="lastKey[sess.id] = Date.now()"
                 /><TerminalView
+                  v-else
                   :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
                   :session="sess"
                   :preferences="shownPreferences"
@@ -2268,6 +2311,7 @@ onBeforeUnmount(() => {
             newBranch,
             newBase,
             sessionRepositoryID,
+            sessionInterfaceMode,
           )
         "
       >
@@ -2299,6 +2343,7 @@ onBeforeUnmount(() => {
             <select
               id="session-agent"
               v-model="sessionAgent"
+              @change="sessionInterfaceMode = ''"
               :disabled="busy"
               :autofocus="repositories(modalWorkspace).length < 2"
             >
@@ -2307,6 +2352,18 @@ onBeforeUnmount(() => {
               </option></select
             ><Icon name="chevron.up.chevron.down" :size="10" />
           </div>
+        </div>
+        <div v-if="supportsChat(sessionAgent)" class="setting-row session-profile">
+          <div>
+            <span>Interface</span>
+            <p class="muted caption">Default: {{ preferences.chatAgents?.includes(sessionAgent) ? 'Chat' : 'CLI' }}</p>
+          </div>
+          <InterfaceChoice
+            label="New session interface"
+            :model-value="sessionInterfaceMode || (preferences.chatAgents?.includes(sessionAgent) ? 'chat' : 'cli')"
+            :disabled="busy"
+            @update:model-value="sessionInterfaceMode = $event"
+          />
         </div>
         <label class="worktree-option" for="new-worktree"
           ><input
@@ -2517,8 +2574,7 @@ onBeforeUnmount(() => {
           background and {{ keptSessionCount === 1 ? 'reconnects' : 'reconnect' }} when you reopen Orchestra.
           <template v-if="activeSessionCount > keptSessionCount">
             {{ activeSessionCount - keptSessionCount }}
-            {{ activeSessionCount - keptSessionCount === 1 ? 'session was' : 'sessions were' }} started before that
-            setting was on and will be stopped.
+            {{ activeSessionCount - keptSessionCount === 1 ? 'session will' : 'sessions will' }} stop.
           </template>
         </p>
         <p v-else>

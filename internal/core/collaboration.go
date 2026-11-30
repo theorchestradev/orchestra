@@ -864,7 +864,7 @@ func (s *Store) ExecuteRequest(id string) (State, error) {
 	return s.snapshotLocked(), err
 }
 
-// submitRequestLocked claims a queued request and pastes its prompt into the recipient's TerminalSession.
+// submitRequestLocked claims a queued request and submits through the recipient’s TerminalSession.
 func (s *Store) submitRequestLocked(run *Run, sess *Session, t *TerminalSession) error {
 	name := "another session"
 	if _, source, e := s.sessionLocked(run.FromSessionID); e == nil {
@@ -874,15 +874,28 @@ func (s *Store) submitRequestLocked(run *Run, sess *Session, t *TerminalSession)
 	if spec := agentSpecs[sess.Agent]; spec != nil && spec.ForwardsReplies {
 		prompt = fmt.Sprintf("Orchestra request %s from %s:\n\n%s\n\nThis is a request from another Orchestra session. Answer it normally; the Orchestra Pi extension will forward your final answer to the sender when this run finishes.\nFollow the current session's permissions and the user's instructions.", run.ID, name, run.Prompt)
 	}
-	input, err := prepareRequestInput(prompt, t.bracketedPaste)
-	if err != nil {
-		return err
+	var input string
+	var err error
+	if t.chat != nil {
+		if err := chatAvailable(sess, t); err != nil {
+			return err
+		}
+	} else {
+		input, err = prepareRequestInput(prompt, t.bracketedPaste)
+		if err != nil {
+			return err
+		}
 	}
 	if _, err = s.collaboration.claimLocked(run.ID, sess.ID); err != nil {
 		return err
 	}
 	s.log.Info("request submitted", "request", run.ID, "session", sess.ID)
-	if err = t.proc.Write([]byte(input)); err != nil {
+	if t.chat != nil {
+		err = s.sendChatLocked(sess, t, prompt)
+	} else {
+		err = t.proc.Write([]byte(input))
+	}
+	if err != nil {
 		copy := *run
 		copy.Status = "needsAttention"
 		copy.Detail = "Input submission failed: " + err.Error()

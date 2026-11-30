@@ -26,6 +26,7 @@ import (
 // Qwen uses its auto classifier and Goose uses smart_approve. Other adapters keep
 // their CLI's interactive permission defaults; none enable full bypass.
 type agentSpec struct {
+	Chat     *agentChatSpec
 	ID, Name string
 	// Executable is the CLI on the login-shell PATH, for detection and launch errors.
 	Executable string

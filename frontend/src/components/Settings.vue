@@ -9,6 +9,7 @@ import {
   effectiveAppearance,
 } from '../shared/appearance'
 import Icon from './Icon.vue'
+import InterfaceChoice from './InterfaceChoice.vue'
 import { searchSettings } from '../shared/settingsSearch'
 import { statusBarLayout, statusBarItemVisible, statusBarItemChange, moveStatusBarItem } from '../shared/statusBar'
 import Modal from './Modal.vue'
@@ -81,6 +82,7 @@ const sections = {
   Appearance: 'paintpalette',
   Sidebar: 'sidebar.left',
   'Status Bar': 'list.bullet.rectangle',
+  'Chat Interface': 'note.text',
   Terminal: 'terminal',
   Shortcuts: 'keyboard',
   Usage: 'circle.dotted',
@@ -332,9 +334,9 @@ if (!mac)
                 <div>
                   <label for="keepSessionsRunning">Keep Sessions Running After Quitting</label>
                   <p class="muted caption">
-                    Sessions started while this is on keep running in the background when you quit Orchestra and
-                    reconnect when you open it again. While Orchestra is closed, Inbox requests are not delivered and
-                    the orchestra CLI is unavailable.
+                    CLI sessions started while this is on keep running when you quit Orchestra and reconnect when you
+                    reopen it. Chat sessions stop on quit. Inbox delivery and the orchestra CLI are available while
+                    Orchestra is open.
                   </p>
                 </div>
                 <button
@@ -984,6 +986,41 @@ if (!mac)
           >
             Restore Default Layout
           </button>
+        </div>
+        <div v-else-if="section === 'Chat Interface'" class="settings-groups general-settings">
+          <section class="settings-group" aria-label="Chat Interface">
+            <h3 id="chat-interface" class="settings-group-title" tabindex="-1">Default Interface by Agent</h3>
+            <p class="muted">
+              Choose how new sessions open. You can also change an individual session after stopping it.
+            </p>
+            <p class="muted caption">
+              Chat sessions stop when Orchestra quits. Use CLI for interactive terminal tools, attachments, and agent
+              menus.
+            </p>
+            <div class="settings-card">
+              <div
+                v-for="agent in agents.filter((agent) => agent.chat)"
+                :key="agent.id"
+                class="setting-row chat-agent-choice"
+              >
+                <div class="chat-agent-name">
+                  <img :src="agentIcon(agent.id, shownAppearance)" alt="" /><span>{{ agent.name }}</span>
+                </div>
+                <InterfaceChoice
+                  :label="agent.name + ' default interface'"
+                  :model-value="preferences.chatAgents?.includes(agent.id) ? 'chat' : 'cli'"
+                  @update:model-value="
+                    choose(
+                      'chatAgents',
+                      $event === 'chat'
+                        ? [...(preferences.chatAgents || []), agent.id]
+                        : (preferences.chatAgents || []).filter((id) => id !== agent.id),
+                    )
+                  "
+                />
+              </div>
+            </div>
+          </section>
         </div>
         <div v-else-if="section === 'Terminal'" class="settings-groups terminal-settings">
           <section class="settings-group" aria-label="Typography">

@@ -127,11 +127,51 @@ func (s *Store) reattachLocked(live map[string]sessionhost.Info) {
 	}
 }
 
+// checkChatHostLocked conservatively refuses a new local Chat process if a previous
+// CLI launch may still belong to the session host.
+func (s *Store) checkChatHostLocked(sess *Session) error {
+	if sess.LaunchID == "" || s.hostDir == "" {
+		return nil
+	}
+	client, err := sessionhost.Connect(s.hostDir)
+	if errors.Is(err, sessionhost.ErrNotRunning) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("Could not verify that the background session stopped. Reopen Orchestra to reconnect it.")
+	}
+	defer client.Close()
+	infos, err := client.List()
+	if err != nil {
+		return errors.New("Could not verify that the background session stopped. Reopen Orchestra to reconnect it.")
+	}
+	for _, info := range infos {
+		if info.ID == sess.ID {
+			return errors.New("The CLI session is still in the session host. Reopen Orchestra and stop it before starting Chat.")
+		}
+	}
+	return nil
+}
+
 // startProcessLocked runs a session's command in the host when the user keeps sessions
 // running after quitting, and in the app otherwise or when the host cannot be reached.
 // Once the host answered, its error stands: it may still run this session, and a second
 // agent in the same folder must never start beside it.
 func (s *Store) startProcessLocked(sess *Session, t *TerminalSession, argv []string, dir string, env []string, cols, rows int) error {
+	// Chat uses local pipes. The session host currently supports PTY sessions only.
+	if t.chat != nil {
+		if err := s.checkChatHostLocked(sess); err != nil {
+			return err
+		}
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Dir, cmd.Env = dir, env
+		p, err := startChatProcess(cmd, t.log, func(data []byte) { s.chatDiagnostic(sess.ID, t, data) })
+		if err != nil {
+			return err
+		}
+		t.proc, sess.LaunchID = p, ""
+		return nil
+	}
 	if s.hostDir != "" && !s.hostIncompatible && s.state.Preferences.KeepSessionsRunning {
 		launch := uuid.NewString()
 		meta, _ := json.Marshal(hostMeta{LaunchID: launch, AgentDirectory: t.agentDirectory, Launched: t.launched, Resumed: t.resumed})

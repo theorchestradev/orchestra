@@ -12,6 +12,8 @@
   Build, Cline, omp, Kilo, Muse Code, Cursor CLI, GitHub Copilot CLI, Aider, Goose,
   Qwen Code, Kiro CLI, Factory Droid, Kimi Code CLI, Amp, or a plain shell, each in
   its own session. See [agent support](docs/agents.md) for CLI requirements and limitations.
+- **Chat or CLI:** Claude Code, Pi, Codex and Antigravity CLI can use the shared [Chat interface](docs/chat.md).
+  CLI remains the default. Set a default per agent or choose an interface per session.
 - **Workspaces:** group the repositories you work on together, such as an app, its
   website and its docs. Each session works in one of them.
 - **Worktrees:** every session can run in its own Git worktree and branch, so agents

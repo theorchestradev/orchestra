@@ -32,9 +32,7 @@ var codexAgent = &agentSpec{
 		Command: []string{"codex", "debug", "models"},
 		Parse:   parseCodexModels,
 		// Codex lists efforts per model, so values are only checked for shape.
-		EffortFlag: func(effort string) string {
-			return " -c " + shellQuote("model_reasoning_effort="+tomlString(effort))
-		},
+		EffortFlag: codexEffortFlag,
 	},
 
 	// Codex skills in ~/.agents/skills are shared by every profile.
@@ -43,6 +41,10 @@ var codexAgent = &agentSpec{
 		Login:  "codex login",
 		Status: "codex login status",
 	},
+}
+
+func codexEffortFlag(effort string) string {
+	return " -c " + shellQuote("model_reasoning_effort="+tomlString(effort))
 }
 
 func parseCodexModels(output []byte) ([]AgentModel, error) {

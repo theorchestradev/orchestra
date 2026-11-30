@@ -2,6 +2,7 @@
 import { emitPreview } from './api'
 import { agents, workspaceRows } from './appearance'
 import { profileAgents } from './profiles'
+import { supportsChat } from './chat'
 const id = () => crypto.randomUUID()
 const workspaceID = id(),
   appID = id(),
@@ -953,6 +954,8 @@ export const backend = {
     effort,
     profileID = '',
     branch = '',
+    _base = '',
+    interfaceMode = '',
   ) => {
     const repo = repository(pid, rid, true)
     if (createWorktree && agent !== 'terminal' && /no-git/.test(repo.directory))
@@ -987,6 +990,8 @@ export const backend = {
             ' ' +
             (p.sessions.filter((s) => s.agent === agent).length + 1),
         agent,
+        interfaceMode:
+          interfaceMode || (supportsChat(agent) && state.preferences.chatAgents?.includes(agent) ? 'chat' : ''),
         activity: 'unknown',
         hasLaunched: false,
         initialPrompt: prompt,
@@ -1043,12 +1048,36 @@ export const backend = {
     s.running = true
     s.restored = false
     s.hasLaunched = true
+    s.agentSessionID ||= id()
+    s.exitMessage = ''
     s.activity = 'waiting'
     changed()
     const text = 'Visual preview — no agent process is running.\r\n'
     const bytes = new TextEncoder().encode(text)
     return { id: target, start: 0, end: bytes.length, data: btoa(String.fromCharCode(...bytes)) }
   },
+  SetSessionMode: (target, mode) => {
+    const s = session(target)
+    s.interfaceMode = mode
+    return changed()
+  },
+  StopSession: (target) => {
+    const s = session(target)
+    s.running = false
+    s.activity = 'ended'
+    s.exitMessage = 'Session stopped.'
+    return changed()
+  },
+  ChatSnapshot: (target) => ({
+    id: target,
+    revision: 0,
+    busy: false,
+    ready: false,
+    messages: [
+      { id: 'preview-agent', role: 'diagnostic', text: 'Visual preview. Agent processes run in the Orchestra app.' },
+    ],
+  }),
+  SetChatDraft: () => {},
   SessionFiles: (target, path) => {
     session(target)
     const tree = {
