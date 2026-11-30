@@ -4,6 +4,15 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.35.0 — 2026-11-30
+
+### New
+
+- Choose Chat or CLI independently of the agent, with CLI remaining the default.
+  The shared Chat interface supports Claude Code, Codex, Pi and Antigravity, with
+  streamed responses, tool activity, permission requests, interruption and
+  recoverable conversation history.
+
 ## 0.34.0 — 2026-11-30
 
 ### New
