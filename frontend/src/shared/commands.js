@@ -2,6 +2,7 @@ import { agents, themeOptions, isTerminal } from './appearance.js'
 import { hasWorkItems, hasReviews, workspaceTitle, sessionRepository, workspaceAgent } from './workspace.js'
 import { shortcut } from './shortcuts.js'
 import { appSymbol } from './openIn.js'
+import { browserHost, browserLabel } from './browser.js'
 
 // Command bar entries. `children` opens a nested list; leaves are run by App.vue through `run`.
 export function commandItems({
@@ -77,6 +78,7 @@ export function commandItems({
       children: sessionAgents,
     },
     workspace && { id: 'terminal', group: 'Create', name: 'New Terminal', icon: 'terminal' },
+    workspace && { id: 'browser', group: 'Create', name: 'New Browser', icon: 'globe' },
     { id: 'workspace', group: 'Create', name: 'New Workspace…', icon: 'folder', shortcut: shortcut('workspace') },
     { id: 'automations', group: 'App', name: 'Automations…', icon: 'bot' },
     { id: 'settings', group: 'App', name: 'Settings…', icon: 'gearshape', shortcut: shortcut('settings') },
@@ -178,6 +180,14 @@ export function destinations(workspaces = []) {
         ...(isTerminal(s) ? { icon: 'terminal' } : { agent: s.agent }),
         workspace: p,
         destination: s.id,
+      })),
+      ...(p.browsers || []).map((b) => ({
+        id: b.id,
+        name: browserLabel(b),
+        detail: [browserHost(b.url), workspaceTitle(p)].filter(Boolean).join(' · '),
+        icon: 'globe',
+        workspace: p,
+        destination: b.id,
       })),
     ]),
   ]

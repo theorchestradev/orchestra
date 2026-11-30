@@ -64,6 +64,8 @@ import ArcSpaces from './components/ArcSpaces.vue'
 import ArcWorkspacePager from './components/ArcWorkspacePager.vue'
 import SessionDiff from './components/SessionDiff.vue'
 import FileView from './components/FileView.vue'
+import BrowserView from './components/BrowserView.vue'
+import { browserEvent, browserHost, browserLabel } from './shared/browser.js'
 import OpenInButton from './components/OpenInButton.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import { pendingUpdate } from './shared/update'
@@ -199,7 +201,13 @@ const activeFile = computed(() =>
   ),
 )
 const globalView = ref('')
+// Live state of each Browser view's native page, from "browser" events, keyed by view ID.
+const browserStates = ref({}),
+  browserSupported = ref(false)
 const currentDestination = computed(() => globalView.value || activeFile.value?.id || destination(workspace.value))
+const currentBrowser = computed(() =>
+  globalView.value ? undefined : workspace.value?.browsers?.find((b) => b.id === currentDestination.value),
+)
 const session = computed(() =>
   globalView.value
     ? undefined
@@ -539,6 +547,7 @@ async function runCommand({ command: kind, item }) {
   if (kind === 'theme') return changePreferences({ ...preferences.value, theme: item.theme })
   if (kind === 'appearance') return toggleAppearance()
   if (kind === 'terminal') return newTerminal(workspace.value)
+  if (kind === 'browser') return newBrowser(workspace.value)
   if (kind === 'openIn') return openIn(session.value, item.app)
   if (kind === 'renameSession') return edit(session.value.id, session.value.name, 'Session')
   if (kind === 'copyPath') return copyPath(workspace.value, session.value)
@@ -572,7 +581,11 @@ function navigate(step) {
     sidebarWorkspaces.value.map((p) => ({
       ...p,
       isExpanded: preferences.value.arcMode || p.isExpanded,
-      sessions: [...p.sessions, ...openedFiles.value.filter((file) => file.workspaceID === p.id)],
+      sessions: [
+        ...p.sessions,
+        ...(p.browsers || []),
+        ...openedFiles.value.filter((file) => file.workspaceID === p.id),
+      ],
     })),
     workspace.value?.id,
     currentDestination.value,
@@ -792,6 +805,49 @@ async function newTerminal(p) {
     error.value = formError.value
     formError.value = ''
   }
+}
+// A new Browser view starts empty, with its address field focused.
+function newBrowser(p, address = '') {
+  menu.value = null
+  globalView.value = ''
+  activeFileID.value = ''
+  return action('CreateBrowser', p.id, address)
+}
+async function closeBrowser(b) {
+  menu.value = null
+  if (await action('CloseBrowser', b.id)) delete browserStates.value[b.id]
+}
+function browserMenu(event, p, b) {
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  menu.value = {
+    kind: 'browser',
+    workspace: p,
+    browser: b,
+    x: Math.min(event.clientX ?? rect.left, innerWidth - 230),
+    y: Math.min(event.clientY ?? rect.bottom, innerHeight - 200),
+  }
+}
+function moveBrowser(p, b, step) {
+  menu.value = null
+  const index = p.browsers.findIndex((x) => x.id === b.id) + step
+  if (index >= 0 && index < p.browsers.length) action('MoveBrowser', b.id, index)
+}
+const browserURL = (b) => browserStates.value[b.id]?.url || b.url || ''
+// Pages open only http(s) here; other addresses go to the app the system chooses for them.
+function openExternally(url) {
+  menu.value = null
+  if (!url) return
+  if (preview) window.open(url, '_blank', 'noopener,noreferrer')
+  else window.runtime.BrowserOpenURL(url)
+}
+function onBrowserEvent(e) {
+  if (e.kind === 'popup') {
+    const p = appState.value.workspaces.find((p) => p.browsers?.some((b) => b.id === e.id))
+    if (p) newBrowser(p, e.url)
+    return
+  }
+  browserEvent(browserStates.value, e)
 }
 // item is the detail Work Items or Reviews shows; its provider writes the session's task.
 function workOn(item, choice = {}) {
@@ -1300,6 +1356,7 @@ onMounted(async () => {
   unsubs = [
     on('state', apply),
     on('command', command),
+    on('browser', onBrowserEvent),
     on('quit-request', requestQuit),
     on('update', (status) => (updateStatus.value = status)),
     on('local-main-behind', (notice) => (localMainNotice.value = notice)),
@@ -1310,6 +1367,9 @@ onMounted(async () => {
   addEventListener('focus', loadOpenInApps)
   addEventListener('focus', loadWorkspaceIcons)
   loadOpenInApps()
+  call('BrowserSupported')
+    .then((value) => (browserSupported.value = value))
+    .catch(() => {})
   try {
     setSystemPalettes(await call('SystemPalettes'))
     await loadCustomThemes()
@@ -1583,6 +1643,40 @@ onBeforeUnmount(() => {
                   ></SidebarList
                 >
                 <div
+                  v-for="b in p.browsers || []"
+                  :key="b.id"
+                  class="sidebar-file-row browser-row"
+                  :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                >
+                  <button
+                    class="sidebar-row"
+                    :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                    :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
+                    :aria-current="workspace?.id === p.id && currentDestination === b.id ? 'page' : undefined"
+                    @click="select(p, b.id)"
+                    @contextmenu="browserMenu($event, p, b)"
+                    @keydown.shift.f10.prevent="browserMenu($event, p, b)"
+                  >
+                    <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
+                      v-else
+                      name="globe"
+                      :size="15"
+                    /><span class="session-name"
+                      ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
+                      ><small v-if="browserHost(browserURL(b))" class="truncate">{{ browserHost(browserURL(b)) }}</small
+                      ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
+                    >
+                  </button>
+                  <button
+                    class="icon-button"
+                    :aria-label="'Close ' + browserLabel(b, browserStates[b.id])"
+                    title="Close Browser"
+                    @click="closeBrowser(b)"
+                  >
+                    <Icon name="xmark" :size="10" />
+                  </button>
+                </div>
+                <div
                   v-for="file in openedFiles.filter((file) => file.workspaceID === p.id)"
                   :key="file.id"
                   class="sidebar-file-row"
@@ -1709,6 +1803,16 @@ onBeforeUnmount(() => {
             <p>Choose a repository and an agent to start a session in this workspace.</p>
             <button class="standard-button" @click="openModal('session')">New Session</button>
           </div>
+          <BrowserView
+            v-if="currentBrowser"
+            :key="currentBrowser.id"
+            :browser="currentBrowser"
+            :live="browserStates[currentBrowser.id]"
+            :supported="browserSupported"
+            :hidden="Boolean(modal || menu)"
+            @external="openExternally"
+            @dismiss="(id) => browserStates[id] && (browserStates[id].notice = null)"
+          />
           <FileView v-if="activeFile" :file="activeFile" :session="session" @close="closeFile(activeFile)" />
           <div v-if="session?.restored && session.interfaceMode !== 'chat' && !activeFile" class="empty-state">
             <div class="session-tools">
@@ -1873,8 +1977,39 @@ onBeforeUnmount(() => {
           <Icon name="terminal" :size="14" />Session</button
         ><button role="menuitem" @click="newTerminal(menu.workspace)">
           <Icon name="terminal" :size="14" />Terminal</button
+        ><button role="menuitem" @click="newBrowser(menu.workspace)"><Icon name="globe" :size="14" />Browser</button
         ><button role="menuitem" @click="select(menu.workspace, 'scratchpad')">
           <Icon name="note.text" :size="14" />Scratchpad
+        </button></template
+      ><template v-else-if="menu.kind === 'browser'"
+        ><button
+          role="menuitem"
+          :disabled="!browserURL(menu.browser)"
+          @click="openExternally(browserURL(menu.browser))"
+        >
+          <Icon name="arrow.up.right.square" :size="14" />Open in External Browser</button
+        ><button
+          role="menuitem"
+          :disabled="!browserURL(menu.browser)"
+          @click="copy(browserURL(menu.browser)).then(() => (menu = null))"
+        >
+          <Icon name="doc.on.doc" :size="14" />Copy Address</button
+        ><button
+          role="menuitem"
+          :disabled="menu.workspace.browsers[0]?.id === menu.browser.id"
+          @click="moveBrowser(menu.workspace, menu.browser, -1)"
+        >
+          Move Up</button
+        ><button
+          role="menuitem"
+          :disabled="menu.workspace.browsers.at(-1)?.id === menu.browser.id"
+          @click="moveBrowser(menu.workspace, menu.browser, 1)"
+        >
+          Move Down
+        </button>
+        <hr />
+        <button role="menuitem" class="destructive" @click="closeBrowser(menu.browser)">
+          <Icon name="xmark" :size="14" />Close Browser
         </button></template
       ><template v-else-if="menu.kind === 'workspace'"
         ><button
