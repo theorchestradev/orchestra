@@ -4,6 +4,18 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.35.1 — 2026-11-30
+
+### Changed
+
+- Switch a session between Chat and CLI with the button beside **Open in**. A running
+  session restarts in the same conversation. **Stop Session** is in the session menu.
+
+### Fixed
+
+- Claude Code replies no longer appear twice in Chat, with the first copy marked
+  Interrupted.
+
 ## 0.35.0 — 2026-11-30
 
 ### New
