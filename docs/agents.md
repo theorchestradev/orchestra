@@ -95,11 +95,20 @@ a model prompt.
 ## Accounts and skills
 
 Claude Code, Codex and Cursor support isolated accounts in **Settings → Profiles**.
-Cursor uses both `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR`, and its sign-in status
-is parsed from the CLI's JSON response. Existing launched Cursor sessions keep
-using Default when older profiles gain their new Cursor account folder, so an
-upgrade does not silently switch their account. Other new CLIs retain their own
-account selection; a workspace profile does not isolate those agents.
+Sign in again from **Settings → Profiles** to use a dedicated Cursor account.
+Orchestra leaves existing credentials in place. Dedicated profiles use Cursor's
+file credential store in a private home on macOS or a private XDG config
+directory on Linux. Cursor receives the same config, data and credentials for
+sign-in, status, model listing and conversations. The macOS private home forwards
+SSH and common shell configuration and includes the user's Git configuration.
+Linux keeps the user's home and forwards XDG configuration outside Cursor's
+credential directories. On macOS, custom tool paths that start with `~` resolve
+inside the private home, and `git config --global` writes there.
+
+Conversations launched before Cursor credential isolation keep using their
+original authentication environment when resumed. **Start New Conversation**
+uses the dedicated account and starts a new chat in the session's saved profile.
+Other CLIs retain their own account selection.
 
 The Orchestra skill installer includes the verified keys from `skills@1.7.2`
 for Cursor, Copilot, Goose, Qwen, Kiro, Droid, Kimi and Amp. Aider has no confirmed

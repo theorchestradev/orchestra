@@ -262,7 +262,13 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	for _, k := range slices.Sorted(maps.Keys(folders)) {
 		setup += "export " + k + "=" + shellQuote(folders[k]) + "; "
 	}
-	setup += "cd -- " + shellQuote(directory) + " && exec /usr/bin/env " + command
+	invocation := "exec /usr/bin/env " + command
+	isolatedCursor := accountAgent == "cursor" && folders["CURSOR_CONFIG_DIR"] != "" &&
+		(!sess.HasLaunched || sess.CursorProfileCredentials)
+	if isolatedCursor {
+		invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, false)
+	}
+	setup += "cd -- " + shellQuote(directory) + " && " + invocation
 	if cols < 2 || cols > 1000 {
 		cols = 100
 	}
@@ -277,6 +283,9 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	t.log.Info("session started", "agent", sess.Agent, "worktree", sess.effectiveWorktree() != "", "resume", t.resumed, "background", t.background)
 	s.terminals[id] = t
 	sess.HasLaunched = true
+	if sess.Agent == "cursor" {
+		sess.CursorProfileCredentials = isolatedCursor
+	}
 	sess.LoginAgent = ""
 	sess.Restored = false
 	sess.Running = true

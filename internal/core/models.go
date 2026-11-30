@@ -110,7 +110,11 @@ func agentModelsForProfile(ctx context.Context, agent string, profile *Profile) 
 	for _, variable := range slices.Sorted(maps.Keys(folders)) {
 		script += "export " + variable + "=" + shellQuote(folders[variable]) + "; "
 	}
-	cmd := exec.CommandContext(ctx, loginShell(), "-l", "-i", "-c", script+"exec "+strings.Join(quotedModelCommand(spec.Model.Command), " ")+" </dev/null")
+	invocation := "exec " + strings.Join(quotedModelCommand(spec.Model.Command), " ")
+	if agent == "cursor" {
+		invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, true)
+	}
+	cmd := exec.CommandContext(ctx, loginShell(), "-l", "-i", "-c", script+invocation+" </dev/null")
 	cmd.Dir = directory
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

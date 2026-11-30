@@ -51,6 +51,9 @@ type Session struct {
 	LegacyGitHubItem *legacyGitHubItem `json:"gitHubItem,omitempty"`
 	// ProfileID chooses the agent accounts for the session's whole life; empty is Default.
 	ProfileID string `json:"profileID,omitempty"`
+	// CursorProfileCredentials records which store this conversation was created with.
+	// Older conversations used the CLI's ambient account even in a dedicated profile.
+	CursorProfileCredentials bool `json:"cursorProfileCredentials,omitempty"`
 	// LoginAgent makes a terminal session run that agent's login command when it first starts.
 	LoginAgent string `json:"loginAgent,omitempty"`
 	// RepositoryID is the workspace repository the session works in, fixed for its whole life.
