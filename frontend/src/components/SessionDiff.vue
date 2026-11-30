@@ -20,7 +20,7 @@ import { sidebarDragLayout } from '../shared/sidebarDrag'
 import { shortcutLabel } from '../shared/platform'
 import Icon from './Icon.vue'
 import SessionFiles from './SessionFiles.vue'
-import SessionPullRequest, { loadPullRequest, pullRequests } from './SessionPullRequest.vue'
+import SessionPullRequest, { loadPullRequest, pullRequestKey, pullRequests } from './SessionPullRequest.vue'
 const props = defineProps({
   session: Object,
   width: Number,
@@ -43,7 +43,7 @@ const activeTab = computed({
   }),
   fileBrowser = ref(null),
   pullRequest = ref(null)
-const pullRequestNumber = computed(() => pullRequests.get(props.session.id)?.number)
+const pullRequestNumber = computed(() => pullRequests.get(pullRequestKey(props.session))?.number)
 const tabLabel = (tab) => (tab === 'PR' && pullRequestNumber.value ? String(pullRequestNumber.value) : tab)
 const tabName = (tab) =>
   tab === 'PR' ? (pullRequestNumber.value ? `Pull Request #${pullRequestNumber.value}` : 'Pull Request') : tab
@@ -136,7 +136,9 @@ const scopeLabel = computed(() =>
   diff.value?.reference
     ? `Compared to ${diff.value.reference}`
     : diff.value?.scope === 'worktree'
-      ? 'Since the worktree started'
+      ? props.session.adoptedDirectory
+        ? 'Compared to the repository checkout’s merge base'
+        : 'Since the worktree started'
       : 'Uncommitted changes in the repository folder',
 )
 const scopeDetail = computed(
@@ -144,7 +146,9 @@ const scopeDetail = computed(
     `Commits and uncommitted changes on ${diff.value?.branch || 'HEAD'} in ${diff.value?.directory}, compared with ${diff.value?.base?.slice(0, 12)}. Remote references are local; refresh them outside Orchestra when needed.`,
 )
 function remembered(id = props.session.id) {
-  if (!memory.has(id)) memory.set(id, { scroll: 0, collapsed: new Map() })
+  const revision = props.session.directoryRevision
+  if (!memory.has(id) || memory.get(id).revision !== revision)
+    memory.set(id, { revision, scroll: 0, collapsed: new Map() })
   return memory.get(id)
 }
 const collapsed = (file) => overrides.value.get(file.id) ?? true
@@ -246,15 +250,15 @@ watch(
 // The PR tab shows the pull request number before it is opened, so read its status once.
 watch(
   () => [props.session.id, props.repository],
-  ([id, repository]) => {
-    if (repository && !pullRequests.has(id)) loadPullRequest(id).catch(() => {})
+  ([, repository]) => {
+    if (repository && !pullRequests.has(pullRequestKey(props.session))) loadPullRequest(props.session).catch(() => {})
   },
   { immediate: true },
 )
 // An agent turn finishing or a process exiting usually means files changed.
 watch([() => props.session.activity, () => props.session.running], () => {
   // A finished turn may have pushed a branch, so keep the tab label current.
-  if (props.repository && activeTab.value !== 'PR') loadPullRequest(props.session.id).catch(() => {})
+  if (props.repository && activeTab.value !== 'PR') loadPullRequest(props.session).catch(() => {})
   clearTimeout(activityTimer)
   activityTimer = setTimeout(refresh, 400)
 })
@@ -345,7 +349,13 @@ onBeforeUnmount(() => {
         <select v-model="sinceStart" aria-label="Changes comparison" @change="refresh">
           <option :value="false">Branch changes</option>
           <option :value="true">
-            {{ session.worktreeDirectory ? 'Since the worktree started' : 'Uncommitted changes' }}
+            {{
+              session.adoptedDirectory
+                ? 'Checkout baseline'
+                : session.worktreeDirectory
+                  ? 'Since the worktree started'
+                  : 'Uncommitted changes'
+            }}
           </option>
         </select>
         <Icon name="chevron.up.chevron.down" :size="10" />

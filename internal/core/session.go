@@ -170,7 +170,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if err != nil {
 		return TerminalOutput{}, err
 	}
-	if s.closing[id] {
+	if s.closing[id] != "" {
 		return TerminalOutput{}, errSessionClosing
 	}
 	if t := s.terminals[id]; t != nil && !t.stopped && sess.Running {
@@ -179,16 +179,16 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID == "" && !newConversation {
 		return TerminalOutput{}, errors.New("Conversation ID unavailable. Choose Start New Conversation explicitly.")
 	}
+	directory, err := sessionFolder(repo.Directory, sess.effectiveWorktree())
+	if err != nil {
+		return TerminalOutput{}, err
+	}
 	if newConversation {
 		sess.HasLaunched = false
 		sess.AgentSessionID = ""
 		if presetsID(sess.Agent) {
 			sess.AgentSessionID = uuid.NewString()
 		}
-	}
-	directory, err := sessionFolder(repo.Directory, sess.WorktreeDirectory)
-	if err != nil {
-		return TerminalOutput{}, err
 	}
 	profile, err := s.profileLocked(sess.ProfileID)
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
 		return TerminalOutput{}, err
 	}
-	t.log.Info("session started", "agent", sess.Agent, "worktree", sess.WorktreeDirectory != "", "resume", t.resumed, "background", t.background)
+	t.log.Info("session started", "agent", sess.Agent, "worktree", sess.effectiveWorktree() != "", "resume", t.resumed, "background", t.background)
 	s.terminals[id] = t
 	sess.HasLaunched = true
 	sess.LoginAgent = ""
@@ -289,7 +289,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		return TerminalOutput{}, err
 	}
 	s.changedLocked()
-	s.trackLocked("session_started", map[string]any{"agent": sess.Agent, "worktree": sess.WorktreeDirectory != "", "from_github_item": sess.WorkItem != nil && sess.WorkItem.Provider == "github"})
+	s.trackLocked("session_started", map[string]any{"agent": sess.Agent, "worktree": sess.effectiveWorktree() != "", "from_github_item": sess.WorkItem != nil && sess.WorkItem.Provider == "github"})
 	go s.readTerminal(id, t)
 	go s.monitorTerminal(id, t)
 	return t.output(id), nil

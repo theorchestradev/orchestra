@@ -26,14 +26,18 @@ type Session struct {
 	HasLaunched    bool   `json:"hasLaunched"`
 	InitialPrompt  string `json:"initialPrompt,omitempty"`
 	// Model and Effort are passed to the agent's CLI on every launch; empty uses its defaults.
-	Model             string `json:"model,omitempty"`
-	Effort            string `json:"effort,omitempty"`
-	WorktreeDirectory string `json:"worktreeDirectory,omitempty"`
-	WorktreeBranch    string `json:"worktreeBranch,omitempty"`
-	WorktreeBase      string `json:"worktreeBase,omitempty"` // Start commit; older sessions have none.
-	Activity          string `json:"activity,omitempty"`
-	Running           bool   `json:"running,omitempty"`
-	Restored          bool   `json:"restored,omitempty"`
+	Model               string             `json:"model,omitempty"`
+	Effort              string             `json:"effort,omitempty"`
+	WorktreeDirectory   string             `json:"worktreeDirectory,omitempty"`
+	WorktreeBranch      string             `json:"worktreeBranch,omitempty"`
+	WorktreeBase        string             `json:"worktreeBase,omitempty"` // Start commit; older sessions have none.
+	AdoptedDirectory    string             `json:"adoptedDirectory,omitempty"`
+	DirectoryRevision   uint64             `json:"directoryRevision,omitempty"`
+	SharedDirectory     []directorySession `json:"sharedDirectory,omitempty"`
+	OwnedWorktreeShared bool               `json:"ownedWorktreeShared,omitempty"`
+	Activity            string             `json:"activity,omitempty"`
+	Running             bool               `json:"running,omitempty"`
+	Restored            bool               `json:"restored,omitempty"`
 	// Background is true while the session host runs the session, so it survives quitting.
 	Background bool `json:"background,omitempty"`
 	// LaunchID names the session host process last started for the session, so Store never
@@ -236,7 +240,7 @@ type Store struct {
 	log           *slog.Logger
 	track         func(string, map[string]any)
 	// closing holds sessions whose worktree CloseSession is removing without the lock.
-	closing map[string]bool
+	closing map[string]string
 	// hostDir is the session host's folder; empty when sessions always stop with the app.
 	hostDir string
 	host    *sessionhost.Client
@@ -339,7 +343,7 @@ func OpenStore(path, executable string, emit func(string, any), logger *slog.Log
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	s := &Store{path: path, worktreesDir: filepath.Join(filepath.Dir(path), "Worktrees"), executable: executable, canSave: true, terminals: map[string]*TerminalSession{}, closing: map[string]bool{}, emit: emit, log: logger}
+	s := &Store{path: path, worktreesDir: filepath.Join(filepath.Dir(path), "Worktrees"), executable: executable, canSave: true, terminals: map[string]*TerminalSession{}, closing: map[string]string{}, emit: emit, log: logger}
 	s.state = State{Version: stateVersion, Workspaces: []*Workspace{}, Preferences: defaultPreferences()}
 	migrated, linksMigrated := false, false
 	if data, err := os.ReadFile(path); err == nil {
@@ -516,6 +520,8 @@ func (s *Store) saveLocked() error {
 			sess.Background = false
 			sess.ExitMessage = ""
 			sess.StatusNeedsSetup = false
+			sess.SharedDirectory = nil
+			sess.OwnedWorktreeShared = false
 		}
 	}
 	data, err = json.MarshalIndent(saved, "", "  ")
@@ -538,8 +544,25 @@ func (s *Store) snapshotLocked() State {
 	if s.collaboration != nil {
 		state.Runs = s.collaboration.historyLocked()
 	}
+	sessions := make(map[string]*Session)
 	for _, p := range state.Workspaces {
 		p.Sources = workspaceSources(p)
+		for _, sess := range p.Sessions {
+			sess.SharedDirectory = nil
+			sessions[sess.ID] = sess
+		}
+	}
+	directories := directorySessions(state.Workspaces)
+	for _, group := range directories {
+		for _, member := range group {
+			sessions[member.ID].SharedDirectory = otherDirectorySessions(group, member.ID)
+		}
+	}
+	for _, sess := range sessions {
+		if sess.WorktreeDirectory != "" {
+			group := directories[directoryIdentity(sess.WorktreeDirectory)]
+			sess.OwnedWorktreeShared = len(otherDirectorySessions(group, sess.ID)) != 0
+		}
 	}
 	return state
 }
@@ -1145,6 +1168,9 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 	if agent == terminalAgent {
 		prompt, createWorktree, workItem = "", false, nil
 	}
+	if !createWorktree && s.removingWorktreeLocked(directoryIdentity(repo.Directory)) {
+		return State{}, errors.New("Orchestra is removing this checkout.")
+	}
 	if spec := agentSpecs[agent]; spec != nil && spec.NoInitialPrompt && prompt != "" {
 		return State{}, fmt.Errorf("%s cannot start an interactive session with an initial prompt. Create a session and enter the request in its terminal.", spec.Name)
 	}
@@ -1242,7 +1268,7 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	if err != nil {
 		return State{}, err
 	}
-	if s.closing[id] {
+	if s.closing[id] != "" {
 		return State{}, errSessionClosing
 	}
 	directory := ""
@@ -1251,6 +1277,9 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	}
 	worktreeRoot := ""
 	if removeWorktree && sess.WorktreeDirectory != "" {
+		if len(otherDirectorySessions(directorySessions(s.state.Workspaces)[directoryIdentity(sess.WorktreeDirectory)], id)) > 0 {
+			return State{}, errors.New("The owned checkout is shared. Close the session without deleting the checkout.")
+		}
 		if worktreeRoot, err = cleanSessionWorktree(sess.WorktreeDirectory); err != nil {
 			s.log.Info("worktree kept", "session", id, "error", err)
 			return State{}, err
@@ -1270,7 +1299,7 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	}
 	if worktreeRoot != "" {
 		branch := sess.WorktreeBranch
-		s.closing[id] = true
+		s.closing[id] = directoryIdentity(worktreeRoot)
 		s.mu.Unlock()
 		// Let the agent finish its shutdown first, so it cannot write into the worktree while Git
 		// removes it. terminate sends SIGKILL after a second, so this wait stays short.

@@ -19,7 +19,8 @@ const props = defineProps({
   update: Object,
   updateReady: Boolean,
 })
-const branch = ref(props.session?.worktreeBranch || '')
+const savedBranch = () => (props.session?.adoptedDirectory ? '' : props.session?.worktreeBranch || '')
+const branch = ref(savedBranch())
 let branchRequest = 0
 async function refreshBranch() {
   const id = props.session?.id,
@@ -33,13 +34,10 @@ async function refreshBranch() {
     if (request === branchRequest) branch.value = ''
   }
 }
-watch(
-  () => props.session?.id,
-  () => {
-    branch.value = props.session?.worktreeBranch || ''
-    refreshBranch()
-  },
-)
+watch([() => props.session?.id, () => props.session?.directoryRevision], () => {
+  branch.value = savedBranch()
+  refreshBranch()
+})
 let branchTimer
 onMounted(() => {
   refreshBranch()
@@ -164,7 +162,9 @@ const inbox = computed(() =>
               class="status-item truncate"
               :title="
                 branch
-                  ? branch + ' · ' + (session.worktreeDirectory || repository?.directory || '')
+                  ? branch +
+                    ' · ' +
+                    (session.adoptedDirectory || session.worktreeDirectory || repository?.directory || '')
                   : 'Runs in the ' + (repository?.name || 'repository') + ' folder'
               "
               ><Icon name="arrow.triangle.branch" :size="12" /><span class="truncate">{{

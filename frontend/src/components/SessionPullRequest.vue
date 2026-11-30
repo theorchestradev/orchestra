@@ -2,24 +2,40 @@
 import { reactive } from 'vue'
 import { call } from '../shared/api'
 // The latest pull request status per session, so the tab label and a reopened pane show it
-// at once. `loadPullRequest` shares one request per session.
+// at once. Requests and manual PR selections are scoped to the checkout revision.
 export const pullRequests = reactive(new Map())
 const inFlight = new Map()
 const selectedPullRequests = new Map()
-export function loadPullRequest(id, activity = false, number = selectedPullRequests.get(id)) {
-  if (number) selectedPullRequests.set(id, number)
-  const key = id + ':' + (number || '') + (activity ? ':activity' : '')
+const revisions = new Map()
+export const pullRequestKey = (session) =>
+  session.directoryRevision ? session.id + ':' + session.directoryRevision : session.id
+export function loadPullRequest(session, activity = false, number = selectedPullRequests.get(pullRequestKey(session))) {
+  const id = session.id
+  const scope = pullRequestKey(session)
+  const revision = session.directoryRevision || 0
+  const previousRevision = revisions.get(id)
+  if (previousRevision > revision) return Promise.resolve()
+  if (previousRevision !== revision) {
+    if (previousRevision !== undefined) {
+      const previousScope = pullRequestKey({ id, directoryRevision: previousRevision })
+      pullRequests.delete(previousScope)
+      selectedPullRequests.delete(previousScope)
+    }
+    revisions.set(id, revision)
+  }
+  if (number) selectedPullRequests.set(scope, number)
+  const key = scope + ':' + (number || '') + (activity ? ':activity' : '')
   if (!inFlight.has(key))
     inFlight.set(
       key,
       (number ? call('SelectSessionPullRequest', id, number) : call('SessionPullRequest', id, activity))
         .then((result) => {
-          if (selectedPullRequests.get(id) !== number) return result
-          const previous = pullRequests.get(id)
+          if (revisions.get(id) !== revision || selectedPullRequests.get(scope) !== number) return result
+          const previous = pullRequests.get(scope)
           // A status-only read keeps the activity already shown for the same pull request.
           if (!activity && previous?.number === result.number)
             result = { ...result, reviews: previous.reviews, comments: previous.comments }
-          pullRequests.set(id, result)
+          pullRequests.set(scope, result)
           return result
         })
         .finally(() => inFlight.delete(key)),
@@ -50,7 +66,7 @@ const error = ref(''),
   loading = ref(false),
   activityOpen = ref(true),
   copied = ref('')
-const status = computed(() => pullRequests.get(props.session.id))
+const status = computed(() => pullRequests.get(pullRequestKey(props.session)))
 const activity = computed(() => pullRequestActivity(status.value))
 const counts = computed(() => activityCounts(activity.value))
 const conflict = computed(
@@ -70,12 +86,11 @@ let generation = 0,
   activityTimer,
   copiedTimer
 async function refresh(number) {
-  const id = props.session.id,
-    current = ++generation
+  const current = ++generation
   clearTimeout(pollTimer)
   loading.value = true
   try {
-    await loadPullRequest(id, true, typeof number === 'number' ? number : undefined)
+    await loadPullRequest(props.session, true, typeof number === 'number' ? number : undefined)
     if (current === generation) error.value = ''
   } catch (e) {
     if (current === generation) error.value = String(e)
@@ -110,7 +125,7 @@ function linkClick(event) {
   }
 }
 watch(
-  () => props.session.id,
+  () => pullRequestKey(props.session),
   () => {
     generation++
     error.value = ''

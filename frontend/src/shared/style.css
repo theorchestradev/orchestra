@@ -5539,3 +5539,9 @@ h2 {
 .app-shell {
   font-size: calc(13px * var(--ui-font-scale, 1));
 }
+
+.shared-directory-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--status-warning);
+}

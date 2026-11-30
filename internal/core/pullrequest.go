@@ -106,8 +106,8 @@ func (s *Store) sessionPullRequest(id string, activity bool, selected int) (Pull
 		s.mu.Unlock()
 		return PullRequestStatus{}, err
 	}
-	repo, repositoryDirectory, worktreeDirectory, number := repository.GitHub, repository.Directory, sess.WorktreeDirectory, 0
-	if ref := sess.WorkItem; ref != nil && ref.Provider == "github" && ref.Review {
+	repo, repositoryDirectory, worktreeDirectory, number := repository.GitHub, repository.Directory, sess.effectiveWorktree(), 0
+	if ref := sess.WorkItem; sess.AdoptedDirectory == "" && ref != nil && ref.Provider == "github" && ref.Review {
 		number = ref.Number
 	}
 	s.mu.Unlock()
@@ -405,7 +405,7 @@ func (s *Store) PullRequestCheckFailure(id string, jobID int64) (string, error) 
 		s.mu.Unlock()
 		return "", err
 	}
-	repo, repositoryDirectory, worktreeDirectory := repository.GitHub, repository.Directory, sess.WorktreeDirectory
+	repo, repositoryDirectory, worktreeDirectory := repository.GitHub, repository.Directory, sess.effectiveWorktree()
 	s.mu.Unlock()
 	if !repoRE.MatchString(repo) {
 		return "", errors.New(repository.Name + " has no GitHub remote.")

@@ -187,7 +187,7 @@ const activeFile = computed(() =>
     (file) =>
       file.id === activeFileID.value &&
       file.workspaceID === workspace.value?.id &&
-      workspace.value.sessions.some((s) => s.id === file.sessionID),
+      workspace.value.sessions.some((s) => s.id === file.sessionID && s.directoryRevision === file.directoryRevision),
   ),
 )
 const globalView = ref('')
@@ -209,16 +209,30 @@ watch(
   () => appState.value.workspaces,
   (workspaces) => {
     openedFiles.value = openedFiles.value.filter((file) =>
-      workspaces.some((p) => p.id === file.workspaceID && p.sessions.some((s) => s.id === file.sessionID)),
+      workspaces.some(
+        (p) =>
+          p.id === file.workspaceID &&
+          p.sessions.some((s) => s.id === file.sessionID && s.directoryRevision === file.directoryRevision),
+      ),
     )
   },
 )
 function openFile(path) {
   if (!session.value || !workspace.value) return
-  const id = 'file:' + JSON.stringify([session.value.id, path])
+  const id = 'file:' + JSON.stringify([session.value.id, session.value.directoryRevision, path])
   if (!openedFiles.value.some((file) => file.id === id))
-    openedFiles.value.push({ id, workspaceID: workspace.value.id, sessionID: session.value.id, path })
+    openedFiles.value.push({
+      id,
+      workspaceID: workspace.value.id,
+      sessionID: session.value.id,
+      directoryRevision: session.value.directoryRevision,
+      path,
+    })
   activeFileID.value = id
+}
+function sharedDirectoryWarning(sess) {
+  const peers = sess.sharedDirectory.map(({ id, name, status }) => `${name} (${id}, ${status})`).join(', ')
+  return `Shared directory with ${peers}. The association is advisory. Agents and other processes can still write here.`
 }
 function fileDetail(file, workspace) {
   return [worktreeName(workspace.sessions.find((s) => s.id === file.sessionID)), file.path].filter(Boolean).join(' · ')
@@ -950,13 +964,13 @@ async function closeSession(p, sess) {
   menu.value = null
   sessionID.value = sess.id
   sessionWorkspaceID.value = p.id
-  removeWorktree.value = preferences.value.confirmSessionClose
+  removeWorktree.value = preferences.value.confirmSessionClose && !sess.adoptedDirectory && !sess.ownedWorktreeShared
   if (preferences.value.confirmSessionClose) openModal('close')
   else await confirmClose()
 }
 async function confirmClose() {
   const id = sessionID.value
-  const result = await action('CloseSession', id, removeWorktree.value)
+  const result = await action('CloseSession', id, removeWorktree.value && !modalSession.value?.ownedWorktreeShared)
   if (result) {
     visitedTerminals.value.delete(id)
     closeModal()
@@ -1445,7 +1459,7 @@ onBeforeUnmount(() => {
                         :class="{ selected: workspace?.id === p.id && currentDestination === sess.id }"
                         :title="
                           (repositoryLabel(p, sess) ? repositoryLabel(p, sess) + ' — ' : '') +
-                          (sess.worktreeBranch ? sess.worktreeBranch + ' · ' + sess.worktreeDirectory + ' — ' : '') +
+                          (worktreeName(sess) ? sessionPath(p, sess) + ' — ' : '') +
                           sess.name +
                           ' — Profile: ' +
                           profileName(appState.profiles, sess.profileID) +
@@ -1487,8 +1501,8 @@ onBeforeUnmount(() => {
                                 ? 'Ready to resume'
                                 : 'Resume unavailable'
                           }}</small
-                          ><small v-if="repositoryLabel(p, sess) || sess.worktreeBranch" class="truncate">{{
-                            [repositoryLabel(p, sess), sess.worktreeBranch].filter(Boolean).join(' · ')
+                          ><small v-if="repositoryLabel(p, sess) || worktreeName(sess)" class="truncate">{{
+                            [repositoryLabel(p, sess), worktreeName(sess)].filter(Boolean).join(' · ')
                           }}</small></span
                         ><span
                           v-if="appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length"
@@ -1496,7 +1510,15 @@ onBeforeUnmount(() => {
                           >{{
                             appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length
                           }}</span
-                        ><i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
+                        ><span
+                          v-if="sess.sharedDirectory?.length"
+                          class="shared-directory-badge"
+                          :title="sharedDirectoryWarning(sess)"
+                        >
+                          <Icon name="exclamationmark.triangle" :size="13" />
+                          <span class="visually-hidden">{{ sharedDirectoryWarning(sess) }}</span>
+                        </span>
+                        <i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
                       ><!-- prettier-ignore-attribute @click --><button
                         v-if="sess.statusNeedsSetup"
                         class="status-help"
@@ -1657,9 +1679,9 @@ onBeforeUnmount(() => {
             <p>
               {{
                 !session.hasLaunched
-                  ? `Start ${session.name} in ${session.worktreeBranch ? 'its worktree (' + session.worktreeBranch + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                  ? `Start ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
                   : session.agentSessionID
-                    ? `Resume ${session.name} in ${session.worktreeBranch ? 'its worktree (' + session.worktreeBranch + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                    ? `Resume ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
                     : 'Orchestra could not capture this agent’s conversation ID. Starting again creates a new conversation.'
               }}
             </p>
@@ -1719,6 +1741,7 @@ onBeforeUnmount(() => {
       </div>
       <SessionDiff
         v-if="showsDiff"
+        :key="session.id + '-' + (session.directoryRevision || 0)"
         :session="session"
         :selected-path="activeFile?.path"
         :tab="sidebarTab"
@@ -2424,11 +2447,14 @@ onBeforeUnmount(() => {
             id="close-worktree"
             v-model="removeWorktree"
             type="checkbox"
-            aria-label="Remove the worktree"
+            aria-label="Remove the owned worktree"
+            :disabled="modalSession.ownedWorktreeShared"
             aria-describedby="close-worktree-description"
           /><span
             ><strong>Remove the worktree</strong
             ><small id="close-worktree-description" class="muted"
+              ><template v-if="modalSession.ownedWorktreeShared"
+                >Another session is associated with this checkout. </template
               >Deletes the checkout at {{ modalSession.worktreeDirectory }}. Sessions with uncommitted changes stay
               open. The {{ modalSession.worktreeBranch }} branch is kept if it has unmerged commits.</small
             ></span

@@ -17,8 +17,9 @@ app must stay open while you use the CLI. Outside a session, only `orchestra hel
 Sessions and the inbox:
 
 ```sh
-orchestra session list                      # sessions in this workspace, with their IDs, repositories, models and status
+orchestra session list                      # sessions in this workspace, with their IDs, effective directories, branches and status
 orchestra session create --agent AGENT [--model MODEL] [--effort EFFORT] [--prompt TEXT | --prompt-file PATH | --stdin] [--name NAME] [--workspace ID_OR_NAME] [--repository ID] [--worktree [--branch NAME] [--base REF]] [--request-id UUID] [--start]
+orchestra session set-worktree SESSION_ID --path DIR [--force]
 orchestra session rename SESSION_ID --name NAME [--workspace ID_OR_NAME]
 orchestra session close SESSION_ID [--workspace ID_OR_NAME] # stop and remove a session; keep its worktree
 orchestra session inbox                     # claim the next request sent to you
@@ -106,6 +107,21 @@ If the write is rejected because the revision changed, read again, merge and ret
   focused.
 - Do not guess commands or options. If a command fails as unknown, Orchestra may need to
   be updated.
+
+## Report a worktree change
+
+After switching checkouts, run `orchestra session set-worktree SESSION_ID --path DIR`.
+Relative paths resolve from the CLI caller’s current directory. The command returns the
+canonical checkout path and accepts registered worktrees from the session’s repository,
+including its primary checkout. Changes, Files and PR follow the reported checkout.
+Future starts and resumes use that checkout and fail if its directory is missing.
+
+The command records metadata. The live process and its conversation continue as before.
+Use `--force` to acknowledge an association already shared with another session. Shared
+directory badges identify the other sessions. The association is advisory because agents
+can change directories without reporting them and other processes can still write there.
+A session keeps ownership of any checkout Orchestra created for it. Closing can delete
+only that owned checkout, and only while no other session is associated with it.
 
 ## Create a session
 

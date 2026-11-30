@@ -80,6 +80,9 @@ func validateState(state State) error {
 			if (sess.WorktreeDirectory == "") != (sess.WorktreeBranch == "") || (sess.WorktreeDirectory != "" && !filepath.IsAbs(sess.WorktreeDirectory)) {
 				return errors.New("Invalid saved session worktree.")
 			}
+			if sess.AdoptedDirectory != "" && !filepath.IsAbs(sess.AdoptedDirectory) {
+				return errors.New("Invalid session worktree association.")
+			}
 			if sess.WorktreeBase != "" && (sess.WorktreeDirectory == "" || strings.TrimLeft(sess.WorktreeBase, "0123456789abcdef") != "") {
 				return errors.New("Invalid saved session worktree base.")
 			}

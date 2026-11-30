@@ -1,8 +1,8 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { agents, agentIcon, activityLabel, isTerminal } from '../shared/appearance'
 import { repositoryLabel, sessionRepository } from '../shared/workspace'
-import { loadPullRequest, pullRequests } from './SessionPullRequest.vue'
+import { loadPullRequest, pullRequestKey, pullRequests } from './SessionPullRequest.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps({ workspaces: Array, currentWorkspaceId: String, appearance: String })
@@ -24,7 +24,7 @@ const cards = computed(() =>
 // A merged or closed pull request finishes a session. Otherwise a session waiting for input comes first,
 // then a working agent, then an open pull request. Launched sessions without one stay in progress.
 function stage(session) {
-  const state = pullRequests.get(session.id)?.state
+  const state = pullRequests.get(pullRequestKey(session))?.state
   if (state === 'merged' || state === 'closed') return 'done'
   const active = session.running && !session.restored
   if (active && session.activity === 'waiting') return 'needs'
@@ -45,12 +45,28 @@ const columns = computed(() => {
 })
 const count = computed(() => cards.value.length)
 // Pull requests load one at a time so a large Board doesn't start a GitHub request per session at once.
-onMounted(async () => {
-  for (const { workspace, session } of cards.value)
-    if (sessionRepository(workspace, session)?.gitHub) await loadPullRequest(session.id).catch(() => {})
-})
+watch(
+  () =>
+    cards.value
+      .map(({ workspace, session }) => (sessionRepository(workspace, session)?.gitHub ? pullRequestKey(session) : ''))
+      .join(','),
+  async (_, __, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+    for (const { workspace, session } of cards.value) {
+      if (cancelled) break
+      if (sessionRepository(workspace, session)?.gitHub && !pullRequests.has(pullRequestKey(session)))
+        await loadPullRequest(session).catch(() => {})
+    }
+  },
+  { immediate: true },
+)
 function branch(session) {
-  return session.worktreeBranch || pullRequests.get(session.id)?.branch || ''
+  return (
+    pullRequests.get(pullRequestKey(session))?.branch || (session.adoptedDirectory ? '' : session.worktreeBranch) || ''
+  )
 }
 function place(card) {
   return [card.workspace.name, repositoryLabel(card.workspace, card.session)].filter(Boolean).join(' · ')

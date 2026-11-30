@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,20 +33,21 @@ var cliOptions = map[string][]string{
 	"automation.create": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--every", "--enabled", "--disabled", "--workspace"},
 	"automation.update": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--every", "--enabled", "--disabled"},
 	"automation.enable": nil, "automation.disable": nil, "automation.run": nil, "automation.delete": nil,
-	"session.create":    {"--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--name", "--workspace", "--repository", "--worktree", "--branch", "--base", "--request-id", "--start"},
-	"session.list":      nil,
-	"session.rename":    {"--name", "--workspace"},
-	"session.close":     {"--workspace"},
-	"session.inbox":     nil,
-	"session.request":   {"--text", "--file", "--request-id"},
-	"session.read":      {"--before"},
-	"run.read":          nil,
-	"run.wait":          {"--timeout"},
-	"run.reply":         {"--text", "--file"},
-	"run.cancel":        nil,
-	"scratchpad.read":   {"--json"},
-	"scratchpad.write":  {"--text", "--file", "--stdin", "--if-revision"},
-	"scratchpad.append": {"--text", "--file", "--stdin"},
+	"session.create":       {"--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--name", "--workspace", "--repository", "--worktree", "--branch", "--base", "--request-id", "--start"},
+	"session.list":         nil,
+	"session.set-worktree": {"--path", "--force"},
+	"session.rename":       {"--name", "--workspace"},
+	"session.close":        {"--workspace"},
+	"session.inbox":        nil,
+	"session.request":      {"--text", "--file", "--request-id"},
+	"session.read":         {"--before"},
+	"run.read":             nil,
+	"run.wait":             {"--timeout"},
+	"run.reply":            {"--text", "--file"},
+	"run.cancel":           nil,
+	"scratchpad.read":      {"--json"},
+	"scratchpad.write":     {"--text", "--file", "--stdin", "--if-revision"},
+	"scratchpad.append":    {"--text", "--file", "--stdin"},
 }
 
 const cliHelp = `Orchestra CLI
@@ -61,6 +63,7 @@ orchestra automation disable AUTOMATION_ID
 orchestra automation run AUTOMATION_ID
 orchestra automation delete AUTOMATION_ID
 orchestra session list
+orchestra session set-worktree <SESSION_ID> --path <dir> [--force]
 orchestra session create --agent AGENT [--model MODEL] [--effort EFFORT] [--prompt TEXT | --prompt-file PATH | --stdin] [--name NAME] [--workspace ID_OR_NAME] [--repository ID] [--worktree [--branch NAME] [--base REF]] [--request-id UUID] [--start]
 orchestra session rename SESSION_ID --name NAME [--workspace ID_OR_NAME]
 orchestra session close SESSION_ID [--workspace ID_OR_NAME]
@@ -98,6 +101,8 @@ session create defaults to the calling session's workspace. --workspace selects 
 by ID or exact name; ambiguous names need an ID. --repository must belong to that workspace.
 session rename and session close also accept --workspace; other commands stay in the calling
 workspace. session close stops the process and removes the session, keeping its worktree.
+session set-worktree records the checkout the session already switched to. Relative paths
+resolve from the CLI’s current directory. Use --force to acknowledge a shared directory.
 session create starts the agent only with --start, which needs Let Agents Start Sessions turned on in Settings. --worktree gives
 the session its own branch and folder, and a repeated --request-id returns the same session.
 Receiving messages never starts an agent or injects terminal input.
@@ -251,6 +256,10 @@ func runCLI(args []string, out io.Writer) error {
 			printJSON = true
 			continue
 		}
+		if flag == "--force" {
+			request.Force = true
+			continue
+		}
 		if flag == "--start" {
 			request.Start = true
 			continue
@@ -307,6 +316,15 @@ func runCLI(args []string, out io.Writer) error {
 			request.Model = value
 		case "--effort":
 			request.Effort = value
+		case "--path":
+			if value == "" {
+				return errors.New("--path requires a worktree directory.")
+			}
+			absolute, err := filepath.Abs(value)
+			if err != nil {
+				return err
+			}
+			request.Path = absolute
 		case "--name":
 			request.Name = value
 		case "--workspace":
@@ -367,6 +385,9 @@ func runCLI(args []string, out io.Writer) error {
 	}
 	if method == "session.rename" && strings.TrimSpace(request.Name) == "" {
 		return errors.New("Use --name with a non-empty session name.")
+	}
+	if method == "session.set-worktree" && request.Path == "" {
+		return errors.New("Use --path to specify a worktree directory.")
 	}
 	if method == "session.create" && request.Agent == "" {
 		return errors.New("Use --agent to create a session.")

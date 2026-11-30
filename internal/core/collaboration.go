@@ -37,6 +37,8 @@ type Run struct {
 func (r *Run) finished() bool { return r.Status != "queued" && r.Status != "running" }
 
 type WireRequest struct {
+	Path         string           `json:"path,omitempty"`
+	Force        bool             `json:"force,omitempty"`
 	Automation   *AutomationPatch `json:"automation,omitempty"`
 	Workspace    string           `json:"workspace,omitempty"`
 	Agent        string           `json:"agent,omitempty"`
@@ -684,23 +686,39 @@ func (c *Collaboration) handleLocked(req WireRequest) (any, error) {
 			_, err = c.store.closeSessionLocked(req.Target, false)
 		}
 		return map[string]any{"ok": err == nil, "id": req.Target}, err
+	case "session.set-worktree":
+		q, _, err := c.store.sessionLocked(req.Target)
+		if err != nil || p != q {
+			return nil, errors.New("Session unavailable in this workspace.")
+		}
+		return c.store.setSessionWorktreeLocked(req.Target, req.Path, req.Force)
 	case "session.list":
 		sessions := []map[string]string{}
 		for _, sess := range p.Sessions {
-			if sess.Agent == terminalAgent {
-				continue
-			}
-			repository := ""
+			repository, directory := "", sess.effectiveWorktree()
 			for _, repo := range p.Repositories {
 				if repo.ID == sess.RepositoryID {
 					repository = repo.Name
+					if directory == "" {
+						directory = repo.Directory
+					}
 				}
 			}
 			status := "stopped"
 			if sess.Running {
 				status = sess.Activity
 			}
-			sessions = append(sessions, map[string]string{"id": sess.ID, "workspaceID": p.ID, "name": sess.Name, "agent": sess.Agent, "repository": repository, "repositoryID": sess.RepositoryID, "model": sess.Model, "effort": sess.Effort, "status": status})
+			branch := ""
+			if directory != "" {
+				directory = directoryIdentity(directory)
+				branch = currentBranch(directory)
+			} else {
+				directory = "unavailable"
+			}
+			if branch == "" {
+				branch = "unavailable"
+			}
+			sessions = append(sessions, map[string]string{"directory": directory, "branch": branch, "ownedWorktreeDirectory": sess.WorktreeDirectory, "id": sess.ID, "workspaceID": p.ID, "name": sess.Name, "agent": sess.Agent, "repository": repository, "repositoryID": sess.RepositoryID, "model": sess.Model, "effort": sess.Effort, "status": status})
 		}
 		return sessions, nil
 	case "session.request":
