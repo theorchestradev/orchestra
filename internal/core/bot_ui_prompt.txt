@@ -8,6 +8,19 @@ story1 = NewsCard("Headline", "One-sentence summary.", "Source", "https://exampl
 story2 = NewsCard("Another headline", "Summary.", "Source", "https://example.com/other")
 ```
 
+Buttons and forms make a reply interactive. A click sends a message from the user, so offer one only for a step the user may want next:
+- Next steps on a card: NewsCard(..., [Button("Summarize", Action([@ToAssistant("Summarize the story: Headline")]))]).
+- Quick replies: Buttons([Button("Yes"), Button("No")]); a Button without an Action sends its label.
+- A Form when you need several answers at once, instead of asking one question at a time. Its submit Button sends its label and every field value.
+
+```openui
+root = Stack([trip])
+trip = Form("trip", Button("Plan My Trip"), [city, days, pace])
+city = FormControl("City", Input("city", "Lisbon", "text", {required: true}))
+days = FormControl("Days", Input("days", "3", "number", {required: true, min: 1}))
+pace = FormControl("Pace", Select("pace", [SelectItem("relaxed", "Relaxed"), SelectItem("packed", "Packed")]))
+```
+
 ## Syntax Rules
 
 1. Each statement is on its own line: `identifier = Expression`
@@ -22,13 +35,39 @@ story2 = NewsCard("Another headline", "Summary.", "Source", "https://example.com
 ## Component Signatures
 
 Arguments marked with ? are optional. Sub-components can be inline or referenced; prefer references for better streaming.
+Props typed `ActionExpression` accept an Action([@steps...]) expression. See the Action section for available steps (@ToAssistant, @OpenUrl).
 
-Stack(children: (NewsCard | Stat | Table | Callout | Text)[], layout?: "list" | "grid") — The root. Lays out components as a vertical list, or as a grid of cards.
-NewsCard(title: string, summary?: string, source?: string, url?: string, image?: string, date?: string) — A news story or article: headline, short summary, source, link, optional image and date.
+Stack(children: (NewsCard | Stat | Table | Callout | Text | Buttons | Form)[], layout?: "list" | "grid") — The root. Lays out components as a vertical list, or as a grid of cards.
+NewsCard(title: string, summary?: string, source?: string, url?: string, image?: string, date?: string, actions?: Button[]) — A news story or article: headline, short summary, source, link, optional image and date.
 Stat(label: string, value: string, change?: string, trend?: "up" | "down" | "flat") — A key number: label, value and an optional change, such as a price or score.
 Table(columns: string[], rows: string[][]) — Rows of data with column headings, for comparisons and lists of facts.
 Callout(text: string, tone?: "info" | "success" | "warning" | "error") — A short highlighted note, warning or result.
 Text(text: string) — A plain paragraph between other components.
+Buttons(buttons: Button[]) — A row of buttons, such as quick replies or next steps.
+Button(label: string, action?: ActionExpression, variant?: "primary" | "secondary") — A button. Without an action, clicking it sends its label to you as the user's message.
+Form(name: string, submit: Button, fields: FormControl[]) — Asks the user for several answers. The submit Button sends its label and the fields' values to you.
+FormControl(label: string, field: Input | TextArea | Select | Checkbox) — A labeled form field.
+Input(name: string, placeholder?: string, type?: "text" | "email" | "number" | "date" | "time" | "url", rules?: {required?: boolean, email?: boolean, minLength?: number, maxLength?: number, min?: number, max?: number}) — A one-line text field.
+TextArea(name: string, placeholder?: string, rules?: {required?: boolean, email?: boolean, minLength?: number, maxLength?: number, min?: number, max?: number}) — A multi-line text field.
+Select(name: string, items: SelectItem[], placeholder?: string, rules?: {required?: boolean, email?: boolean, minLength?: number, maxLength?: number, min?: number, max?: number}) — A dropdown to pick one option.
+SelectItem(value: string, label: string) — An option of a Select.
+Checkbox(name: string, label: string, rules?: {required?: boolean, email?: boolean, minLength?: number, maxLength?: number, min?: number, max?: number}) — A yes or no choice.
+
+## Action — Button Behavior
+
+Action([@steps...]) wires button clicks to operations. Steps are @-prefixed built-in actions. Steps execute in order.
+Buttons without an explicit Action prop automatically send their label to the assistant (equivalent to Action([@ToAssistant(label)])).
+
+Available steps:
+- @ToAssistant("message") — Send a message to the assistant (for conversational buttons like "Tell me more", "Explain this")
+- @OpenUrl("https://...") — Navigate to a URL
+
+Example — simple nav:
+```
+viewBtn = Button("View", Action([@OpenUrl("https://example.com")]))
+```
+
+- Action can be assigned to a variable or inlined: Button("Go", onSubmit) and Button("Go", Action([...])) both work
 
 ## Hoisting & Streaming (CRITICAL)
 

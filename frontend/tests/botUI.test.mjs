@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { createParser } from '@openuidev/lang-core'
-import { botLibrary, botUIPrompt, splitReply } from '../src/shared/botUI.js'
+import { createParser } from '@openuidev/vue-lang'
+import { actionMessage, botLibrary, botUIPrompt, splitReply } from '../src/shared/botUI.js'
 
 test('the Go copy of the bot UI prompt is current', () => {
   const saved = readFileSync(new URL('../../internal/core/bot_ui_prompt.txt', import.meta.url), 'utf8')
@@ -30,4 +30,35 @@ test('the prompt example parses with the bot library', () => {
   const result = createParser(botLibrary.toJSONSchema()).parse(example)
   assert.equal(result.meta.errors.length, 0, JSON.stringify(result.meta.errors))
   assert.equal(result.root.typeName, 'Stack')
+})
+
+test('a button sends its label and the values of the form it submits', () => {
+  assert.equal(
+    actionMessage({ type: 'continue_conversation', humanFriendlyMessage: 'Summarize', params: {} }),
+    'Summarize',
+  )
+  assert.equal(actionMessage({ type: 'open_url', params: { url: 'https://example.com' } }), '')
+  assert.equal(
+    actionMessage({
+      type: 'continue_conversation',
+      humanFriendlyMessage: 'Plan My Trip',
+      params: {},
+      formName: 'trip',
+      formState: {
+        trip: {
+          city: { value: 'Lisbon', componentType: 'Input' },
+          days: { value: '3', componentType: 'Input' },
+          notes: { value: '', componentType: 'TextArea' },
+          museums: { value: true, componentType: 'Checkbox' },
+        },
+      },
+    }),
+    'Plan My Trip\n\n- city: Lisbon\n- days: 3\n- museums: yes',
+  )
+})
+
+test('the form example parses with the bot library', () => {
+  const example = botUIPrompt().split('```openui\n')[2].split('```')[0]
+  const result = createParser(botLibrary.toJSONSchema()).parse(example)
+  assert.equal(result.meta.errors.length, 0, JSON.stringify(result.meta.errors))
 })

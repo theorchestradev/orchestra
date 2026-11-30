@@ -5,7 +5,7 @@ import { renderMarkdown } from '../shared/markdown'
 import { botColorStyle, botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
 import Icon from './Icon.vue'
 import { Renderer } from '@openuidev/vue-lang'
-import { botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
+import { actionMessage, botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
 
 setBotLinkOpener(openURL)
 // Assistant replies may hold ```openui blocks that render as components; user text stays Markdown.
@@ -59,6 +59,16 @@ async function send() {
   stick = true
   if (await run(() => call('SendBotMessage', text))) draft.value = ''
   composer.value?.focus()
+}
+// A button or form in a reply sends the user's next message, or opens a link.
+function replyAction(event) {
+  if (event?.type === 'open_url') return openURL(event.params?.url)
+  const text = actionMessage(event)
+  if (!text) return
+  if (bot.value?.paused) return (error.value = 'The bot is paused. Resume it to send messages.')
+  if (bot.value?.replying) return (error.value = 'Wait for the current reply or stop it.')
+  stick = true
+  run(() => call('SendBotMessage', text))
 }
 function composerKey(event) {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -232,6 +242,7 @@ onBeforeUnmount(() => {
                       :response="part.text"
                       :library="botLibrary"
                       :is-streaming="m.id === bot.replying && part.open"
+                      :on-action="replyAction"
                     />
                   </div>
                 </template>
