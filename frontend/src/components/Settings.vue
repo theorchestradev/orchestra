@@ -15,6 +15,7 @@ import Modal from './Modal.vue'
 import AgentUsage from './AgentUsage.vue'
 import AgentSkill from './AgentSkill.vue'
 import Profiles from './Profiles.vue'
+import BranchNaming from './BranchNaming.vue'
 import { call, openURL } from '../shared/api'
 import { privacyURL } from '../shared/telemetry'
 import { mac, shortcutLabel } from '../shared/platform'
@@ -573,6 +574,7 @@ if (!mac)
               </div>
             </div>
           </section>
+          <BranchNaming :naming="preferences.branchNaming || {}" @change="choose('branchNaming', $event)" />
         </div>
         <div v-else-if="section === 'Appearance'" class="settings-groups appearance-controls">
           <section class="settings-group" aria-label="Interface">
