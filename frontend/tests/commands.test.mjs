@@ -33,6 +33,7 @@ test('command bar lists navigation, creation and app commands for the selected w
     'session',
     'worktreeSession',
     'terminal',
+    'browser',
     'workspace',
     'automations',
     'settings',

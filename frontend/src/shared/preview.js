@@ -446,6 +446,15 @@ const gitHubReference = (repositoryID, number, url) => ({
   number,
   review: true,
 })
+// A simplified NormalizeBrowserURL from internal/core/browsers.go.
+function previewAddress(input) {
+  const value = String(input || '').trim()
+  if (!value || /\s/.test(value)) throw 'Enter a web address, such as localhost:3000 or example.com.'
+  if (/^https?:\/\//i.test(value)) return value
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value))
+    throw 'Browser views open only http and https addresses. Open other addresses in an external app.'
+  return (/^(localhost|127\.|\[::1\])/i.test(value) ? 'http://' : 'https://') + value
+}
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
   ConnectLinear: (pid) => {
@@ -597,6 +606,12 @@ export const backend = {
   Select: (pid, destination) => {
     state.selectedWorkspaceID = pid
     const p = workspace(pid)
+    if (p.browsers?.some((b) => b.id === destination)) {
+      Object.assign(p, { selectedBrowserID: destination, showsBoard: false, showsScratchpad: false })
+      Object.assign(p, { showsGitHub: false, showsReviews: false, isExpanded: true })
+      return changed()
+    }
+    if (destination !== 'workspace') p.selectedBrowserID = ''
     if (destination !== 'workspace') {
       p.showsBoard = destination === 'board'
       p.showsScratchpad = destination === 'scratchpad'
@@ -646,6 +661,43 @@ export const backend = {
     workspace(pid).scratchpadMode = mode === 'read' ? 'read' : ''
     return changed()
   },
+  // Browser views keep their entries here; the preview cannot embed pages.
+  BrowserSupported: () => false,
+  CreateBrowser: (pid, address) => {
+    const p = workspace(pid),
+      b = { id: id(), url: address ? previewAddress(address) : '' }
+    p.browsers = [...(p.browsers || []), b]
+    return backend.Select(pid, b.id)
+  },
+  CloseBrowser: (bid) => {
+    const p = state.workspaces.find((p) => p.browsers?.some((b) => b.id === bid))
+    const index = p.browsers.findIndex((b) => b.id === bid)
+    p.browsers = p.browsers.filter((b) => b.id !== bid)
+    if (p.selectedBrowserID === bid) p.selectedBrowserID = p.browsers[Math.min(index, p.browsers.length - 1)]?.id || ''
+    return changed()
+  },
+  MoveBrowser: (bid, index) => {
+    const p = state.workspaces.find((p) => p.browsers?.some((b) => b.id === bid))
+    const b = p.browsers.find((b) => b.id === bid),
+      rest = p.browsers.filter((x) => x !== b)
+    rest.splice(Math.max(0, Math.min(index, rest.length)), 0, b)
+    p.browsers = rest
+    return changed()
+  },
+  BrowserNavigate: (bid, address) => {
+    const url = previewAddress(address)
+    const b = state.workspaces.flatMap((p) => p.browsers || []).find((b) => b.id === bid)
+    b.url = url
+    changed()
+    return url
+  },
+  BrowserShow: () => {},
+  BrowserHide: () => {},
+  BrowserBack: () => {},
+  BrowserForward: () => {},
+  BrowserReload: () => {},
+  BrowserStop: () => {},
+  BrowserFocus: () => {},
   DeleteScratchpad: (pid) => {
     Object.assign(workspace(pid), {
       hasScratchpad: false,

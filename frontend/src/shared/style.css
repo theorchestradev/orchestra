@@ -5756,3 +5756,99 @@ h2 {
   gap: 12px;
   min-width: 0;
 }
+
+/* Browser views: the app draws the toolbar; the native page covers .browser-frame. */
+.browser-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 8px 12px;
+  box-shadow: inset 0 -1px var(--rule);
+  color: var(--muted);
+  --wails-draggable: drag;
+}
+.browser-toolbar :is(button, input) {
+  --wails-draggable: no-drag;
+}
+.browser-toolbar .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.sidebar-hidden .browser-toolbar {
+  padding-left: 124px;
+}
+.native-titlebar .sidebar-hidden .browser-toolbar {
+  padding-left: 40px;
+}
+.browser-address {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  margin: 0 4px;
+}
+.browser-address input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  text-overflow: ellipsis;
+}
+.browser-address.invalid input {
+  border-color: var(--status-deleted);
+}
+.browser-progress {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  height: 2px;
+  max-width: calc(100% - 2px);
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+  pointer-events: none;
+}
+.browser-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px 6px 16px;
+  box-shadow: inset 0 -1px var(--rule);
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+.browser-notice .truncate {
+  flex: 1;
+}
+.browser-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: var(--canvas);
+}
+.browser-failed-url {
+  max-width: min(470px, 100%);
+  user-select: text;
+}
+.browser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.sidebar-row .browser-spinner {
+  width: 13px;
+  height: 13px;
+  margin: 1px;
+  border-width: 1.5px;
+}

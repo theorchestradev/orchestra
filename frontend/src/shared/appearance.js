@@ -138,6 +138,7 @@ export function agentIcon(id, appearance) {
 }
 export function destination(workspace) {
   if (workspace?.showsBoard) return 'board'
+  if (workspace?.selectedBrowserID) return workspace.selectedBrowserID
   return workspace?.showsScratchpad
     ? 'scratchpad'
     : workspace?.showsGitHub && listsWorkItems(workspace)

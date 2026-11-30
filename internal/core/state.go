@@ -144,6 +144,10 @@ type Workspace struct {
 	// LocalMainNoticeDismissed hides the notice that local main is behind origin.
 	LocalMainNoticeDismissed bool       `json:"localMainNoticeDismissed,omitempty"`
 	Sessions                 []*Session `json:"sessions"`
+	// Browsers lists the workspace's Browser views below its sessions; SelectedBrowserID is the
+	// one shown, and empty when another destination is.
+	Browsers          []*Browser `json:"browsers,omitempty"`
+	SelectedBrowserID string     `json:"selectedBrowserID,omitempty"`
 }
 type Preferences struct {
 	// ChatAgents selects chat for new sessions of the supported agents only.
@@ -747,6 +751,15 @@ func (s *Store) Select(workspaceID, destination string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	if _, b, err := s.browserLocked(destination); err == nil {
+		if !slices.Contains(p.Browsers, b) {
+			return State{}, errors.New("Browser view unavailable in this workspace.")
+		}
+		s.selectBrowserLocked(p, b)
+		err = s.saveLocked()
+		s.changedLocked()
+		return s.snapshotLocked(), err
+	}
 	if destination != "workspace" && destination != "board" && destination != "github" && destination != "reviews" && destination != "scratchpad" {
 		_, sess, err := s.sessionLocked(destination)
 		if err != nil {
@@ -763,6 +776,7 @@ func (s *Store) Select(workspaceID, destination string) (State, error) {
 	}
 	s.state.SelectedWorkspaceID = workspaceID
 	if destination != "workspace" {
+		p.SelectedBrowserID = ""
 		p.ShowsBoard = destination == "board"
 		p.ShowsGitHub = destination == "github"
 		p.ShowsReviews = destination == "reviews"

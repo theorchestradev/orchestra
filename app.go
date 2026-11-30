@@ -83,6 +83,7 @@ func (a *App) startup(ctx context.Context) {
 		})
 		go a.updater.Run(ctx)
 		go store.RunAutomations(ctx)
+		a.startBrowsers()
 	}
 	// A custom state file keeps worktrees beside it so QA runs stay isolated.
 	if a.store != nil && os.Getenv("ORCHESTRA_STATE_FILE") == "" {
@@ -314,7 +315,9 @@ func (a *App) RemoveWorkspace(id string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
-	return a.store.RemoveWorkspace(id)
+	state, err := a.store.RemoveWorkspace(id)
+	a.pruneBrowsers()
+	return state, err
 }
 func (a *App) Rename(id, name string) (core.State, error) {
 	if err := a.ready(); err != nil {
