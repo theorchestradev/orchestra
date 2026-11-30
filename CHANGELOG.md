@@ -4,6 +4,20 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.36.0 — 2026-11-30
+
+### New
+
+- Browser views show web pages inside a workspace, next to its sessions. Create one
+  from the workspace **+** menu or **New Browser** in the command bar, then enter a
+  local development address such as `localhost:3000` or any web address. Each view
+  has its own history, back, forward, reload and **Open in External Browser**
+  controls, and keeps its page loaded while you switch to sessions. Orchestra
+  restores each view's last address after restarting.
+- Pages run in an isolated native web view with no access to Orchestra. Links that
+  open new windows open a new Browser view, and other link types offer to open
+  externally. Website data lasts until Orchestra quits.
+
 ## 0.35.1 — 2026-11-30
 
 ### Changed
