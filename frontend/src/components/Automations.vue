@@ -512,24 +512,8 @@ function schedule(item) {
       <header class="automation-detail-heading">
         <div>
           <h1 tabindex="-1" :title="history?.name">{{ history?.name || 'New Automation' }}</h1>
-          <div class="automation-heading-meta">
-            <div class="automation-enabled">
-              <label for="automation-enabled">Enabled</label>
-              <button
-                id="automation-enabled"
-                type="button"
-                :disabled="busy"
-                class="switch"
-                :class="{ on: draft.enabled }"
-                role="switch"
-                :aria-checked="!!draft.enabled"
-                aria-label="Enabled"
-                @click="draft.enabled = !draft.enabled"
-              >
-                <span />
-              </button>
-            </div>
-            <span v-if="history" class="automation-history-help">{{ context(history) }}</span>
+          <div v-if="history" class="automation-heading-meta">
+            <span class="automation-history-help">{{ context(history) }}</span>
           </div>
         </div>
         <div class="automation-heading-actions">
@@ -624,36 +608,74 @@ function schedule(item) {
             ($event.metaKey || $event.ctrlKey) && ($event.preventDefault(), $event.currentTarget.requestSubmit())
           "
         >
-          <fieldset :disabled="busy" class="automation-flow">
-            <label class="automation-name"
-              >Name<input
-                v-model="draft.name"
-                autofocus
-                required
-                placeholder="e.g. Morning repository review"
-                autocorrect="off"
-                autocapitalize="off"
-            /></label>
-            <fieldset class="automation-step">
-              <legend>Trigger</legend>
-              <div class="automation-trigger-card">
-                <div class="automation-trigger-line">
-                  <Icon name="clock" :size="18" />
-                  <div class="theme-select general-select automation-schedule-picker">
-                    <select v-model="frequency" aria-label="Schedule">
+          <fieldset :disabled="busy" class="settings-groups general-settings">
+            <section class="settings-group" aria-labelledby="automation-general-title">
+              <h2 id="automation-general-title" class="settings-group-title">General</h2>
+              <div class="settings-card">
+                <div class="setting-row">
+                  <label for="automation-name">Name</label>
+                  <input
+                    id="automation-name"
+                    v-model="draft.name"
+                    class="automation-field automation-name-field"
+                    autofocus
+                    required
+                    placeholder="e.g. Morning repository review"
+                    autocorrect="off"
+                    autocapitalize="off"
+                  />
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <label for="automation-enabled">Enabled</label>
+                    <p class="muted caption">Disabled automations keep their configuration but never start.</p>
+                  </div>
+                  <button
+                    id="automation-enabled"
+                    type="button"
+                    class="switch"
+                    :class="{ on: draft.enabled }"
+                    role="switch"
+                    :aria-checked="!!draft.enabled"
+                    aria-label="Enabled"
+                    @click="draft.enabled = !draft.enabled"
+                  >
+                    <span />
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section class="settings-group" aria-labelledby="automation-trigger-title">
+              <h2 id="automation-trigger-title" class="settings-group-title">Trigger</h2>
+              <div class="settings-card">
+                <div class="setting-row">
+                  <div>
+                    <label for="automation-frequency">Schedule</label>
+                    <p class="muted caption">
+                      {{
+                        frequency === 'interval'
+                          ? `The first run starts one interval after saving. The minimum is ${minInterval} minutes.`
+                          : 'Time zone: ' + draft.timeZone
+                      }}
+                    </p>
+                  </div>
+                  <div class="theme-select general-select">
+                    <select id="automation-frequency" v-model="frequency">
                       <option value="once">Once</option>
                       <option value="daily">Every day</option>
                       <option value="weekly">Selected weekdays</option>
                       <option value="interval">Repeat at an interval</option></select
                     ><Icon name="chevron.up.chevron.down" :size="10" />
                   </div>
-                  <template v-if="frequency === 'interval'">
-                    <span>every</span
-                    ><input
+                </div>
+                <div v-if="frequency === 'interval'" class="setting-row">
+                  <label for="automation-interval">Repeat Every</label>
+                  <div class="automation-interval-controls">
+                    <input
+                      id="automation-interval"
                       v-model.number="intervalAmount"
                       type="number"
-                      aria-label="Interval"
-                      class="automation-token automation-interval"
+                      class="automation-field automation-interval"
                       :min="intervalUnit === 'hours' ? 1 : minInterval"
                       :max="intervalUnit === 'hours' ? maxInterval / 60 : maxInterval"
                       step="1"
@@ -665,72 +687,78 @@ function schedule(item) {
                         <option value="hours">hours</option></select
                       ><Icon name="chevron.up.chevron.down" :size="10" />
                     </div>
-                  </template>
-                  <template v-else>
-                    <span>at</span
-                    ><input v-model="draft.time" type="time" aria-label="Time" class="automation-token" required />
-                  </template>
+                  </div>
                 </div>
-                <fieldset v-if="frequency === 'weekly'" class="weekdays">
-                  <legend>Days</legend>
-                  <label v-for="(day, index) in weekdays" :key="day" class="weekday-option"
-                    ><input v-model="draft.days" type="checkbox" :value="index" />{{ day }}</label
-                  >
+                <div v-if="frequency === 'once'" class="setting-row">
+                  <label for="automation-date">Date</label>
+                  <input id="automation-date" v-model="draft.date" type="date" class="automation-field" required />
+                </div>
+                <div v-if="frequency !== 'interval'" class="setting-row">
+                  <label for="automation-time">Time</label>
+                  <input id="automation-time" v-model="draft.time" type="time" class="automation-field" required />
+                </div>
+                <fieldset v-if="frequency === 'weekly'" class="setting-row weekdays">
+                  <legend class="automation-days-label">Days</legend>
+                  <div class="mode-switch automation-days">
+                    <label v-for="(day, index) in weekdays" :key="day" :class="{ active: draft.days.includes(index) }"
+                      ><input v-model="draft.days" type="checkbox" :value="index" />{{ day }}</label
+                    >
+                  </div>
                 </fieldset>
-                <label v-if="frequency === 'once'" class="automation-date"
-                  >Date<input v-model="draft.date" type="date" required
-                /></label>
-                <p v-if="frequency === 'interval'" class="automation-timezone">
-                  The first run starts one interval after saving. The minimum is {{ minInterval }} minutes.
-                </p>
-                <p v-else class="automation-timezone">Time zone: {{ draft.timeZone }}</p>
               </div>
-            </fieldset>
-            <fieldset class="automation-step">
-              <legend>Action</legend>
-              <div class="automation-action-card">
-                <label
-                  >Agent
+            </section>
+            <section class="settings-group" aria-labelledby="automation-action-title">
+              <h2 id="automation-action-title" class="settings-group-title">Action</h2>
+              <div class="settings-card">
+                <div class="setting-row">
+                  <label for="automation-agent">Agent</label>
                   <div class="theme-select automation-agent-picker">
-                    <img :src="agentIcon(draft.agent, appearance)" alt="" /><select v-model="draft.agent" required>
+                    <img :src="agentIcon(draft.agent, appearance)" alt="" /><select
+                      id="automation-agent"
+                      v-model="draft.agent"
+                      required
+                    >
                       <option v-for="agent in agents" :key="agent.id" :value="agent.id">
                         {{ agent.name }}
                       </option></select
-                    ><Icon name="chevron.up.chevron.down" :size="10" /></div
-                ></label>
-                <div class="automation-context-fields">
-                  <label
-                    >Workspace
-                    <div class="theme-select general-select">
-                      <select v-model="draft.workspaceID" required @change="chooseRepository">
-                        <option v-for="p in state.workspaces" :key="p.id" :value="p.id">
-                          {{ workspaceTitle(p) }}
-                        </option></select
-                      ><Icon name="chevron.up.chevron.down" :size="10" /></div
-                  ></label>
-                  <label
-                    >Repository
-                    <div class="theme-select general-select">
-                      <select v-model="draft.repositoryID" required>
-                        <option v-for="repo in repositories(workspace)" :key="repo.id" :value="repo.id">
-                          {{ repo.name || repo.directory }}
-                        </option></select
-                      ><Icon name="chevron.up.chevron.down" :size="10" /></div
-                  ></label>
+                    ><Icon name="chevron.up.chevron.down" :size="10" />
+                  </div>
                 </div>
-                <label
-                  >Prompt<textarea
+                <div class="setting-row">
+                  <label for="automation-workspace">Workspace</label>
+                  <div class="theme-select general-select">
+                    <select id="automation-workspace" v-model="draft.workspaceID" required @change="chooseRepository">
+                      <option v-for="p in state.workspaces" :key="p.id" :value="p.id">
+                        {{ workspaceTitle(p) }}
+                      </option></select
+                    ><Icon name="chevron.up.chevron.down" :size="10" />
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <label for="automation-repository">Repository</label>
+                  <div class="theme-select general-select">
+                    <select id="automation-repository" v-model="draft.repositoryID" required>
+                      <option v-for="repo in repositories(workspace)" :key="repo.id" :value="repo.id">
+                        {{ repo.name || repo.directory }}
+                      </option></select
+                    ><Icon name="chevron.up.chevron.down" :size="10" />
+                  </div>
+                </div>
+                <div class="setting-row automation-prompt">
+                  <label for="automation-prompt">Prompt</label>
+                  <textarea
+                    id="automation-prompt"
                     v-model="draft.prompt"
                     required
-                    rows="5"
+                    rows="6"
                     placeholder="Describe the task your agent should complete…"
                     autocorrect="off"
                     autocapitalize="off"
                     spellcheck="false"
                   />
-                </label>
+                </div>
               </div>
-            </fieldset>
+            </section>
           </fieldset>
         </form>
       </div>
@@ -973,184 +1001,126 @@ function schedule(item) {
   min-width: 0;
   padding: 8px 0 24px;
 }
-.automation-editor header,
-.automation-editor > p {
-  margin-bottom: 16px;
-}
-.automation-editor header p {
-  color: var(--muted);
-  margin-top: 8px;
-}
-.automation-flow {
-  display: grid;
-  gap: 24px;
-}
-.automation-step {
-  position: relative;
-}
-.automation-step > legend {
-  font-size: calc(14px * var(--ui-font-scale, 1));
-  font-weight: 600;
-  margin-bottom: 5px;
-}
-.automation-step-help,
-.automation-timezone {
-  color: var(--muted);
-  font-size: calc(12px * var(--ui-font-scale, 1));
-  line-height: 1.5;
-  font-weight: 400;
-}
-.automation-step > .automation-step-help {
-  margin-bottom: 10px;
-}
-.automation-trigger-card,
-.automation-action-card {
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  padding: 16px;
-  background: var(--surface);
-}
-.automation-trigger-card {
-  display: grid;
-  gap: 14px;
-}
-.automation-trigger-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.automation-trigger-line > .symbol {
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.automation-editor .theme-select {
-  width: 100%;
-  min-width: 0;
-}
-.automation-trigger-line .automation-schedule-picker {
-  width: 190px;
-  max-width: 100%;
-  flex-shrink: 1;
-}
-.automation-trigger-line .automation-token {
-  width: auto;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--text);
-  background: var(--canvas);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  padding: 5px 10px;
-  font: inherit;
-}
-.automation-action-card {
-  display: grid;
-  gap: 16px;
-  border: 0;
-  background: none;
-  padding: 0;
-}
-.automation-context-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 14px;
-}
-.automation-agent-picker img {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  pointer-events: none;
-}
-.automation-agent-picker select {
-  padding-left: 36px;
-}
-.automation-date {
-  max-width: 240px;
-}
-.automation-trigger-line .automation-interval {
-  width: 80px;
-  flex-shrink: 0;
-}
-.automation-trigger-line .automation-interval-unit {
-  width: 120px;
-  flex-shrink: 1;
-}
-.automation-editor .weekday-option {
-  padding: 6px 8px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  font-weight: 400;
-}
-.weekday-option:has(input:checked) {
-  background: var(--selection);
-}
-.automation-editor textarea {
-  background: var(--canvas);
-  font-weight: 400;
-  line-height: 1.5;
-}
-@media (max-width: 760px) {
-  .automation-context-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .automation-trigger-card {
-    padding: 12px;
-  }
-}
-
-.automation-editor footer {
-  margin-top: 20px;
-  flex-wrap: wrap;
-}
-.automation-enabled {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: calc(13px * var(--ui-font-scale, 1));
-}
 .automation-heading-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
 }
-.automation-editor .weekdays label {
-  flex-direction: row;
-}
-.weekdays legend {
-  margin-bottom: 8px;
-}
-fieldset {
+.automation-editor fieldset {
   border: 0;
   padding: 0;
   margin: 0;
   min-width: 0;
 }
-textarea {
-  width: 100%;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  padding: 7px;
+.automation-editor .setting-row > label {
+  flex-shrink: 0;
 }
-textarea {
-  resize: vertical;
+.automation-field {
+  width: 200px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--canvas);
+  border-radius: 8px;
+  font-size: calc(12px * var(--ui-font-scale, 1));
 }
-.weekdays {
+.automation-name-field {
+  width: 320px;
+}
+.automation-interval-controls {
+  display: flex;
+  gap: 8px;
+  width: 200px;
+  max-width: 100%;
+}
+.automation-interval-controls .automation-interval {
+  width: 72px;
+  flex-shrink: 0;
+}
+.automation-interval-controls .automation-interval-unit {
+  flex: 1;
+  width: auto;
+}
+.automation-agent-picker img {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.automation-agent-picker select {
+  padding-left: 32px;
+}
+.automation-days-label {
+  float: left;
+  padding: 0;
+}
+.automation-editor .weekdays {
   display: flex;
   flex-wrap: wrap;
+}
+.automation-days {
+  width: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.automation-days label {
+  position: relative;
+  min-width: 40px;
+  padding: 7px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  line-height: calc(14px * var(--ui-font-scale, 1));
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+.automation-days label.active {
+  color: var(--text);
+  background: var(--selection);
+}
+.automation-days label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.automation-days input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.automation-prompt {
+  flex-direction: column;
+  align-items: stretch;
   gap: 10px;
 }
-.weekdays label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.automation-prompt textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 9px 10px;
+  background: var(--canvas);
+  border-radius: 8px;
+  line-height: 1.5;
+  resize: vertical;
 }
-.weekdays input {
-  width: auto;
-  margin: 0;
+@media (max-width: 850px) {
+  .automation-editor .setting-row:has(input, .automation-days) {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .automation-field,
+  .automation-name-field,
+  .automation-interval-controls,
+  .automation-editor .theme-select {
+    width: 100%;
+  }
+  .automation-days {
+    margin-left: 0;
+  }
 }
 .error {
   color: var(--status-deleted);
@@ -1366,16 +1336,6 @@ textarea {
   opacity: 0.5;
   cursor: default;
 }
-.automation-editor form label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: calc(13px * var(--ui-font-scale, 1));
-  font-weight: 500;
-}
-.automation-editor .automation-enabled label {
-  display: block;
-}
 .automation-editor footer,
 .automation-history footer {
   display: flex;
@@ -1393,7 +1353,7 @@ textarea {
   scrollbar-gutter: stable;
 }
 .automation-editor form {
-  max-width: 720px;
+  max-width: var(--page-content-width);
 }
 .automation-history > * {
   max-width: 900px;
