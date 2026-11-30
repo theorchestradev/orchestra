@@ -681,6 +681,21 @@ async function start(sess, newConversation) {
     busy.value = false
   }
 }
+// A running session stops and resumes its conversation in the other interface.
+async function switchInterface(sess, mode) {
+  const running = sess.running
+  busy.value = true
+  try {
+    if (running) apply(await call('StopSession', sess.id))
+    apply(await call('SetSessionMode', sess.id, mode))
+  } catch (e) {
+    error.value = String(e)
+    return
+  } finally {
+    busy.value = false
+  }
+  if (running) await start(sess, false)
+}
 async function chooseFolder() {
   try {
     const result = await call('ChooseFolder')
@@ -1696,20 +1711,17 @@ onBeforeUnmount(() => {
           </div>
           <FileView v-if="activeFile" :file="activeFile" :session="session" @close="closeFile(activeFile)" />
           <div v-if="session?.restored && session.interfaceMode !== 'chat' && !activeFile" class="empty-state">
-            <SessionInterface
-              :session="session"
-              :busy="busy"
-              @mode="action('SetSessionMode', session.id, $event)"
-              @stop="action('StopSession', session.id)"
-            />
-            <OpenInButton
-              v-if="!preferences.hideOpenInButton"
-              :apps="openInApps"
-              :last="preferences.openInApp"
-              :visible="!modal"
-              @open="openIn(session, $event)"
-              @copy="copyPath(workspace, session)"
-            />
+            <div class="session-tools">
+              <SessionInterface :session="session" :busy="busy" @mode="switchInterface(session, $event)" />
+              <OpenInButton
+                v-if="!preferences.hideOpenInButton"
+                :apps="openInApps"
+                :last="preferences.openInApp"
+                :visible="!modal"
+                @open="openIn(session, $event)"
+                @copy="copyPath(workspace, session)"
+              />
+            </div>
             <Icon name="terminal" :size="48" />
             <h2>
               {{
@@ -1754,12 +1766,6 @@ onBeforeUnmount(() => {
               v-show="workspace?.id === p.id && currentDestination === sess.id"
               class="terminal-pane"
             >
-              <SessionInterface
-                :session="sess"
-                :busy="busy"
-                @mode="action('SetSessionMode', sess.id, $event)"
-                @stop="action('StopSession', sess.id)"
-              />
               <div v-if="sess.restored || sess.exitMessage" class="exit-banner">
                 <span>{{ sess.exitMessage || (sess.hasLaunched ? 'Session stopped' : 'Ready to start') }}</span
                 ><button v-if="isTerminal(sess)" class="standard-button" :disabled="busy" @click="start(sess, true)">
@@ -1778,14 +1784,17 @@ onBeforeUnmount(() => {
                 >
               </div>
               <div class="terminal-stack">
-                <OpenInButton
-                  v-if="!preferences.hideOpenInButton"
-                  :apps="openInApps"
-                  :last="preferences.openInApp"
-                  :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
-                  @open="openIn(sess, $event)"
-                  @copy="copyPath(p, sess)"
-                /><ChatView
+                <div class="session-tools">
+                  <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
+                    v-if="!preferences.hideOpenInButton"
+                    :apps="openInApps"
+                    :last="preferences.openInApp"
+                    :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
+                    @open="openIn(sess, $event)"
+                    @copy="copyPath(p, sess)"
+                  />
+                </div>
+                <ChatView
                   v-if="sess.interfaceMode === 'chat'"
                   :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
                   :session="sess"
@@ -1961,7 +1970,14 @@ onBeforeUnmount(() => {
             @click="start(menu.session,false);menu=null"
           >
             Resume Session</button
-          ><button role="menuitem" @click="messages(menu.workspace, menu.session)">Messages…</button></template
+          ><button role="menuitem" @click="messages(menu.workspace, menu.session)">Messages…</button
+          ><!-- prettier-ignore-attribute @click --><button
+            v-if="menu.session.running"
+            role="menuitem"
+            @click="action('StopSession',menu.session.id);menu=null"
+          >
+            Stop Session
+          </button></template
         ><!-- prettier-ignore-attribute @click --><button
           role="menuitem"
           @click="copy(menu.session.id).catch(e=>error=String(e));menu=null"

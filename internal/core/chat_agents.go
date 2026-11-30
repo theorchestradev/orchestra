@@ -110,6 +110,19 @@ func chatToolResult(s *Store, sess *Session, id, text string, failed bool) {
 	}
 	s.chatMessageLocked(sess, ChatMessage{ID: "tool-" + id, Role: "tool", Title: "Tool result", Text: text, Status: "complete"})
 }
+
+// claudeTextID finds the streamed record that a complete text block finishes. Claude Code sends
+// each content block as its own assistant message, so a block's position there differs from its
+// stream index whenever thinking or tool blocks come first; the oldest text still streaming for
+// the same message is the one this block completes.
+func claudeTextID(sess *Session, messageID string, index int) string {
+	for _, m := range sess.ChatMessages {
+		if m.Role == "assistant" && m.Status == "streaming" && strings.HasPrefix(m.ID, messageID+"-") {
+			return m.ID
+		}
+	}
+	return fmt.Sprintf("%s-%d", messageID, index)
+}
 func handleClaudeChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 	var e struct {
 		Type      string   `json:"type"`
@@ -206,7 +219,7 @@ func handleClaudeChat(s *Store, sess *Session, t *TerminalSession, line []byte) 
 	case "assistant":
 		for i, b := range e.Message.Content {
 			if b.Type == "text" {
-				s.chatMessageLocked(sess, ChatMessage{ID: fmt.Sprintf("%s-%d", e.Message.ID, i), Role: "assistant", Text: b.Text, Status: "complete"})
+				s.chatMessageLocked(sess, ChatMessage{ID: claudeTextID(sess, e.Message.ID, i), Role: "assistant", Text: b.Text, Status: "complete"})
 			}
 			if b.Type == "tool_use" {
 				s.chatMessageLocked(sess, ChatMessage{ID: "tool-" + b.ID, Role: "tool", Title: b.Name, Text: jsonText(b.Input), Status: "running"})

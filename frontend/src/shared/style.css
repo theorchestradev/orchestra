@@ -4314,29 +4314,39 @@ h2 {
   flex-direction: column;
   overflow: hidden;
 }
-.open-in {
+.session-tools {
   position: absolute;
   top: 8px;
   right: 14px;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px;
   max-width: calc(100% - 12px);
   opacity: 0.35;
   transition: opacity 0.15s;
   pointer-events: none;
 }
-.open-in:hover,
-.open-in:focus-within,
-.open-in.open {
+.session-tools:hover,
+.session-tools:focus-within,
+.session-tools:has(.open-in.open) {
   opacity: 1;
 }
-.open-in .split-button {
+.open-in {
+  min-width: 0;
+}
+.open-in .split-button,
+.interface-button {
   max-width: 100%;
   pointer-events: auto;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
   border-radius: 6px;
 }
-.open-in .standard-button {
+.interface-button {
+  flex-shrink: 0;
+}
+.session-tools .standard-button {
   padding-top: 3px;
   padding-bottom: 3px;
   font-size: calc(12px * var(--ui-font-scale, 1));
@@ -5606,25 +5616,9 @@ h2 {
 }
 
 /* Chat and CLI share the session's semantic palette and selected appearance. */
-.session-interface {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--rule);
-  color: var(--text);
-  background: var(--canvas);
-}
 .mode-switch.interface-choice {
   width: 120px;
   max-width: 100%;
-}
-.session-interface .mode-switch button {
-  padding-block: 4px;
-}
-.session-interface > button {
-  margin-left: auto;
 }
 .chat-view {
   display: flex;
@@ -5636,7 +5630,7 @@ h2 {
 }
 .chat-notice {
   margin: 0;
-  padding: 10px 128px 10px 18px;
+  padding: 10px 360px 10px 18px;
   border-bottom: 1px solid var(--rule);
 }
 .chat-scroll {
