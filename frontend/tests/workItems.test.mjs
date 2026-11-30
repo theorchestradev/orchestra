@@ -19,6 +19,7 @@ import {
   sessionsLabel,
   sortWorkItems,
   workItemAssignees,
+  workItemSession,
 } from '../src/shared/workItems.js'
 import { renderMarkdown } from '../src/shared/markdown.js'
 
@@ -62,6 +63,10 @@ test('links sessions to their item by provider identity', () => {
     id: 'uuid',
     url: 'https://linear.app/a/issue/ENG-1',
     identifier: 'ENG-1',
+  })
+  assert.deepEqual(workItemSession(linearItem), {
+    name: 'ENG-1 Fix',
+    reference: { ...itemReference(linearItem), title: 'Fix' },
   })
   const workspace = {
     sessions: [

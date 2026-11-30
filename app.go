@@ -422,6 +422,19 @@ func (a *App) WorktreeBranches(workspace, repository string) (core.WorktreeBranc
 	return a.store.WorktreeBranches(workspace, repository)
 }
 
+// PreviewBranchNaming shows Branch Naming's examples for a format being edited.
+func (a *App) PreviewBranchNaming(naming core.BranchNaming) core.BranchNamingPreview {
+	return core.PreviewBranchNaming(naming)
+}
+
+// NewSessionBranch previews the branch and worktree folder a new session would get.
+func (a *App) NewSessionBranch(workspace, repository, agent, name string, workItem *core.WorkItemReference, branch string) (core.NewBranch, error) {
+	if err := a.ready(); err != nil {
+		return core.NewBranch{}, err
+	}
+	return a.store.NewSessionBranch(workspace, repository, agent, name, workItem, branch)
+}
+
 // KeepLocalMainUpToDate and DismissLocalMainNotice back the notice shown when a new session
 // worktree finds local main behind origin.
 func (a *App) KeepLocalMainUpToDate(workspaceID, repositoryID string) (core.State, error) {
@@ -518,6 +531,12 @@ func (a *App) SetWorkspaceAgent(workspace, agent string) (core.State, error) {
 		return core.State{}, err
 	}
 	return a.store.SetWorkspaceAgent(workspace, agent)
+}
+func (a *App) SetWorkspaceBranchNaming(workspace string, naming *core.BranchNaming) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetWorkspaceBranchNaming(workspace, naming)
 }
 func (a *App) ShowWorkspaceSource(workspace, source string, shown bool) (core.State, error) {
 	if err := a.ready(); err != nil {

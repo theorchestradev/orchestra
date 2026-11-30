@@ -168,6 +168,7 @@ export function destinations(workspaces = []) {
         id: s.id,
         name: s.name,
         detail: [
+          s.workItem?.identifier,
           workspaceTitle(p),
           p.repositories?.length > 1 && sessionRepository(p, s)?.name,
           s.adoptedDirectory || s.worktreeBranch,

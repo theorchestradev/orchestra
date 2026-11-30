@@ -6,7 +6,7 @@ import { mac, shortcutLabel } from './shared/platform'
 import { appCommand } from './shared/shortcuts'
 import { menuKeys } from './shared/menu'
 import { sessionPath, worktreeName, appSymbol, appGroups, fileManager } from './shared/openIn'
-import { conflictTask, executionRepository, itemReference } from './shared/workItems'
+import { conflictTask, executionRepository, workItemSession } from './shared/workItems'
 import {
   workspaceTitle,
   needsGitRepository,
@@ -44,6 +44,7 @@ import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
 import EmojiPicker from './components/EmojiPicker.vue'
 import Settings from './components/Settings.vue'
+import BranchNaming from './components/BranchNaming.vue'
 import Automations from './components/Automations.vue'
 import UsageConsent from './components/UsageConsent.vue'
 import { track } from './shared/telemetry'
@@ -152,6 +153,8 @@ const scratchpadView = ref(null),
   // New Session's branch name (empty names it after the session) and base (empty is the current commit).
   newBranch = ref(''),
   newBase = ref(''),
+  // The branch and worktree folder New Session would create, from NewSessionBranch.
+  newBranchPreview = ref(null),
   worktreeBranches = ref({ current: '', branches: [] }),
   // False when the New Session repository folder is not in a Git repository, so it cannot have worktrees.
   worktreeAvailable = ref(true),
@@ -439,6 +442,31 @@ async function checkWorktree(id, repositoryID) {
 async function loadWorktreeBranches(id, repositoryID) {
   const branches = await call('WorktreeBranches', id, repositoryID).catch(() => null)
   if (branches && choosingRepository(id, repositoryID)) worktreeBranches.value = branches
+}
+// New Session shows the branch and worktree folder it would create; creating checks them again.
+let branchPreviewRequest = 0
+watch(
+  () =>
+    modal.value === 'session' && newWorktree.value && worktreeAvailable.value && modalWorkspace.value
+      ? [modalWorkspace.value.id, sessionRepositoryID.value, sessionAgent.value, newBranch.value]
+      : null,
+  async (args) => {
+    const token = ++branchPreviewRequest
+    if (!args) return (newBranchPreview.value = null)
+    // Typing a branch name waits for a pause before Git checks it.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    if (token !== branchPreviewRequest) return
+    const result = await call('NewSessionBranch', ...args.slice(0, 3), '', null, args[3]).catch(() => null)
+    if (token === branchPreviewRequest) newBranchPreview.value = result
+  },
+  { deep: true },
+)
+async function setWorkspaceBranchNaming(id, naming) {
+  try {
+    apply(await call('SetWorkspaceBranchNaming', id, naming))
+  } catch (e) {
+    error.value = String(e)
+  }
 }
 // The status bar toggle and the command switch to the opposite of what is shown, leaving System.
 function toggleAppearance() {
@@ -744,19 +772,15 @@ function workOn(item, choice = {}) {
     error.value = 'Choose an execution repository.'
     return
   }
-  return startWorkItemSession(
-    itemReference(item),
-    repositoryID,
-    item.prompt,
-    `${item.identifier} ${item.title}`,
-    choice,
-  )
+  const { name, reference } = workItemSession(item)
+  return startWorkItemSession(reference, repositoryID, item.prompt, name, choice)
 }
 // Like Review, this only starts a new session; it never types into an existing one. The
 // conflict carries the reference to the pull request that the Store gives it.
 function resolveConflicts(conflict, choice = {}) {
   const task = conflictTask(conflict)
-  return startWorkItemSession(conflict.reference, conflict.repositoryID, task.prompt, task.name, choice)
+  const reference = { ...conflict.reference, title: `Resolve conflicts ${conflict.title || ''}` }
+  return startWorkItemSession(reference, conflict.repositoryID, task.prompt, task.name, choice)
 }
 async function startWorkItemSession(reference, repositoryID, prompt, name, choice) {
   if (busy.value) return
@@ -770,7 +794,7 @@ async function startWorkItemSession(reference, repositoryID, prompt, name, choic
     choice.model,
     choice.effort,
     choice.profileID,
-    '',
+    choice.branch || '',
     '',
     repositoryID,
   )
@@ -2155,6 +2179,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </section>
+          <BranchNaming
+            :id="'workspace-branch-naming-' + editedWorkspace.id"
+            :naming="editedWorkspace.branchNaming || null"
+            :inherited="preferences.branchNaming || {}"
+            @change="setWorkspaceBranchNaming(editedWorkspace.id, $event)"
+          />
           <div>
             <WorkspaceSources
               v-if="editedWorkspace"
@@ -2305,12 +2335,25 @@ onBeforeUnmount(() => {
               v-model="newBranch"
               class="session-branch"
               :disabled="busy"
-              placeholder="Named after the session"
+              :placeholder="newBranchPreview?.branch || 'Named after the session'"
               spellcheck="false"
               autocapitalize="off"
               autocomplete="off"
+              :aria-invalid="!!newBranchPreview?.error"
+              aria-describedby="session-branch-preview"
             />
           </div>
+          <p id="session-branch-preview" class="muted caption branch-preview-line" aria-live="polite">
+            <template v-if="newBranchPreview?.error"
+              ><span class="error">{{ newBranchPreview.error }}</span></template
+            ><template v-else-if="newBranchPreview"
+              ><Icon name="arrow.triangle.branch" :size="12" /><span class="visually-hidden">Branch</span
+              ><code>{{ newBranchPreview.branch }}</code
+              ><Icon name="folder" :size="12" /><span class="visually-hidden">Worktree folder</span
+              ><code :title="newBranchPreview.directory">{{ newBranchPreview.folder }}</code
+              ><span v-if="newBranchPreview.fallback">{{ newBranchPreview.fallback }}</span></template
+            >
+          </p>
           <div class="setting-row session-profile">
             <label for="session-base">Start From</label>
             <div class="theme-select general-select">

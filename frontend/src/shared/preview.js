@@ -67,6 +67,7 @@ let state = {
     hideUsageStatus: false,
     usageDetailed: false,
     keepLocalMainUpdated: false,
+    branchNaming: {},
     keepSessionsRunning: false,
     manualErrorDismiss: false,
     keepAwake: false,
@@ -270,6 +271,36 @@ const previewFiles = [
   { path: 'package-lock.json', status: 'M', additions: 4200, deletions: 3100, truncated: true },
 ]
 // Mirrors Store.moveRowLocked: index counts the Scratchpad among the workspace's sessions.
+// A rough copy of internal/core/branchnaming.go, enough for the preview's Branch Naming.
+const previewSlug = (text, max = 48) =>
+  (text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, max)
+    .replace(/-$/, '')
+const previewFormats = {
+  'identifier-title': '{identifier}-{title}',
+  username: '{username}/{identifier}-{title}',
+  type: '{type}/{identifier}-{title}',
+}
+function previewBranch(naming = {}, name, agent, item) {
+  const fallback = 'orchestra/' + (previewSlug(name) || agent)
+  const template = naming.format === 'custom' ? naming.template || '' : previewFormats[naming.format]
+  if (!template) return { branch: fallback }
+  const values = {
+    username: previewSlug(naming.username, 32),
+    type: previewSlug(naming.type, 32),
+    title: previewSlug(item ? item.title : name),
+    identifier: item ? (item.number ? String(item.number) : previewSlug(item.identifier, 32)) : '',
+  }
+  const missing = (template.match(/\{(\w+)\}/g) || []).map((v) => v.slice(1, -1)).find((v) => !values[v])
+  if (missing) return { branch: fallback, fallback: `No value fills {${missing}}.` }
+  return { branch: template.replace(/\{(\w+)\}/g, (_, v) => values[v]) }
+}
+const previewFolder = (branch) => branch.replace(/^orchestra\//, '').replace(/[^A-Za-z0-9._-]/g, '-')
 function moveRow(p, target, index) {
   const rows = workspaceRows(p),
     from = rows.findIndex((r) => r.id === target)
@@ -773,6 +804,40 @@ export const backend = {
     for (const p of state.workspaces) if (p.profileID === profileID) p.profileID = ''
     return changed()
   },
+  SetWorkspaceBranchNaming: (pid, naming) => {
+    workspace(pid).branchNaming = naming || undefined
+    return changed()
+  },
+  PreviewBranchNaming: (naming) => {
+    if (naming.format === 'custom' && !/\{(identifier|title)\}/.test(naming.template || ''))
+      return { error: 'Include {identifier} or {title} so each session gets its own branch.', examples: [] }
+    const samples = [
+      ['Linear issue ENG-123', 'ENG-123 Fix login error', { identifier: 'ENG-123', title: 'Fix login error' }],
+      ['GitHub issue #42', '#42 Fix login error', { identifier: '#42', number: 42, title: 'Fix login error' }],
+      ['Session without a work item', 'Claude Code 1', null],
+    ]
+    return {
+      examples: samples.map(([label, name, item]) => {
+        const { branch, fallback } = previewBranch(naming, name, 'claude', item)
+        return { label, branch, folder: previewFolder(branch), fallback }
+      }),
+    }
+  },
+  NewSessionBranch: (pid, rid, agent, name, workItem, typed) => {
+    const p = workspace(pid)
+    const taken = new Set(p.sessions.map((s) => s.worktreeBranch))
+    const sessionName =
+      name ||
+      `${agents.find((a) => a.id === agent)?.name || agent} ${p.sessions.filter((s) => s.agent === agent).length + 1}`
+    let { branch, fallback } = typed.trim()
+      ? { branch: typed.trim() }
+      : previewBranch(p.branchNaming || state.preferences.branchNaming, sessionName, agent, workItem)
+    if (typed.trim() && taken.has(branch))
+      return { branch, error: `The branch ${branch} already exists. Choose another name.` }
+    for (let n = 2, base = branch; taken.has(branch); n++) branch = `${base}-${n}`
+    const folder = previewFolder(branch)
+    return { branch, folder, directory: '/tmp/orchestra-preview-worktrees/' + folder, fallback }
+  },
   SetWorkspaceAgent: (pid, agent) => {
     workspace(pid).defaultAgent = agent
     return changed()
@@ -927,25 +992,24 @@ export const backend = {
         initialPrompt: prompt,
         repositoryID: repo.id,
       }
-    if (workItem && agent !== 'terminal') sess.workItem = workItem
+    if (workItem && agent !== 'terminal') sess.workItem = { ...workItem, title: undefined }
     if (profileID) sess.profileID = profileID
     if (model) sess.model = model
     if (effort) sess.effort = effort
     if (createWorktree) {
-      const slug = sess.name
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/\p{M}/gu, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
       const taken = new Set(p.sessions.map((s) => s.worktreeBranch))
       if (taken.has(branch.trim()))
         return Promise.reject(`The branch ${branch.trim()} already exists. Choose another name.`)
-      let candidate = 'orchestra/' + (slug || agent)
-      for (let n = 2; taken.has(candidate); n++) candidate = `orchestra/${slug || agent}-${n}`
+      const generated = previewBranch(
+        p.branchNaming || state.preferences.branchNaming,
+        sess.name,
+        agent,
+        workItem,
+      ).branch
+      let candidate = generated
+      for (let n = 2; taken.has(candidate); n++) candidate = `${generated}-${n}`
       sess.worktreeBranch = branch.trim() || candidate
-      sess.worktreeDirectory =
-        '/tmp/orchestra-preview-worktrees/' + sess.worktreeBranch.replace(/^orchestra\//, '').replaceAll('/', '-')
+      sess.worktreeDirectory = '/tmp/orchestra-preview-worktrees/' + previewFolder(sess.worktreeBranch)
     }
     p.sessions.push(sess)
     p.lastRepositoryID = repo.id
