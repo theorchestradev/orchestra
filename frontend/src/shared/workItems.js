@@ -14,6 +14,12 @@ export const itemReference = (item) => ({
   identifier: item.identifier,
   ...(item.number ? { number: item.number, review: Boolean(item.review) } : {}),
 })
+// The name and reference a Work on or Review session starts with. The title only names the
+// session's branch; the Store never saves it.
+export const workItemSession = (item) => ({
+  name: `${item.identifier} ${item.title}`,
+  reference: { ...itemReference(item), title: item.title },
+})
 export const itemSessions = (workspace, item) =>
   workspace?.sessions?.filter((s) => s.workItem?.provider === item.provider && s.workItem.id === item.id) || []
 export const itemKey = (item) => `${item.sourceID}:${item.id}`

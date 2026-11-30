@@ -14,6 +14,7 @@ import {
   providerName,
   sortWorkItems,
   workItemAssignees,
+  workItemSession,
 } from '../shared/workItems'
 import { workspaceSources } from '../shared/workspace'
 import { sanitize, renderMarkdown } from '../shared/markdown'
@@ -69,6 +70,12 @@ let request = 0,
   checksTimer
 // Each view lists the workspace's shown sources of its kind; items say what their provider supports.
 const pull = computed(() => props.kind === 'reviews')
+// Work on previews the branch the item's session would get.
+const workOnSession = computed(() => {
+  if (!content.value) return null
+  const { name, reference } = workItemSession(content.value)
+  return { workspaceID: props.workspace.id, name, workItem: reference }
+})
 const title = computed(() => (pull.value ? 'Reviews' : 'Work Items'))
 const sources = computed(() => workspaceSources(props.workspace, props.kind))
 const sourceKey = computed(() => sources.value.map((r) => JSON.stringify(r)).join(','))
@@ -587,6 +594,7 @@ onMounted(() => load())
               :visible="visible"
               :repositories="content.can.chooseRepository ? workspace.repositories : []"
               :repository-id="selected.repositoryID"
+              :session="workOnSession"
               @work="emit('work', content, $event)"
             />
           </div>

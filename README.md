@@ -59,7 +59,18 @@ For the GitHub views, install the [GitHub CLI](https://cli.github.com/) and run
    **Add Repository…** menu item or in **Settings → Workspaces**. The workspace menu’s
    **Edit Workspace…** opens its settings directly.
 2. Add a session, choose its repository and an agent. **Create a new worktree** is on by default and puts
-   the session on a new branch under `~/.orchestra/worktrees/`.
+   the session on a new branch under `~/.orchestra/worktrees/`. The branch is named
+   `orchestra/<session name>` unless you choose another format in **Settings → Source
+   Control → Branch Naming**, or for one workspace in its settings: identifier and title
+   (`eng-123-fix-login-error`), `{username}/` or `{type}/` before them, or a custom
+   format with `{username}`, `{identifier}`, `{title}` and `{type}`. Work items fill
+   `{identifier}` with a GitHub number or a Linear key and `{title}` with their title;
+   other sessions use the session name as the title. You enter the username and type
+   yourself; Orchestra never reads or infers them. When a value is missing, the branch
+   falls back to `orchestra/<session name>`. The worktree folder takes the branch name
+   with `/` as `-`, and existing branches and folders get `-2`, `-3` and so on, so
+   nothing is reused or overwritten. New Session and Work on show the branch and folder
+   before creating them, and you can type another branch name there.
 3. When you close the session, **Remove the worktree** deletes a clean checkout and
    keeps any branch with unmerged commits.
 

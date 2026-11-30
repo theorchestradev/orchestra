@@ -112,34 +112,6 @@ func branchExists(directory, branch string) bool {
 	return err == nil
 }
 
-// newSessionBranch names a new worktree branch orchestra/<session name>, adding -2, -3 and so on
-// so that an existing branch is never reused.
-func newSessionBranch(directory, sessionName, agent string) string {
-	slug := branchSlug(sessionName)
-	if slug == "" {
-		slug = agent
-	}
-	branch := "orchestra/" + slug
-	for n := 2; branchExists(directory, branch); n++ {
-		branch = fmt.Sprintf("orchestra/%s-%d", slug, n)
-	}
-	return branch
-}
-
-// worktreeFolder names a session checkout in parent after its branch, without the orchestra/
-// prefix and with slashes as hyphens. It adds -2, -3 and so on so an existing folder is never
-// reused; other errors are left for createSessionWorktree to report.
-func worktreeFolder(parent, branch string) string {
-	name := strings.ReplaceAll(strings.TrimPrefix(branch, "orchestra/"), "/", "-")
-	folder := filepath.Join(parent, name)
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(folder); err != nil {
-			return folder
-		}
-		folder = filepath.Join(parent, fmt.Sprintf("%s-%d", name, n))
-	}
-}
-
 // checkBranchName accepts the names git branch would create, but no option-like names.
 func checkBranchName(directory, branch string) error {
 	if branch == "HEAD" || strings.HasPrefix(branch, "-") {

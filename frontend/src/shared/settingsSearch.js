@@ -16,6 +16,7 @@ export const settingsSearchItems = [
   ['Agents', 'Let Agents Start Sessions', 'agentsStartSessions'],
   ['Agents', 'Play Sound When an Agent Needs You', 'attentionSound'],
   ['Source Control', 'Keep Local Main Up to Date', 'keepLocalMainUpdated'],
+  ['Source Control', 'Branch Naming Format and Worktree Folders', 'branch-naming'],
   ['Appearance', 'Theme', 'theme'],
   ['Appearance', 'Full Width Pages', 'full-width-pages'],
   ['Appearance', 'Rounded Viewport', 'rounded-viewport'],

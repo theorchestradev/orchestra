@@ -67,6 +67,9 @@ type WorkItemReference struct {
 	// Number and Review are set for numbered items, such as a GitHub issue or pull request.
 	Number int  `json:"number,omitempty"`
 	Review bool `json:"review,omitempty"`
+	// Title names a new session's branch when the branch naming format uses {title}. It is
+	// never saved, so a renamed item never disagrees with the session.
+	Title string `json:"title,omitempty"`
 }
 
 type legacyGitHubItem struct {
@@ -124,6 +127,8 @@ type Workspace struct {
 	ProfileID string `json:"profileID,omitempty"`
 	// DefaultAgent overrides Preferences.DefaultAgent for new sessions; empty uses it.
 	DefaultAgent string `json:"defaultAgent,omitempty"`
+	// BranchNaming overrides Preferences.BranchNaming for new session worktrees; nil uses it.
+	BranchNaming *BranchNaming `json:"branchNaming,omitempty"`
 	// LocalMainNoticeDismissed hides the notice that local main is behind origin.
 	LocalMainNoticeDismissed bool       `json:"localMainNoticeDismissed,omitempty"`
 	Sessions                 []*Session `json:"sessions"`
@@ -196,6 +201,8 @@ type Preferences struct {
 	// KeepLocalMainUpdated fetches origin and fast-forwards local main, when safe, before a
 	// session worktree is created.
 	KeepLocalMainUpdated bool `json:"keepLocalMainUpdated"`
+	// BranchNaming names the branches, and so the folders, of new session worktrees.
+	BranchNaming BranchNaming `json:"branchNaming"`
 	// KeepSessionsRunning starts new sessions in the session host, so they keep running
 	// after Orchestra quits and reconnect when it opens again.
 	KeepSessionsRunning bool `json:"keepSessionsRunning"`
@@ -962,6 +969,9 @@ func (s *Store) SetPreferences(p Preferences) (State, error) {
 	if _, ok := agentSpecs[p.DefaultAgent]; !ok {
 		return State{}, errors.New("Unknown default agent.")
 	}
+	if err := p.BranchNaming.validate(); err != nil {
+		return State{}, err
+	}
 	if p.StartupView != "last" && p.StartupView != "scratchpad" && p.StartupView != "github" && p.StartupView != "reviews" {
 		return State{}, errors.New("Invalid startup view.")
 	}
@@ -1129,6 +1139,17 @@ func (s *Store) DismissLocalMainNotice(workspaceID string) (State, error) {
 	s.changedLocked()
 	return s.snapshotLocked(), nil
 }
+// defaultSessionNameLocked is "<Agent name> <n>", n counting the workspace's sessions of agent.
+func (s *Store) defaultSessionNameLocked(p *Workspace, agent string) string {
+	name, _ := sessionKindName(agent)
+	n := 1
+	for _, sess := range p.Sessions {
+		if sess.Agent == agent {
+			n++
+		}
+	}
+	return fmt.Sprintf("%s %d", name, n)
+}
 func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, loginAgent, branch, base string, selectSession bool) (State, error) {
 	p, err := s.workspaceLocked(workspaceID)
 	if err != nil {
@@ -1138,7 +1159,7 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 	if err != nil {
 		return State{}, err
 	}
-	name, ok := sessionKindName(agent)
+	_, ok := sessionKindName(agent)
 	if !ok {
 		return State{}, errors.New("Unknown agent.")
 	}
@@ -1162,18 +1183,13 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 	if _, err = s.profileLocked(profileID); err != nil {
 		return State{}, err
 	}
-	n := 1
-	for _, sess := range p.Sessions {
-		if sess.Agent == agent {
-			n++
-		}
-	}
 	if sessionName = clampSessionName(sessionName); sessionName == "" {
-		sessionName = fmt.Sprintf("%s %d", name, n)
+		sessionName = s.defaultSessionNameLocked(p, agent)
 	}
 	sess := &Session{ID: uuid.NewString(), Name: sessionName, Agent: agent, InitialPrompt: prompt, Model: model, Effort: effort, Activity: "unknown", ProfileID: profileID, LoginAgent: loginAgent, RepositoryID: repo.ID}
 	if workItem != nil {
 		ref := *workItem
+		ref.Title = ""
 		sess.WorkItem = &ref
 	}
 	if presetsID(agent) {
@@ -1184,8 +1200,10 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 		if !s.canSave {
 			return State{}, errors.New("Repair or import the saved state before creating a worktree.")
 		}
+		// The branch is checked again here, under the lock, since the preview may be stale.
 		if branch = strings.TrimSpace(branch); branch == "" {
-			branch = newSessionBranch(repo.Directory, sessionName, agent)
+			branch, _ = generatedBranch(s.effectiveBranchNamingLocked(p), sessionName, agent, workItem)
+			branch = uniqueBranch(repo.Directory, branch)
 		} else if err = checkBranchName(repo.Directory, branch); err != nil {
 			return State{}, err
 		}
