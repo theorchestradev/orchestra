@@ -4,6 +4,29 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.34.0 — 2026-11-30
+
+### New
+
+- Configure branch names in **Settings → Source Control → Branch Naming**, with
+  workspace overrides, preset formats and custom templates using username, issue
+  identifier, title and type. New Session and Work on preview the branch and
+  worktree folder and let you edit the branch before creation.
+- **Go to** finds sessions linked to a GitHub issue number or Linear issue key.
+- Sessions track changes to their associated checkout. Shared worktrees show a
+  warning, and Changes, pull requests and Open in follow the associated checkout.
+
+### Changed
+
+- The automation editor follows the Settings layout and appearance.
+
+### Fixed
+
+- Dedicated Cursor profiles isolate CLI credentials on macOS and Linux. Sign in
+  again in **Settings → Profiles** to use a dedicated account. Existing conversations
+  keep their original authentication environment; **Start New Conversation** uses
+  the dedicated account.
+
 ## 0.33.0 — 2026-11-29
 
 ### New
