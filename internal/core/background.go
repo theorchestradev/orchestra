@@ -81,7 +81,9 @@ func (s *Store) openBackgroundLocked() (map[string]sessionhost.Info, error) {
 	for _, entry := range entries {
 		// Live CLIs may reload plugins and settings from this folder. Only stale
 		// observation files can be removed while any host process still uses it.
-		if len(live) > 0 && filepath.Ext(entry.Name()) != ".status" && filepath.Ext(entry.Name()) != ".agent" {
+		// A context file's temporary copy is <id>.context.<pid>.tmp.
+		if ext := filepath.Ext(entry.Name()); len(live) > 0 && ext != ".status" && ext != ".agent" && ext != ".context" &&
+			!strings.Contains(entry.Name(), ".context.") {
 			continue
 		}
 		id, _, _ := strings.Cut(entry.Name(), ".")
@@ -113,7 +115,7 @@ func (s *Store) reattachLocked(live map[string]sessionhost.Info) {
 			continue
 		}
 		statusFile, idFile := sessionFiles(s.runtimeDir, id)
-		t := &TerminalSession{statusFile: statusFile, idFile: idFile, done: make(chan struct{}), agentDirectory: meta.AgentDirectory, launched: meta.Launched, resumed: meta.Resumed, background: true, log: s.log.With("session", id)}
+		t := &TerminalSession{statusFile: statusFile, idFile: idFile, contextFile: sessionContextFile(s.runtimeDir, id), done: make(chan struct{}), agentDirectory: meta.AgentDirectory, launched: meta.Launched, resumed: meta.Resumed, background: true, log: s.log.With("session", id)}
 		t.proc = &hostProcess{process, t.log}
 		t.buffer, t.offset = snapshot.Data, snapshot.End
 		t.updateBracketedPaste()

@@ -21,6 +21,7 @@ export const statusBarGroups = [
       ['running', 'Running sessions'],
       ['update', 'Available update'],
       ['inbox', 'Inbox'],
+      ['context', 'Session context'],
       ['usage', 'Agent usage'],
     ],
   },

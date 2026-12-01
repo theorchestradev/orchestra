@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 // Loaded only for this CLI process; never changes the user's Pi settings.
@@ -29,6 +29,38 @@ export default function (pi) {
     }
   }
 
+  // Context occupancy for the status bar. Pi estimates tokens and reports them as unknown
+  // until a response follows a compaction; an unknown reading is never written as zero.
+  function observeContext(ctx, invalidate = false) {
+    const path = process.env.ORCHESTRA_CONTEXT_FILE;
+    if (!path) return;
+    let usage;
+    try {
+      usage = invalidate ? undefined : ctx.getContextUsage?.();
+    } catch {
+      usage = undefined;
+    }
+    const known = Number.isFinite(usage?.tokens) && usage.tokens >= 0;
+    const window = Number.isFinite(usage?.contextWindow) && usage.contextWindow > 0 ? usage.contextWindow : null;
+    const model = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    // Only measurements and identifiers; never prompts, transcripts or credentials.
+    const reading = JSON.stringify({
+      version: 1,
+      conversationID: ctx.sessionManager?.getSessionId?.() || "",
+      model,
+      tokens: known && window ? Math.round(usage.tokens) : null,
+      contextWindow: window,
+      observedAt: Date.now(),
+    });
+    const temporary = `${path}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temporary, reading, { mode: 0o600 });
+      renameSync(temporary, path);
+    } catch {
+      // Orchestra may already have removed the files while closing the terminal.
+    }
+  }
+
   function publish(ctx) {
     write(process.env.ORCHESTRA_AGENT_ID_FILE, ctx.sessionManager.getSessionId());
     write(process.env.ORCHESTRA_STATUS_FILE,
@@ -40,6 +72,7 @@ export default function (pi) {
     prompts = 0;
     request = response = null;
     publish(ctx);
+    observeContext(ctx);
   });
   pi.on("before_agent_start", async (event, ctx) => {
     working = true;
@@ -53,6 +86,11 @@ export default function (pi) {
     } catch (error) { replyError(ctx, error); }
   });
   pi.on("agent_start", (_event, ctx) => { working = true; publish(ctx); });
+  // turn_start follows each persisted response inside a run. turn_end and message_end are
+  // avoided because handling them changes how Pi dispatches those boundaries.
+  pi.on("turn_start", (_event, ctx) => observeContext(ctx));
+  pi.on("model_select", (_event, ctx) => observeContext(ctx));
+  pi.on("session_tree", (_event, ctx) => observeContext(ctx));
   pi.on("agent_end", event => {
     if (!request) return;
     let replyingTo = request;
@@ -76,6 +114,7 @@ export default function (pi) {
   pi.on("agent_settled", async (_event, ctx) => {
     working = compacting = false;
     publish(ctx);
+    observeContext(ctx);
     const reply = response;
     request = response = null;
     if (!reply) return;
@@ -87,16 +126,23 @@ export default function (pi) {
       }
     } catch (error) { replyError(ctx, error); }
   });
-  pi.on("session_before_compact", (_event, ctx) => { compacting = true; publish(ctx); });
+  pi.on("session_before_compact", (_event, ctx) => {
+    compacting = true;
+    publish(ctx);
+    observeContext(ctx, true);
+  });
   for (const event of ["session_compact", "session_compact_failed"]) {
     pi.on(event, (event, ctx) => {
       compacting = event.willRetry;
       publish(ctx);
+      observeContext(ctx);
     });
   }
   pi.on("ui_prompt_start", (_event, ctx) => { prompts++; publish(ctx); });
   pi.on("ui_prompt_end", (_event, ctx) => { prompts = Math.max(0, prompts - 1); publish(ctx); });
-  pi.on("session_shutdown", (event) => {
+  pi.on("session_shutdown", (event, ctx) => {
     if (event.reason === "quit") write(process.env.ORCHESTRA_STATUS_FILE, "ended");
+    // Another conversation replaces this one; its reading must not carry over.
+    else observeContext(ctx, true);
   });
 }

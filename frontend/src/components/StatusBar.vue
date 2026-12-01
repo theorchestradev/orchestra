@@ -6,6 +6,7 @@ import { repositories, sessionRepository } from '../shared/workspace'
 import Icon from './Icon.vue'
 import UsageStatus from './UsageStatus.vue'
 import { statusBarLayout, statusBarItemVisible } from '../shared/statusBar'
+import { contextStatus } from '../shared/context'
 const layout = computed(() => statusBarLayout(props.preferences))
 const props = defineProps({
   workspaces: Array,
@@ -39,9 +40,14 @@ watch([() => props.session?.id, () => props.session?.directoryRevision], () => {
   refreshBranch()
 })
 let branchTimer
+// Also ages the context reading's "Updated" time.
+const now = ref(Date.now())
 onMounted(() => {
   refreshBranch()
-  branchTimer = setInterval(refreshBranch, 3000)
+  branchTimer = setInterval(() => {
+    refreshBranch()
+    now.value = Date.now()
+  }, 3000)
 })
 onBeforeUnmount(() => {
   clearInterval(branchTimer)
@@ -49,6 +55,7 @@ onBeforeUnmount(() => {
 })
 const emit = defineEmits(['inbox', 'update', 'settings', 'change'])
 const summary = computed(() => statusSummary(props.workspaces, props.runs))
+const context = computed(() => contextStatus(props.session, now.value))
 const agentName = computed(() =>
   isTerminal(props.session) ? 'Terminal' : agents.find((a) => a.id === props.session?.agent)?.name || 'Agent',
 )
@@ -207,6 +214,13 @@ const inbox = computed(() =>
                 >{{ summary.queued + summary.attention }}</span
               >
             </button></template
+          >
+          <template v-if="id === 'context'"
+            ><span v-if="context" class="status-item context-status" :class="context.level" :title="context.title"
+              ><span class="visually-hidden">{{ context.label }}</span
+              ><span aria-hidden="true">Context</span
+              ><span class="context-status-value" aria-hidden="true">{{ context.value }}</span></span
+            ></template
           >
           <template v-if="id === 'usage'"
             ><UsageStatus

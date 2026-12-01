@@ -31,6 +31,10 @@ if not os.environ.get('ORCHESTRA_AGENT_ID_FILE'):
 identifier = next((sys.argv[i+1] for i,x in enumerate(sys.argv[:-1]) if x in ('--resume','--session-id','--session','--conversation','--resume-id','--name')), str(uuid.uuid4()))
 open(os.environ['ORCHESTRA_AGENT_ID_FILE'],'w').write(identifier)
 open(os.environ['ORCHESTRA_STATUS_FILE'],'w').write('waiting')
+# Pi reports how much of a simulated 200,000-token context window the conversation uses.
+if command == 'pi' and os.environ.get('ORCHESTRA_CONTEXT_FILE'):
+ import time
+ open(os.environ['ORCHESTRA_CONTEXT_FILE'],'w').write(json.dumps({'version':1,'conversationID':identifier,'model':'fixture/model','tokens':84213,'contextWindow':200000,'observedAt':int(time.time()*1000)-180000}))
 if args[:1] in (['app-server'], ['acp']):
  acp = command == 'agy'
  def rpc(**frame):

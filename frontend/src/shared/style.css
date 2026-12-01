@@ -4428,6 +4428,15 @@ h2 {
 .usage-status {
   gap: 8px;
 }
+.context-status-value {
+  font-variant-numeric: tabular-nums;
+}
+.context-status.warning {
+  color: var(--status-warning);
+}
+.context-status.critical {
+  color: var(--status-deleted);
+}
 .usage-status-value {
   font-variant-numeric: tabular-nums;
 }
