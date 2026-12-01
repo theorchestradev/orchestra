@@ -52,6 +52,9 @@ type Session struct {
 	StatusNeedsSetup bool   `json:"statusNeedsSetup,omitempty"`
 	// WorkItem links a session started from Work on or Review to its item.
 	WorkItem *WorkItemReference `json:"workItem,omitempty"`
+	// PullRequests are the pull requests seen as the session's own, oldest first, so they stay
+	// listed after a merge, a new commit on the branch or a branch switch.
+	PullRequests []LinkedPullRequest `json:"pullRequests,omitempty"`
 	// LegacyGitHubItem is the GitHub link of earlier versions, read only to migrate it.
 	LegacyGitHubItem *legacyGitHubItem `json:"gitHubItem,omitempty"`
 	// ProfileID chooses the agent accounts for the session's whole life; empty is Default.
