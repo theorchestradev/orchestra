@@ -1146,7 +1146,28 @@ export const backend = {
           directory: false,
           entries: [],
           content: path.endsWith('.md')
-            ? '# Orchestra\n\nYour workspace for coding agents.\n'
+            ? [
+                '# Orchestra',
+                '',
+                'Your workspace for coding agents. See the [website](https://theorchestra.dev) or [notes](docs/notes.md).',
+                '',
+                '## Plan',
+                '',
+                '- [x] Render Markdown files in the file view',
+                '- [ ] Verify light, dark and custom themes',
+                '',
+                '> Previews are read-only and never run commands.',
+                '',
+                '| Step | Owner | Status |',
+                '| --- | --- | --- |',
+                '| Preview toggle | `FileView.vue` | Done |',
+                '| Narrow windows with a very long table cell that should scroll horizontally | Agent | Pending |',
+                '',
+                '```go',
+                'func readSessionFiles(root, relative string) (SessionFiles, error) { return SessionFiles{}, fmt.Errorf("a very long line of code that should scroll") }',
+                '```',
+                '',
+              ].join('\n')
             : '<template>\n  <main>Orchestra</main>\n</template>\n',
         }
   },
