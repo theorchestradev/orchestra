@@ -579,6 +579,25 @@ if (!mac)
           <BranchNaming :naming="preferences.branchNaming || {}" @change="choose('branchNaming', $event)" />
         </div>
         <div v-else-if="section === 'Appearance'" class="settings-groups appearance-controls">
+          <section class="settings-group" aria-label="App Icon">
+            <h3 class="settings-group-title">App Icon</h3>
+            <div class="settings-card">
+              <div class="setting-row">
+                <label for="app-icon">App icon</label>
+                <div class="app-icon-choice">
+                  <img :src="`/app-icons/${preferences.appIcon || 'gold'}.png`" alt="" width="56" height="56" />
+                  <select
+                    id="app-icon"
+                    :value="preferences.appIcon || 'gold'"
+                    @change="choose('appIcon', $event.target.value)"
+                  >
+                    <option value="gold">Gold (Default)</option>
+                    <option value="octopus">Octopus</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </section>
           <section class="settings-group" aria-label="Interface">
             <h3 class="settings-group-title">Interface</h3>
             <div class="settings-card">
@@ -1315,3 +1334,11 @@ if (!mac)
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.app-icon-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+</style>

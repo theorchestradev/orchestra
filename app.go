@@ -390,6 +390,7 @@ func (a *App) SetPreferences(p core.Preferences) (core.State, error) {
 	state, err := a.store.SetPreferences(p)
 	if err == nil {
 		a.applyAppearance(state.Preferences.Appearance)
+		appearance.SetAppIcon(appIcon(state.Preferences.AppIcon))
 	}
 	return state, err
 }
@@ -821,7 +822,7 @@ func (a *App) domReady(context.Context) {
 	}
 	p := a.store.Snapshot().Preferences
 	a.applyAppearance(p.Appearance)
-	appearance.SetAppIcon(icon)
+	appearance.SetAppIcon(appIcon(p.AppIcon))
 }
 
 // applyAppearance sets the native window chrome. With "system" the window follows the OS, and so

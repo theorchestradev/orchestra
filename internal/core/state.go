@@ -170,6 +170,7 @@ type Preferences struct {
 	HideAutomations bool   `json:"hideAutomations"`
 	HideBoard       bool   `json:"hideBoard"`
 	Appearance      string `json:"appearance"`
+	AppIcon         string `json:"appIcon"`
 	Theme           string `json:"theme"`
 	RoundedViewport bool   `json:"roundedViewport"`
 	// FullWidthPages uses the available width for content pages; false keeps the Settings-style inset.
@@ -1002,9 +1003,12 @@ const minDiffPaneWidth, maxDiffPaneWidth = 280, 900
 const minWindowOpacity, maxWindowOpacity, defaultWindowOpacity = 30, 95, 78
 
 func defaultPreferences() Preferences {
-	return Preferences{Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
+	return Preferences{AppIcon: "gold", Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
 }
 func normalizeGeneralPreferences(p Preferences) Preferences {
+	if p.AppIcon == "" {
+		p.AppIcon = "gold"
+	}
 	// Copy the caller's slice. Unsupported or repeated IDs have no effect.
 	agents := make([]string, 0, len(p.ChatAgents))
 	for _, agent := range p.ChatAgents {
@@ -1035,6 +1039,9 @@ func (s *Store) SetPreferences(p Preferences) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p = normalizeGeneralPreferences(p)
+	if p.AppIcon != "gold" && p.AppIcon != "octopus" {
+		return State{}, errors.New("Invalid app icon.")
+	}
 	if p.UIFontSize != "" && p.UIFontSize != "default" && p.UIFontSize != "smaller" && p.UIFontSize != "small" && p.UIFontSize != "large" && p.UIFontSize != "larger" {
 		return State{}, errors.New("Invalid interface font size.")
 	}

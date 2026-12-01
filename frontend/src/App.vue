@@ -83,6 +83,7 @@ const appState = ref({
   runs: [],
   preferences: {
     appearance: 'system',
+    appIcon: 'gold',
     theme: 'system',
     fullWidthPages: false,
     terminalFontFamily: '',

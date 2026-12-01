@@ -18,6 +18,7 @@ export const settingsSearchItems = [
   ['Source Control', 'Keep Local Main Up to Date', 'keepLocalMainUpdated'],
   ['Source Control', 'Branch Naming Format and Worktree Folders', 'branch-naming'],
   ['Appearance', 'Theme', 'theme'],
+  ['Appearance', 'App Icon: Gold, Octopus', 'app-icon'],
   ['Appearance', 'Full Width Pages', 'full-width-pages'],
   ['Appearance', 'Rounded Viewport', 'rounded-viewport'],
   ['Appearance', 'Translucent Window', 'translucent'],
