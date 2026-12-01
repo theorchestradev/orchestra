@@ -7,7 +7,7 @@ import (
 
 var piEfforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-// Pi reports status and forwards Inbox replies through PiStatusExtension.js.
+// Pi reports status and context usage and forwards Inbox replies through PiStatusExtension.js.
 var piAgent = &agentSpec{
 	ID: "pi", Name: "Pi", Executable: "pi", SkillKey: "pi",
 	Command: func(l launch) string {
@@ -28,6 +28,7 @@ var piAgent = &agentSpec{
 	PresetID:        true,
 	ResumeFailed:    regexp.MustCompile(`No session found matching`),
 	ForwardsReplies: true,
+	ReportsContext:  true,
 
 	Model: &agentModelSpec{
 		Flag:    "--model",

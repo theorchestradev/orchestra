@@ -49,15 +49,15 @@ test('items move between sides and reorder without affecting visibility', () => 
   )
   const allRight = { statusBarLayout: [[], statusBarGroups.flatMap((g) => g.items.map(([id]) => id))] }
   assert.deepEqual(statusBarLayout(allRight)[0].items, [])
-  assert.equal(statusBarLayout(allRight)[1].items.length, 14)
+  assert.equal(statusBarLayout(allRight)[1].items.length, 15)
   assert.equal(original.statusBarLayout, undefined)
 })
 
 test('saved layouts ignore unknown and duplicate IDs and restore missing indicators', () => {
   const layout = statusBarLayout({ statusBarLayout: [['inbox', 'inbox', 'unknown'], []] })
   const ids = layout.flatMap((g) => g.items.map(([id]) => id))
-  assert.equal(ids.length, 14)
-  assert.equal(new Set(ids).size, 14)
+  assert.equal(ids.length, 15)
+  assert.equal(new Set(ids).size, 15)
   assert.equal(ids.includes('unknown'), false)
   assert.equal(layout[0].items[0][0], 'inbox')
 })

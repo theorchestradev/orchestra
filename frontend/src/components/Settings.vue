@@ -54,6 +54,7 @@ const statusBarExamples = {
   running: { text: '6 running', icon: 'terminal' },
   update: { text: 'Update', icon: 'arrow.down.circle' },
   inbox: { text: 'Inbox 2' },
+  context: { text: 'Context 42%', agent: 'pi' },
   usage: { text: '97% · 4d 12h', agent: 'codex' },
 }
 const builtInThemes = computed(() => themeOptions().filter((t) => !t.custom))
