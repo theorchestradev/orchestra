@@ -130,6 +130,11 @@ type TerminalSession struct {
 	proc               terminalProcess
 	done               chan struct{}
 	statusFile, idFile string
+	// contextFile holds the agent's context window reading; contextData is the last one read.
+	contextFile         string
+	contextData         []byte
+	contextConversation string
+	contextRead         bool
 	// agentDirectory is a folder the agent's Prepare reserved for its own files.
 	agentDirectory string
 	launched       time.Time
@@ -247,10 +252,11 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		env["LANG"] = "en_US.UTF-8"
 	}
 	statusFile, idFile := sessionFiles(s.runtimeDir, id)
-	t = &TerminalSession{statusFile: statusFile, idFile: idFile, done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
+	t = &TerminalSession{statusFile: statusFile, idFile: idFile, contextFile: sessionContextFile(s.runtimeDir, id), done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
 	env["ORCHESTRA_AGENT_KIND"] = sess.Agent
 	env["ORCHESTRA_STATUS_FILE"] = t.statusFile
 	env["ORCHESTRA_AGENT_ID_FILE"] = t.idFile
+	env["ORCHESTRA_CONTEXT_FILE"] = t.contextFile
 	collab, err := s.collaboration.environmentLocked(id)
 	if err != nil {
 		return TerminalOutput{}, err
@@ -304,6 +310,8 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		t.chat = &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}, rpc: rpcChatState{cwd: directory}}
 	}
 	t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
+	// A reading from an earlier launch must not describe this one.
+	clearContext(sess, t)
 	if err = s.startProcessLocked(sess, t, []string{shell, "-l", "-i", "-c", setup}, directory, environmentList(env), cols, rows); err != nil {
 		t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
 		return TerminalOutput{}, err
@@ -346,6 +354,9 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		})
 	} else {
 		go s.monitorTerminal(id, t)
+	}
+	if t.chat != nil && agentSpecs[sess.Agent].ReportsContext {
+		go s.monitorContext(id, t)
 	}
 	s.changedLocked()
 	s.trackLocked("session_started", map[string]any{"agent": sess.Agent, "worktree": sess.effectiveWorktree() != "", "from_github_item": sess.WorkItem != nil && sess.WorkItem.Provider == "github"})
@@ -427,6 +438,7 @@ func (s *Store) readTerminal(id string, t *TerminalSession) {
 	sess.Background = false
 	sess.Activity = "ended"
 	sess.StatusNeedsSetup = false
+	clearContext(sess, t)
 	requestedStop := t.stopped
 	t.stopped = true
 	code := exit.code
@@ -536,6 +548,9 @@ func (s *Store) monitorTerminal(id string, t *TerminalSession) {
 					s.state.Error = err.Error()
 				}
 			}
+			if s.readContextLocked(sess, t) {
+				changed = true
+			}
 			if data, err := os.ReadFile(t.statusFile); err == nil {
 				value := strings.TrimSpace(string(data))
 				if value == "waiting" || value == "working" {
@@ -564,6 +579,29 @@ func (s *Store) monitorTerminal(id string, t *TerminalSession) {
 				if sess.Activity == "waiting" {
 					s.deliverLocked(id)
 				}
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+// monitorContext follows the context readings of Chat sessions, whose activity comes from the chat protocol.
+func (s *Store) monitorContext(id string, t *TerminalSession) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-t.done:
+			return
+		case <-ticker.C:
+			s.mu.Lock()
+			_, sess, err := s.sessionLocked(id)
+			if err != nil || s.terminals[id] != t || !sess.Running {
+				s.mu.Unlock()
+				return
+			}
+			if s.readContextLocked(sess, t) {
+				s.changedLocked()
 			}
 			s.mu.Unlock()
 		}

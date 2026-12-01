@@ -56,6 +56,8 @@ type agentSpec struct {
 	StatusSetup bool
 	// ForwardsReplies agents answer Inbox requests through their own extension.
 	ForwardsReplies bool
+	// ReportsContext agents write context window readings to ORCHESTRA_CONTEXT_FILE.
+	ReportsContext bool
 	// Nil capabilities are unsupported. A model capability without a catalog
 	// accepts a manually entered ID; without flags it is applied by Prepare.
 	Model   *agentModelSpec

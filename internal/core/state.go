@@ -50,6 +50,8 @@ type Session struct {
 	LaunchID         string `json:"launchID,omitempty"`
 	ExitMessage      string `json:"exitMessage,omitempty"`
 	StatusNeedsSetup bool   `json:"statusNeedsSetup,omitempty"`
+	// Context is the live context window reading of agents that report one.
+	Context *SessionContext `json:"context,omitempty"`
 	// WorkItem links a session started from Work on or Review to its item.
 	WorkItem *WorkItemReference `json:"workItem,omitempty"`
 	// PullRequests are the pull requests seen as the session's own, oldest first, so they stay
@@ -556,6 +558,7 @@ func (s *Store) saveLocked() error {
 			sess.Background = false
 			sess.ExitMessage = ""
 			sess.StatusNeedsSetup = false
+			sess.Context = nil
 			sess.SharedDirectory = nil
 			sess.OwnedWorktreeShared = false
 		}
