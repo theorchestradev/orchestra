@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,14 +88,30 @@ type ghPullRequest struct {
 
 var actionsJobRE = regexp.MustCompile(`/actions/runs/(\d+)/job/(\d+)`)
 
+// LinkedPullRequest is a pull request a session has had as its own, with what the pull
+// request picker shows from the last time it was read.
+type LinkedPullRequest struct {
+	Repository string `json:"repository"`
+	Number     int    `json:"number"`
+	Title      string `json:"title,omitempty"`
+	State      string `json:"state,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+// maxLinkedPullRequests bounds what a long-lived session remembers; the oldest go first.
+const maxLinkedPullRequests = 20
+
 // SessionPullRequest only reads Git and GitHub. It never starts, stops or writes to a
 // session's process. A session started from Review shows that pull request; others show
-// the pull request whose head is the branch checked out in the session folder.
+// the pull request whose head is the branch checked out in the session folder, or else the
+// latest one the session had before, which Store remembers once seen.
 func (s *Store) SessionPullRequest(id string, activity bool) (PullRequestStatus, error) {
 	return s.sessionPullRequest(id, activity, 0)
 }
 
-// SelectSessionPullRequest reads a current candidate without changing the session's branch.
+// SelectSessionPullRequest reads a current or earlier pull request of the session without
+// changing its branch.
 func (s *Store) SelectSessionPullRequest(id string, number int) (PullRequestStatus, error) {
 	return s.sessionPullRequest(id, true, number)
 }
@@ -120,18 +137,17 @@ func (s *Store) sessionPullRequest(id string, activity bool, selected int) (Pull
 	if err != nil {
 		return PullRequestStatus{}, err
 	}
+	// current holds the session's head pull requests: the reviewed one, or those for its branch.
+	var current []ghPullRequest
 	var pr *ghPullRequest
 	if number > 0 {
 		if pr, err = viewPullRequest(directory, repo, number); err != nil {
 			return PullRequestStatus{}, err
 		}
-		result.Branch = pr.HeadRefName
+		current = []ghPullRequest{*pr}
+	} else if branch, head := sessionBranch(directory); branch == "" {
+		result.Message = "This session isn’t on a branch, so it has no pull request."
 	} else {
-		branch, head := sessionBranch(directory)
-		if branch == "" {
-			result.Message = "This session isn’t on a branch, so it has no pull request."
-			return result, nil
-		}
 		result.Branch = branch
 		data, err := runCommand(directory, "gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--limit", "10", "--json", pullRequestFields)
 		if err != nil {
@@ -142,23 +158,69 @@ func (s *Store) sessionPullRequest(id string, activity bool, selected int) (Pull
 			return PullRequestStatus{}, errors.New("Invalid GitHub response.")
 		}
 		pr = pickPullRequest(candidates, branch, head)
-		for i := range candidates {
-			candidate := &candidates[i]
-			if pickPullRequest([]ghPullRequest{*candidate}, branch, head) == nil {
-				continue
-			}
-			item := PullRequestStatus{Repository: repo, Branch: candidate.HeadRefName}
-			fillPullRequestStatus(&item, candidate, repository.ID)
-			result.PullRequests = append(result.PullRequests, item)
-			if candidate.Number == selected {
-				pr = candidate
+		for _, candidate := range candidates {
+			if pickPullRequest([]ghPullRequest{candidate}, branch, head) != nil {
+				current = append(current, candidate)
 			}
 		}
-		if pr == nil {
-			result.Message = "No pull request for " + branch + " yet. Push the branch and open one to see its checks here."
-			return result, nil
+		result.Message = "No pull request for " + branch + " yet. Push the branch and open one to see its checks here."
+	}
+	for i := range current {
+		item := PullRequestStatus{Repository: repo, Branch: current[i].HeadRefName}
+		fillPullRequestStatus(&item, &current[i], repository.ID)
+		result.PullRequests = append(result.PullRequests, item)
+		if current[i].Number == selected {
+			pr = &current[i]
 		}
 	}
+
+	// Earlier pull requests follow, newest first. Open ones are read again, since they can
+	// merge or close while the session works elsewhere; merged and closed ones are final.
+	links := s.linkPullRequests(id, repo, current)
+	var past []LinkedPullRequest
+	for i := len(links) - 1; i >= 0; i-- {
+		if !slices.ContainsFunc(current, func(c ghPullRequest) bool { return c.Number == links[i].Number }) {
+			past = append(past, links[i])
+		}
+	}
+	read := map[int]*ghPullRequest{}
+	var refreshed []ghPullRequest
+	for i, link := range past {
+		if link.State != "open" && link.State != "draft" && link.Number != selected {
+			continue
+		}
+		view, err := viewPullRequest(directory, repo, link.Number)
+		if err != nil {
+			continue
+		}
+		read[link.Number], past[i] = view, linkedPullRequest(repo, view)
+		refreshed = append(refreshed, *view)
+	}
+	if len(refreshed) > 0 {
+		s.linkPullRequests(id, repo, refreshed)
+	}
+	pick := 0
+	for _, link := range past {
+		result.PullRequests = append(result.PullRequests, PullRequestStatus{Repository: repo, Branch: link.Branch, Number: link.Number, URL: link.URL, Title: link.Title, State: link.State})
+		if link.Number == selected || (pr == nil && pick == 0 && (link.State == "open" || link.State == "draft")) {
+			pick = link.Number
+		}
+	}
+	if pr == nil && pick == 0 && len(past) > 0 {
+		pick = past[0].Number
+	}
+	if pick > 0 && (pr == nil || pick == selected) {
+		if pr = read[pick]; pr == nil {
+			if pr, err = viewPullRequest(directory, repo, pick); err != nil {
+				return PullRequestStatus{}, err
+			}
+		}
+	}
+	if pr == nil {
+		result.PullRequests = nil
+		return result, nil
+	}
+	result.Message, result.Branch = "", pr.HeadRefName
 	fillPullRequestStatus(&result, pr, repository.ID)
 	if activity {
 		// Activity is secondary: when it fails the checks still show, with none of it.
@@ -170,6 +232,46 @@ func (s *Store) sessionPullRequest(id string, activity bool, selected int) (Pull
 		result.Reviews, result.Comments = reviews, comments
 	}
 	return result, nil
+}
+
+func linkedPullRequest(repo string, pr *ghPullRequest) LinkedPullRequest {
+	return LinkedPullRequest{Repository: repo, Number: pr.Number, Title: pr.Title, State: pullRequestState(pr), Branch: pr.HeadRefName, URL: pr.URL}
+}
+
+// linkPullRequests remembers pull requests as the session's own, or updates what is known
+// about them, and returns the session's pull requests in repo, oldest first.
+func (s *Store) linkPullRequests(id, repo string, prs []ghPullRequest) []LinkedPullRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, sess, err := s.sessionLocked(id)
+	if err != nil {
+		return nil
+	}
+	changed := false
+	for i := range prs {
+		link := linkedPullRequest(repo, &prs[i])
+		j := slices.IndexFunc(sess.PullRequests, func(l LinkedPullRequest) bool { return l.Repository == repo && l.Number == link.Number })
+		if j < 0 {
+			sess.PullRequests, changed = append(sess.PullRequests, link), true
+		} else if sess.PullRequests[j] != link {
+			sess.PullRequests[j], changed = link, true
+		}
+	}
+	if over := len(sess.PullRequests) - maxLinkedPullRequests; over > 0 {
+		sess.PullRequests = slices.Delete(sess.PullRequests, 0, over)
+	}
+	if changed {
+		if err = s.saveLocked(); err != nil {
+			s.log.Warn("saving session pull requests failed", "error", err)
+		}
+	}
+	links := []LinkedPullRequest{}
+	for _, link := range sess.PullRequests {
+		if link.Repository == repo {
+			links = append(links, link)
+		}
+	}
+	return links
 }
 
 // GitHubPullRequest reads a repository's pull request and its checks for Work Items. It

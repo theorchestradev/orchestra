@@ -98,14 +98,17 @@ func TestSessionPullRequestFindsBranchPullRequest(t *testing.T) {
 		t.Fatalf("gh arguments: %s", args)
 	}
 
-	respond("list", `[{"number":8,"title":"Old","state":"MERGED","headRefName":"`+branch+`","headRefOid":"0000"}]`)
+	// After #9 merges, a new commit on the branch hides it from the branch's candidates, but
+	// the session remembers it. #8 was never the session's, so it stays hidden.
+	respond("list", `[{"number":8,"title":"Old","state":"MERGED","headRefName":"`+branch+`","headRefOid":"0000"},{"number":9,"title":"Session work","state":"MERGED","headRefName":"`+branch+`","headRefOid":"0000"}]`)
+	respond("view", `{"number":9,"title":"Session work","state":"MERGED","headRefName":"`+branch+`","headRefOid":"0000","statusCheckRollup":[]}`)
 	status, err = s.SessionPullRequest(sess.ID, false)
-	if err != nil || status.Number != 0 || !strings.Contains(status.Message, "No pull request for "+branch) {
-		t.Fatalf("stale pull request: %+v, %v", status, err)
+	if err != nil || status.Number != 9 || status.State != "merged" || status.Message != "" || len(status.PullRequests) != 1 {
+		t.Fatalf("merged pull request after a new commit: %+v, %v", status, err)
 	}
 	head := gitWorktreeFixture(t, sess.WorktreeDirectory, "rev-parse", "HEAD")
 	respond("list", `[{"number":8,"title":"Done","state":"MERGED","headRefName":"`+branch+`","headRefOid":"`+head+`"}]`)
-	if status, err = s.SessionPullRequest(sess.ID, false); err != nil || status.Number != 8 || status.State != "merged" {
+	if status, err = s.SessionPullRequest(sess.ID, false); err != nil || status.Number != 8 || status.State != "merged" || len(status.PullRequests) != 2 {
 		t.Fatalf("merged pull request: %+v, %v", status, err)
 	}
 
@@ -138,6 +141,51 @@ func TestSessionPullRequestMultipleCandidates(t *testing.T) {
 	status, err = s.SelectSessionPullRequest(sess.ID, 10)
 	if err != nil || status.Number != 12 {
 		t.Fatalf("stale selection: %+v, %v", status, err)
+	}
+}
+
+func TestSessionPullRequestKeepsEarlierPullRequests(t *testing.T) {
+	s := fixtureStore(t)
+	p := repositoryFixture(t, s)
+	_, respond := pullRequestFixture(t)
+	state, err := s.CreateSession(p.ID, "", "claude", "", "", true, nil, "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := state.Workspaces[0].Sessions[0]
+	s.mu.Lock()
+	stored, _ := s.workspaceLocked(p.ID)
+	stored.Repositories[0].GitHub = "fixture/repository"
+	s.mu.Unlock()
+	head := gitWorktreeFixture(t, sess.WorktreeDirectory, "rev-parse", "HEAD")
+	respond("list", `[{"number":20,"title":"First","state":"MERGED","headRefName":"`+sess.WorktreeBranch+`","headRefOid":"`+head+`"}]`)
+	if status, err := s.SessionPullRequest(sess.ID, false); err != nil || status.Number != 20 {
+		t.Fatalf("first pull request: %+v, %v", status, err)
+	}
+
+	// The session moves on to a follow-up branch and opens a second pull request.
+	gitWorktreeFixture(t, sess.WorktreeDirectory, "switch", "-c", "follow-up")
+	respond("list", `[{"number":21,"title":"Second","state":"OPEN","headRefName":"follow-up"}]`)
+	status, err := s.SessionPullRequest(sess.ID, false)
+	if err != nil || status.Number != 21 || len(status.PullRequests) != 2 || status.PullRequests[0].Number != 21 || status.PullRequests[1].Number != 20 || status.PullRequests[1].State != "merged" {
+		t.Fatalf("both pull requests: %+v, %v", status, err)
+	}
+	respond("view", `{"number":20,"title":"First","state":"MERGED","headRefName":"`+sess.WorktreeBranch+`","statusCheckRollup":[]}`)
+	if status, err = s.SelectSessionPullRequest(sess.ID, 20); err != nil || status.Number != 20 || status.Branch != sess.WorktreeBranch {
+		t.Fatalf("earlier selection: %+v, %v", status, err)
+	}
+
+	// Without a branch, the open pull request still comes first, read again from GitHub.
+	gitWorktreeFixture(t, sess.WorktreeDirectory, "switch", "--detach")
+	respond("view", `{"number":21,"title":"Second","state":"OPEN","headRefName":"follow-up","statusCheckRollup":[]}`)
+	if status, err = s.SessionPullRequest(sess.ID, false); err != nil || status.Number != 21 || status.State != "open" || len(status.PullRequests) != 2 {
+		t.Fatalf("detached head: %+v, %v", status, err)
+	}
+	s.mu.Lock()
+	links := len(s.state.Workspaces[0].Sessions[0].PullRequests)
+	s.mu.Unlock()
+	if links != 2 {
+		t.Fatalf("remembered %d pull requests", links)
 	}
 }
 
