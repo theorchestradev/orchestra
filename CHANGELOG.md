@@ -4,6 +4,18 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.37.0 — 2026-12-01
+
+### New
+
+- Gold is the default app icon. Choose Gold or Octopus in **Settings → Appearance**.
+- The PR tab remembers multiple pull requests associated with a session, including
+  earlier pull requests after merges, branch reuse and branch switches. Current
+  branch pull requests appear first, with earlier ones available in the same tab.
+- Running Pi sessions show their context usage in the status bar. Unavailable
+  readings are shown as unavailable, and compaction or conversation changes clear
+  stale readings.
+
 ## 0.36.0 — 2026-11-30
 
 ### New
