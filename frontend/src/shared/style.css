@@ -662,17 +662,39 @@ hr {
 .scratchpad-read > .markdown {
   padding: 0;
 }
-.scratchpad-read .markdown pre,
-.scratchpad-read .markdown :not(pre) > code {
+.file-view-mode {
+  flex-shrink: 0;
+}
+.file-markdown-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 28px 28px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: calc(13px * var(--ui-font-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.file-markdown-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.file-markdown-scroll > .markdown {
+  max-width: 820px;
+  padding: 0;
+}
+:is(.scratchpad-read, .file-markdown-scroll) .markdown pre,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown :not(pre) > code {
   background: var(--surface);
   border: 1px solid var(--rule);
 }
-.scratchpad-read .markdown pre,
-.scratchpad-read .markdown table {
+:is(.scratchpad-read, .file-markdown-scroll) .markdown pre,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown table {
   overflow-wrap: normal;
 }
-.scratchpad-read .markdown ul,
-.scratchpad-read .markdown ol {
+:is(.scratchpad-read, .file-markdown-scroll) .markdown ul,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown ol {
   padding-left: 22px;
 }
 .markdown li:has(> .task-mark) {
@@ -5006,7 +5028,7 @@ h2 {
 .file-line-numbers span {
   display: block;
 }
-.session-file-preview pre {
+.file-code-scroll pre {
   flex: 1;
   padding: 12px;
   margin: 0;
@@ -5014,7 +5036,7 @@ h2 {
   user-select: text;
 }
 
-.session-file-preview code {
+.file-code-scroll code {
   font: inherit;
 }
 .session-file-preview :is(.hljs-comment, .hljs-quote) {

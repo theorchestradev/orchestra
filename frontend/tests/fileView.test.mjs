@@ -5,11 +5,13 @@ import { pathToFileURL } from 'node:url'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
-test('central file view highlights source, ignores stale reads and handles missing files', async () => {
+test('central file view highlights source, renders Markdown, ignores stale reads and handles missing files', async () => {
   const dom = new JSDOM('<div id="root"></div>')
   for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
   let resolveOld,
     closed = false
+  const opened = []
+  globalThis.fileViewOpen = (url) => opened.push(url)
   globalThis.fileViewCall = async (method, id, path) => {
     assert.equal(method, 'SessionFiles')
     if (path === 'old.go')
@@ -17,6 +19,11 @@ test('central file view highlights source, ignores stale reads and handles missi
         resolveOld = resolve
       })
     if (path === 'missing.go') throw Error('File no longer exists')
+    if (path === 'docs/PLAN.md')
+      return {
+        content:
+          '# Plan\n\n- [x] Done\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n<script>alert(1)</script><img src="https://x/y.png"><iframe></iframe>\n\n[web](https://example.com/) [local](other.md)\n',
+      }
     assert.equal(id, 'session-two')
     return { content: 'package main\nfunc main() {}\n' }
   }
@@ -26,7 +33,12 @@ test('central file view highlights source, ignores stale reads and handles missi
   writeFileSync(
     dir + '/view.mjs',
     script.content
-      .replace(/import \{ call \} from ['"]\.\.\/shared\/api['"]/, 'const call = globalThis.fileViewCall')
+      .replace(
+        /import \{ call, openURL \} from ['"]\.\.\/shared\/api['"]/,
+        'const call = globalThis.fileViewCall, openURL = globalThis.fileViewOpen',
+      )
+      .replace("'../shared/markdown.js'", JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href))
+      .replace("'../shared/platform.js'", JSON.stringify(new URL('../src/shared/platform.js', import.meta.url).href))
       .replace("'../shared/syntax.js'", JSON.stringify(new URL('../src/shared/syntax.js', import.meta.url).href))
       .replace("'../shared/openIn.js'", JSON.stringify(new URL('../src/shared/openIn.js', import.meta.url).href))
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }'),
@@ -68,11 +80,39 @@ test('central file view highlights source, ignores stale reads and handles missi
     await flush()
     assert.match(document.querySelector('[role="alert"]').textContent, /File no longer exists/)
     assert.equal(document.querySelector('pre'), null)
+
+    // Code files have no Markdown toggle; Markdown files open rendered and switch to source.
+    file.value = { id: 'main', sessionID: 'session-two', path: 'main.go' }
+    await flush()
+    assert.equal(document.querySelector('[aria-label="Markdown view"]'), null)
+    file.value = { id: 'plan', sessionID: 'session-two', path: 'docs/PLAN.md' }
+    await flush()
+    const article = document.querySelector('.file-markdown-scroll .markdown')
+    assert.equal(article.querySelector('h1').textContent, 'Plan')
+    assert.ok(article.querySelector('table'))
+    assert.equal(article.querySelector('.task-mark').getAttribute('aria-checked'), 'true')
+    assert.equal(article.querySelector('script, img, iframe'), null)
+    assert.equal(document.querySelector('[aria-label="Preview"]').getAttribute('aria-pressed'), 'true')
+    article.querySelector('a[href^="https:"]').click()
+    article.querySelector('a[href="other.md"]').click()
+    assert.deepEqual(opened, ['https://example.com/'])
+    document.querySelector('[aria-label="Source"]').click()
+    await flush()
+    assert.equal(document.querySelector('.file-markdown-scroll'), null)
+    assert.match(document.querySelector('pre').textContent, /^# Plan/)
+    document
+      .querySelector('section')
+      .dispatchEvent(
+        new dom.window.KeyboardEvent('keydown', { code: 'KeyE', ctrlKey: true, metaKey: true, bubbles: true }),
+      )
+    await flush()
+    assert.ok(document.querySelector('.file-markdown-scroll'))
   } finally {
     app?.unmount()
     dom.window.close()
     rmSync(dir, { recursive: true, force: true })
     delete globalThis.fileViewCall
+    delete globalThis.fileViewOpen
     for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement']) delete globalThis[key]
   }
 })
