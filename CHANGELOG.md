@@ -4,6 +4,33 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.38.0 — 2026-12-03
+
+### New
+
+- Decks are slide presentations an agent builds beside its conversation. Create one
+  from the workspace **+** menu with **New Deck** and describe the goal and style in
+  the chat. The agent writes one HTML file per slide under `orchestra-outputs/`, and
+  the slides follow it as it writes. Edit text and formatting, move, resize, delete
+  and reorder slides with undo, present the deck full screen, and on macOS download
+  it as a PDF.
+- Documents are Markdown files an agent writes beside its conversation. Create one
+  with **New Document**; its blocks appear as the agent writes them. Edit the text in
+  place with a formatting toolbar and an outline, and download the document as
+  Markdown or as a paginated PDF. Saving rewrites only the parts you changed and
+  refuses when the agent changed the file meanwhile, so neither edit is lost.
+- Decks and documents open in Chat when the agent supports it. Agents that accept
+  neither system instructions nor a first message cannot create them. The sidebar
+  marks decks and documents.
+- Markdown files opened from Files show rendered by default, with a **Preview** /
+  **Source** toggle (⌘E). Remote media never loads, and only web and mailto links
+  open, in the external browser.
+
+### Changed
+
+- Claude's Chat runs in auto permission mode like its CLI, asks the agent's questions
+  one at a time, and can allow a tool for the rest of the session.
+
 ## 0.37.0 — 2026-12-01
 
 ### New
