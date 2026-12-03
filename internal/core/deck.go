@@ -9,46 +9,60 @@ import (
 	"strings"
 )
 
-// deckGuide is written to each new deck folder so every agent, including ones that cannot take
-// an initial prompt, can read how Orchestra renders the slides.
-const deckGuide = `# %s
+// deckContract tells the agent how Orchestra's deck view reads the slides it writes. What the
+// deck is about and how it looks is up to the user, in the conversation.
+func deckContract(folder string) string {
+	return fmt.Sprintf(`You are building a slide deck with the user in the folder %s of this repository. Orchestra shows that folder as slides beside your conversation and reloads it while files change. The user tells you in the conversation what the deck is about, who it is for and how it should look; ask before writing slides when that is unclear.
 
-Orchestra shows this folder as a slide deck beside the agent's terminal and reloads it while
-files change.
+- Write each slide as its own complete HTML document named with a two-digit order prefix: 01-title.html, 02-agenda.html, and so on. Slides appear sorted by file name, so rename files to reorder them and delete a file to remove its slide. Write nothing else in the folder.
+- Design every slide for a fixed 1920×1080 canvas with html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }. Orchestra scales slides to fit.
+- Keep each slide self-contained: inline CSS, inline SVG and data: URLs for images. Slides cannot load other files, run scripts or load web fonts, so use system font stacks. Each file must stay under 256 KB.
+- Keep one visual system across the deck: the same colors, type scale and margins on every slide.
+- Build the deck in front of the user, one file at a time. Before writing a new slide, create its file empty: Orchestra shows an empty file as a placeholder for the slide being written. Then write that slide's content, and only then move on to the next slide. Edit a slide's file in place when it changes.
+- For a whole deck, first write every slide as a quick draft with its title and key points, then refine the slides in order.
+- The user can edit, move and resize slide text in Orchestra, which saves inline style attributes such as translate and width. Read a slide's file again before changing it, and keep those styles unless asked to change them. An element with visibility: hidden was deleted by the user and keeps its space so nothing else moves; leave it hidden.
+- The user can reorder slides in Orchestra, which renames their files. List the folder again before relying on a slide's file name.`, folder)
+}
 
-- Write each slide as its own complete HTML document named with a two-digit order prefix:
-  ` + "`01-title.html`, `02-agenda.html`" + `, and so on. Slides appear sorted by file name, so
-  rename files to reorder them and delete a file to remove its slide.
-- Design every slide for a fixed 1920×1080 canvas with
-  ` + "`html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }`" + `.
-  Orchestra scales slides to fit.
-- Keep each slide self-contained: inline CSS, inline SVG and data: URLs for images. Slides
-  cannot load other files from this folder, run scripts or load web fonts, so use system font
-  stacks. Each file must stay under 256 KB.
-- Keep one visual system across the deck: the same colors, type scale and margins on every
-  slide.
-- Build the deck in front of the user, one file at a time. Before writing a new slide, create
-  its file empty: Orchestra shows an empty file as a placeholder for the slide being written.
-  Then write that slide's content, and only then move on to the next slide. Edit a slide's
-  file in place when it changes.
-- The user can edit, move and resize slide text directly in Orchestra, which saves inline
-  style attributes such as translate and width. Read a slide's file again before
-  changing it, and keep those styles unless asked to change them. An element with
-  visibility: hidden was deleted by the user and keeps its space so nothing else moves;
-  leave it hidden.
-- The user can reorder slides in Orchestra, which renames their files. List the folder again
-  before relying on a slide's file name.
-- For a whole deck, first write every slide as a quick draft with its title and key points,
-  then refine the slides in order.
-`
+// outputsFolder holds everything decks and documents write in a repository.
+const outputsFolder = "orchestra-outputs"
 
-// CreateDeck starts an agent session that builds a slide deck in a new decks/ folder of the
-// repository. The agent writes the slides; Orchestra only reads them.
-func (s *Store) CreateDeck(workspaceID, repositoryID, agent, name, topic, profileID string) (State, error) {
+// sessionContract is what a deck or document session's agent must know about Orchestra's view
+// of its files. Agents that can take extra system instructions get it there on every launch;
+// the others get it as their first message.
+func sessionContract(sess *Session) string {
+	switch {
+	case sess.Deck != "":
+		return deckContract(sess.Deck)
+	case sess.Doc != "":
+		return docContract(sess.Doc)
+	}
+	return ""
+}
+
+// outputAgent checks that agent can receive the contract, and returns the first message that
+// carries it when the agent has no system instructions.
+func outputAgent(agent, kind string) (prompt bool, err error) {
+	spec := agentSpecs[agent]
+	switch {
+	case agent == terminalAgent || spec == nil:
+		return false, fmt.Errorf("Choose an agent to write the %s.", kind)
+	case spec.SystemPrompt != nil:
+		return false, nil
+	case spec.NoInitialPrompt:
+		return false, fmt.Errorf("%s cannot write a %s in Orchestra. Choose another agent.", spec.Name, kind)
+	}
+	return true, nil
+}
+
+// CreateDeck starts an agent session that builds a slide deck in a new
+// orchestra-outputs/decks/ folder of the repository. The agent writes the slides; Orchestra only reads them.
+func (s *Store) CreateDeck(workspaceID, repositoryID, agent, name, profileID string) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if agent == terminalAgent {
-		return State{}, errors.New("Choose an agent to build the deck.")
+	firstMessage, err := outputAgent(agent, "deck")
+	if err != nil {
+		return State{}, err
 	}
 	if name = clampSessionName(name); name == "" {
 		return State{}, errors.New("Name the deck.")
@@ -65,25 +79,22 @@ func (s *Store) CreateDeck(workspaceID, repositoryID, agent, name, topic, profil
 	if slug == "" {
 		slug = "deck"
 	}
-	folder := "decks/" + slug
+	folder := outputsFolder + "/decks/" + slug
 	for n := 2; ; n++ {
 		if _, err := os.Stat(filepath.Join(repo.Directory, folder)); errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		folder = fmt.Sprintf("decks/%s-%d", slug, n)
+		folder = fmt.Sprintf("%s/decks/%s-%d", outputsFolder, slug, n)
 	}
 	directory := filepath.Join(repo.Directory, folder)
 	if err = os.MkdirAll(directory, 0o755); err != nil {
 		return State{}, err
 	}
-	if err = os.WriteFile(filepath.Join(directory, "DECK.md"), []byte(fmt.Sprintf(deckGuide, name)), 0o644); err != nil {
-		return State{}, err
-	}
 	prompt := ""
-	if spec := agentSpecs[agent]; spec == nil || !spec.NoInitialPrompt {
-		prompt = deckPrompt(folder, topic)
+	if firstMessage {
+		prompt = deckContract(folder)
 	}
-	state, err := s.createSessionLocked(p.ID, repo.ID, agent, name, prompt, false, nil, "", "", profileID, "", "", "", true)
+	state, err := s.createSessionLocked(p.ID, repo.ID, agent, name, prompt, false, nil, "", "", profileID, "", "", "", true, chatOrCLI(agent))
 	if err != nil {
 		os.RemoveAll(directory)
 		return State{}, err
@@ -96,14 +107,6 @@ func (s *Store) CreateDeck(workspaceID, repositoryID, agent, name, topic, profil
 	}
 	s.changedLocked()
 	return s.snapshotLocked(), nil
-}
-
-func deckPrompt(folder, topic string) string {
-	prompt := fmt.Sprintf("We are building a slide deck together in %s. Read %s/DECK.md and follow its slide format and workflow; Orchestra shows each slide beside this terminal as soon as you write its file.", folder, folder)
-	if topic = strings.TrimSpace(topic); topic != "" {
-		return prompt + " The deck: " + topic
-	}
-	return prompt + " Ask me what the deck is about and who it is for before writing slides."
 }
 
 // DeckSlides reads a deck's written slides in the order the deck view shows them, skipping

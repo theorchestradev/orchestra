@@ -621,6 +621,13 @@ func (a *App) RespondChat(id, messageID, value string, allow, cancelled bool) er
 	}
 	return a.store.RespondChat(id, messageID, value, allow, cancelled)
 }
+// AllowChatForSession allows a chat permission request and its tool for the rest of the chat.
+func (a *App) AllowChatForSession(id, messageID string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.AllowChatForSession(id, messageID)
+}
 func (a *App) SetSessionMode(id, mode string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
@@ -954,11 +961,11 @@ func (a *App) SessionBranch(id string) (string, error) {
 }
 
 // CreateDeck starts an agent session that builds a slide deck in the repository.
-func (a *App) CreateDeck(workspace, repository, agent, name, topic, profileID string) (core.State, error) {
+func (a *App) CreateDeck(workspace, repository, agent, name, profileID string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
-	return a.store.CreateDeck(workspace, repository, agent, name, topic, profileID)
+	return a.store.CreateDeck(workspace, repository, agent, name, profileID)
 }
 
 // ExportDeckPDF asks where to save the deck and prints its slides there. An empty path means
@@ -1008,11 +1015,69 @@ func (a *App) ReorderDeck(id string, names []string) ([]string, error) {
 }
 
 // CreateDoc starts an agent session that writes a Markdown document in the repository.
-func (a *App) CreateDoc(workspace, repository, agent, name, topic, profileID string) (core.State, error) {
+func (a *App) CreateDoc(workspace, repository, agent, name, profileID string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
-	return a.store.CreateDoc(workspace, repository, agent, name, topic, profileID)
+	return a.store.CreateDoc(workspace, repository, agent, name, profileID)
+}
+
+// ExportDoc asks where to save the document's Markdown file and copies it there. An empty path
+// means the user cancelled.
+func (a *App) ExportDoc(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	file, content, err := a.store.DocContent(id)
+	if err != nil {
+		return "", err
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Document as Markdown",
+		DefaultFilename: file,
+		Filters:         []runtime.FileFilter{{DisplayName: "Markdown", Pattern: "*.md"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if ext := strings.ToLower(filepath.Ext(path)); ext != ".md" && ext != ".markdown" {
+		path += ".md"
+	}
+	if err = os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportDocPDF asks where to save the document as a PDF and prints html, the document as the doc
+// view renders it, there. An empty path means the user cancelled.
+func (a *App) ExportDocPDF(id, html string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	file, _, err := a.store.DocContent(id)
+	if err != nil {
+		return "", err
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Document as PDF",
+		DefaultFilename: strings.TrimSuffix(file, filepath.Ext(file)) + ".pdf",
+		Filters:         []runtime.FileFilter{{DisplayName: "PDF", Pattern: "*.pdf"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		path += ".pdf"
+	}
+	// A PDF from an earlier download would hide a failed print.
+	if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err = deckpdf.Document(html, path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // WriteDoc saves the document the user edited, unless it changed since previous was read.

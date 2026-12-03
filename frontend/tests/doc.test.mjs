@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import createDOMPurify from 'dompurify'
 import { JSDOM } from 'jsdom'
-import { changedBlock, clampDocSplit, docBlocks, docMarkdown } from '../src/shared/doc.js'
+import { changedBlock, changedRange, clampDocSplit, docPrintHTML, docBlocks, docMarkdown } from '../src/shared/doc.js'
 
 const { window } = new JSDOM('')
 const purifier = createDOMPurify(window)
@@ -96,4 +96,22 @@ test('highlights fenced code and keeps its fence when edited', () => {
   root.querySelector('.hljs-keyword').textContent = 'fn'
   assert.equal(docMarkdown(root, new Map()), '```go\nfn main() {}\n```\n')
   assert.match(docBlocks('```nope\n<b>x</b>\n```\n', purifier)[0].html, /class="hljs language-nope">&lt;b&gt;x/)
+})
+
+test('changedRange spans the blocks the agent added or changed', () => {
+  const before = docBlocks('# T\n\nA\n\nZ\n', purifier)
+  assert.equal(changedRange([], before), null)
+  assert.equal(changedRange(before, before), null)
+  assert.deepEqual(changedRange(before, docBlocks('# T\n\nA\n\nB\n\nC\n\nZ\n', purifier)), { start: 2, end: 4 })
+  assert.deepEqual(changedRange(before, docBlocks('# T\n\nA!\n\nZ\n', purifier)), { start: 1, end: 2 })
+  assert.deepEqual(changedRange(before, docBlocks('# T\n\nA\n\nZ\n\nEnd\n', purifier)), { start: 3, end: 4 })
+  // Only removing blocks leaves nothing to show being written.
+  assert.equal(changedRange(before, docBlocks('# T\n\nZ\n', purifier)), null)
+})
+
+test('docPrintHTML prints the rendered blocks under an escaped title', () => {
+  const html = docPrintHTML('Q&A <draft>', docBlocks('# Title\n\n- [x] Done\n', purifier))
+  assert.match(html, /<title>Q&amp;A &lt;draft&gt;<\/title>/)
+  assert.match(html, /<h1[^>]*>Title<\/h1>/)
+  assert.match(html, /task-mark[^>]*aria-checked="true"/)
 })

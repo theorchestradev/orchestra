@@ -10,6 +10,7 @@ var piEfforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "ma
 // Pi reports status and context usage and forwards Inbox replies through PiStatusExtension.js.
 var piAgent = &agentSpec{
 	ID: "pi", Name: "Pi", Executable: "pi", SkillKey: "pi",
+	SystemPrompt: quotedFlag("--append-system-prompt"),
 	Command: func(l launch) string {
 		id := l.Resume
 		sessionFlag := " --session-id "

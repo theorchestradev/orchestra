@@ -9,8 +9,9 @@ var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 var claudeAgent = &agentSpec{
 	ID: "claude", Name: "Claude Code", Executable: "claude", SkillKey: "claude-code",
-	Command:  func(l launch) string { return claudeCommand(l, "auto") },
-	PresetID: true,
+	SystemPrompt: quotedFlag("--append-system-prompt"),
+	Command:      func(l launch) string { return claudeCommand(l, "auto") },
+	PresetID:     true,
 	// Claude Code keeps no transcript for a conversation that never received a prompt, or
 	// one it cleaned up, so --resume can fail for an ID Orchestra preset.
 	ResumeFailed: regexp.MustCompile(`No conversation found with session ID`),

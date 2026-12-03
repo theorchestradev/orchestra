@@ -36,6 +36,9 @@ type agentSpec struct {
 	Command func(l launch) string
 	// NoInitialPrompt means the CLI has no reviewed way to seed its interactive UI.
 	NoInitialPrompt bool
+	// SystemPrompt renders the flags that add instructions to the agent's system prompt, for
+	// CLIs that can; Orchestra passes a deck or document's contract this way on every launch.
+	SystemPrompt func(text string) string
 	// Prepare adjusts the launch environment, before Command runs in it.
 	Prepare func(s *Store, sess *Session, t *TerminalSession, env map[string]string) error
 	// OverrideEnv are prepared values that must override shell rc files even when

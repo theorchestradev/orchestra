@@ -7,6 +7,7 @@ import (
 
 var droidAgent = &agentSpec{
 	ID: "droid", Name: "Factory Droid", Executable: "droid", SkillKey: "droid",
+	SystemPrompt: quotedFlag("--append-system-prompt"),
 	Command: func(l launch) string {
 		return l.command("droid --settings "+shellQuote(filepath.Join(l.Dir, l.Session.ID+"-droid-settings.json")), "--resume", "--")
 	},

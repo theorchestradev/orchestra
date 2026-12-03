@@ -5,19 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // maxDocSize matches what SessionFiles previews, so the doc view can always read what it saves.
 const maxDocSize = 256 * 1024
 
 // CreateDoc starts an agent session that writes a Markdown document in a new file under the
-// repository's docs/ folder. The agent writes the document; the user edits it beside the terminal.
-func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, topic, profileID string) (State, error) {
+// repository's orchestra-outputs/docs/ folder. The agent writes the document; the user edits it beside the terminal.
+func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, profileID string) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if agent == terminalAgent {
-		return State{}, errors.New("Choose an agent to write the document.")
+	firstMessage, err := outputAgent(agent, "document")
+	if err != nil {
+		return State{}, err
 	}
 	if name = clampSessionName(name); name == "" {
 		return State{}, errors.New("Name the document.")
@@ -34,12 +34,12 @@ func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, topic, profile
 	if slug == "" {
 		slug = "document"
 	}
-	file := "docs/" + slug + ".md"
+	file := outputsFolder + "/docs/" + slug + ".md"
 	for n := 2; ; n++ {
 		if _, err := os.Stat(filepath.Join(repo.Directory, file)); errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		file = fmt.Sprintf("docs/%s-%d.md", slug, n)
+		file = fmt.Sprintf("%s/docs/%s-%d.md", outputsFolder, slug, n)
 	}
 	path := filepath.Join(repo.Directory, file)
 	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -59,10 +59,10 @@ func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, topic, profile
 		return State{}, err
 	}
 	prompt := ""
-	if spec := agentSpecs[agent]; spec == nil || !spec.NoInitialPrompt {
-		prompt = docPrompt(file, topic)
+	if firstMessage {
+		prompt = docContract(file)
 	}
-	state, err := s.createSessionLocked(p.ID, repo.ID, agent, name, prompt, false, nil, "", "", profileID, "", "", "", true)
+	state, err := s.createSessionLocked(p.ID, repo.ID, agent, name, prompt, false, nil, "", "", profileID, "", "", "", true, chatOrCLI(agent))
 	if err != nil {
 		os.Remove(path)
 		return State{}, err
@@ -77,12 +77,41 @@ func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, topic, profile
 	return s.snapshotLocked(), nil
 }
 
-func docPrompt(file, topic string) string {
-	prompt := fmt.Sprintf("We are writing a document together in %s, a Markdown file that Orchestra shows beside this terminal and reloads while it changes. Keep it GitHub Flavored Markdown without HTML or front matter, starting with its # title. Write the outline first, one ## heading per section, then fill in the sections in order, saving the file after each one so I can follow along. I may edit the file in Orchestra while you work, so read it again before changing it, and keep my edits unless I ask otherwise.", file)
-	if topic = strings.TrimSpace(topic); topic != "" {
-		return prompt + " The document: " + topic
+// docContract tells the agent how Orchestra's document view reads the file it writes. What the
+// document says is up to the user, in the conversation.
+func docContract(file string) string {
+	return fmt.Sprintf(`You are writing a document with the user in %s, a Markdown file of this repository. Orchestra shows it beside your conversation, where the user can edit it too, and reloads it while it changes. The user tells you in the conversation what the document is about, who it is for and how it should read; ask before writing when that is unclear.
+
+- Keep the file GitHub Flavored Markdown without HTML or front matter, starting with its # title. Write the document only in this file.
+- Write the outline first, one ## heading per section, then fill in the sections in order, saving the file after each one so the user can follow along.
+- The user may edit the file in Orchestra while you work. Read it again before changing it, and keep the user's edits unless asked otherwise.`, file)
+}
+
+// DocContent reads a document session's Markdown file for downloading it.
+func (s *Store) DocContent(id string) (file, content string, err error) {
+	s.mu.Lock()
+	_, sess, repo, err := s.sessionRepositoryLocked(id)
+	if err != nil {
+		s.mu.Unlock()
+		return "", "", err
 	}
-	return prompt + " Ask me what the document is about and who it is for before writing it."
+	doc, repository, worktree := sess.Doc, repo.Directory, sess.WorktreeDirectory
+	s.mu.Unlock()
+	if doc == "" {
+		return "", "", errors.New("This session is not a document.")
+	}
+	root, err := sessionFolder(repository, worktree)
+	if err != nil {
+		return "", "", err
+	}
+	current, err := readSessionFiles(root, doc)
+	if err != nil {
+		return "", "", err
+	}
+	if current.Message != "" {
+		return "", "", errors.New(current.Message)
+	}
+	return filepath.Base(doc), current.Content, nil
 }
 
 // WriteDoc saves the document the user edited in the doc view. previous is the content the edit

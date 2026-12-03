@@ -1,7 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { call } from '../shared/api'
-import { changedBlock, clampDocSplit, docBlocks, docMarkdown, maxDocSplit, minDocSplit } from '../shared/doc.js'
+import {
+  changedRange,
+  clampDocSplit,
+  docPrintHTML,
+  docBlocks,
+  docMarkdown,
+  maxDocSplit,
+  minDocSplit,
+} from '../shared/doc.js'
 import Icon from './Icon.vue'
 // split is the terminal's share of the row; the document takes the rest. agent names the
 // session's agent on the block it wrote last.
@@ -63,6 +71,7 @@ function restoreCaret(position) {
 // Each block gets its own wrapper, remembered with the HTML it was rendered with, so saving
 // keeps the Markdown of every block the user did not touch.
 function render(next) {
+  finishStream()
   const position = document.activeElement === editor.value ? caret() : null
   original = new Map()
   editor.value.replaceChildren(
@@ -92,23 +101,86 @@ async function refresh() {
     // Unsaved edits win until they are saved; a save against an older file is refused.
     if (file.message || file.content === source || dirty || saving) return
     const next = docBlocks(file.content)
-    const changed = source === null ? -1 : changedBlock(blocks.value, next)
+    const changed = source === null ? null : changedRange(blocks.value, next)
     source = file.content
     blocks.value = next
     await nextTick()
     render(next)
-    // Follow the agent: mark the block it just wrote and keep it in view.
-    if (changed >= 0) {
-      const element = editor.value.children[changed]
-      element?.classList.add('doc-agent')
-      element?.setAttribute('data-agent', props.agent)
-      if (document.activeElement !== editor.value) element?.scrollIntoView({ block: 'nearest' })
-    }
+    if (changed) streamBlocks(changed.start, changed.end)
   } catch (e) {
     if (id === request) error.value = String(e)
   } finally {
     if (id === request) loaded.value = true
   }
+}
+// Follow the agent: the blocks it wrote appear as if typed, with its name on the block being
+// written, and keep in view. The text is restored exactly, so saving sees untouched blocks.
+let stream = null
+function markWriting(block) {
+  stream.marked?.classList.remove('doc-agent')
+  stream.marked?.removeAttribute('data-agent')
+  stream.marked = block
+  block.classList.remove('doc-pending')
+  block.classList.add('doc-agent')
+  block.setAttribute('data-agent', props.agent)
+  if (document.activeElement !== editor.value) block.scrollIntoView({ block: 'nearest' })
+}
+function streamBlocks(start, end) {
+  const queue = [...editor.value.children].slice(start, end).map((block) => {
+    const nodes = []
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    for (let node; (node = walker.nextNode());) nodes.push({ node, text: node.data })
+    return { block, nodes }
+  })
+  if (!queue.length) return
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (document.activeElement !== editor.value) queue[0].block.scrollIntoView({ block: 'nearest' })
+    return
+  }
+  const total = queue.reduce((sum, item) => sum + item.nodes.reduce((n, { text }) => n + text.length, 0), 0)
+  // Long writes still finish within a few seconds.
+  const rate = Math.max(600, total / 2.5)
+  for (const item of queue) {
+    item.block.classList.add('doc-pending')
+    for (const entry of item.nodes) entry.node.data = ''
+  }
+  stream = { queue, frame: 0, marked: null }
+  let block = 0,
+    node = 0,
+    last = performance.now()
+  const tick = (now) => {
+    let budget = Math.max(1, Math.round(((now - last) * rate) / 1000))
+    last = now
+    while (budget > 0 && block < queue.length) {
+      const item = queue[block]
+      if (stream.marked !== item.block) markWriting(item.block)
+      const entry = item.nodes[node]
+      if (!entry) {
+        block++
+        node = 0
+        continue
+      }
+      const shown = Math.min(entry.text.length, entry.node.data.length + budget)
+      budget -= shown - entry.node.data.length
+      entry.node.data = entry.text.slice(0, shown)
+      if (shown === entry.text.length) node++
+    }
+    if (block >= queue.length) finishStream()
+    else stream.frame = requestAnimationFrame(tick)
+  }
+  stream.frame = requestAnimationFrame(tick)
+}
+// Showing everything at once, also before the user edits, so an edit never meets partial text.
+function finishStream() {
+  if (!stream) return
+  cancelAnimationFrame(stream.frame)
+  for (const item of stream.queue) {
+    item.block.classList.remove('doc-pending')
+    for (const entry of item.nodes) entry.node.data = entry.text
+  }
+  stream.marked?.classList.remove('doc-agent')
+  stream.marked?.removeAttribute('data-agent')
+  stream = null
 }
 function schedule() {
   clearTimeout(pollTimer)
@@ -133,7 +205,24 @@ function edited() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(save, 600)
 }
+// The download copies the file after saving any edit still waiting, through the app's save dialog.
+const exporting = ref(false)
+async function download(pdf = false) {
+  exporting.value = true
+  try {
+    await save()
+    const path = pdf
+      ? await call('ExportDocPDF', props.session.id, docPrintHTML(props.session.name, blocks.value))
+      : await call('ExportDoc', props.session.id)
+    if (path) status.value = 'Saved ' + path.split('/').pop()
+  } catch (e) {
+    emit('error', String(e))
+  } finally {
+    exporting.value = false
+  }
+}
 async function save() {
+  finishStream()
   clearTimeout(saveTimer)
   if (!dirty || saving || !editor.value) return saving
   dirty = false
@@ -259,6 +348,7 @@ function resizeKeys(event) {
   emit('resized')
 }
 onBeforeUnmount(() => {
+  finishStream()
   save()
   request++
   clearTimeout(pollTimer)
@@ -271,7 +361,7 @@ onBeforeUnmount(() => {
       class="diff-resizer"
       role="separator"
       tabindex="0"
-      aria-label="Resize terminal and document"
+      aria-label="Resize conversation and document"
       aria-orientation="vertical"
       :aria-valuenow="Math.round(split * 100)"
       :aria-valuemin="minDocSplit * 100"
@@ -294,7 +384,23 @@ onBeforeUnmount(() => {
       <h2 class="truncate">{{ session.name }}</h2>
       <span class="muted caption truncate" :title="session.doc">{{ session.doc }}</span>
       <span class="spacer" />
-      <span class="muted caption" role="status">{{ status }}</span>
+      <span class="muted caption truncate" role="status">{{ status }}</span>
+      <button
+        class="standard-button doc-download"
+        :disabled="exporting || Boolean(error || message)"
+        title="Download the document as a Markdown file"
+        @click="download()"
+      >
+        <Icon name="arrow.down.circle" :size="13" />Download MD
+      </button>
+      <button
+        class="standard-button doc-download"
+        :disabled="exporting || Boolean(error || message)"
+        title="Download the document as a PDF"
+        @click="download(true)"
+      >
+        <Icon name="arrow.down.circle" :size="13" />Download PDF
+      </button>
     </header>
     <div v-if="error" class="diff-empty" role="alert">
       <p>{{ error }}</p>
@@ -326,6 +432,8 @@ onBeforeUnmount(() => {
           aria-multiline="true"
           :aria-label="session.name"
           spellcheck="true"
+          @beforeinput="finishStream"
+          @pointerdown="finishStream"
           @input="edited"
           @blur="save"
           @paste="paste"

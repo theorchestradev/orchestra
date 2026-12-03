@@ -82,3 +82,90 @@ char *orchestraDeckPDF(const char **pages, int count, int width, int height, con
         return strdup("Printing the deck took too long.");
     return failure ? strdup(failure.UTF8String) : NULL;
 }
+
+// Loads the document in an offscreen window, since WebKit prints blank pages without one, then
+// prints it to a PDF file through the print system so the text breaks across pages.
+@interface OrchestraDocumentPrinter : NSObject <WKNavigationDelegate>
+@property(nonatomic, strong) NSWindow *window;
+@property(nonatomic, strong) WKWebView *view;
+@property(nonatomic, copy) NSString *path;
+@property(nonatomic, copy) void (^finish)(NSString *error);
+@end
+
+@implementation OrchestraDocumentPrinter
+- (void)start:(NSString *)html {
+    NSRect rect = NSMakeRect(-10000, -10000, 794, 1123);
+    self.window = [[NSWindow alloc] initWithContentRect:rect
+                                              styleMask:NSWindowStyleMaskBorderless
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    self.window.releasedWhenClosed = NO;
+    self.view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, rect.size.width, rect.size.height)
+                                   configuration:[[WKWebViewConfiguration alloc] init]];
+    self.view.navigationDelegate = self;
+    self.window.contentView = self.view;
+    [self.view loadHTMLString:html baseURL:nil];
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSPrintInfo *info = [[NSPrintInfo alloc] initWithDictionary:@{
+            NSPrintJobDisposition : NSPrintSaveJob,
+            NSPrintJobSavingURL : [NSURL fileURLWithPath:self.path],
+        }];
+        info.paperSize = NSMakeSize(595, 842);
+        info.topMargin = info.bottomMargin = 54;
+        info.leftMargin = info.rightMargin = 54;
+        info.horizontalPagination = NSPrintingPaginationModeFit;
+        info.verticalPagination = NSPrintingPaginationModeAutomatic;
+        info.verticallyCentered = NO;
+        NSPrintOperation *operation = [webView printOperationWithPrintInfo:info];
+        operation.showsPrintPanel = NO;
+        operation.showsProgressPanel = NO;
+        operation.view.frame = webView.bounds;
+        [operation runOperationModalForWindow:self.window
+                                     delegate:self
+                               didRunSelector:@selector(printOperationDidRun:success:contextInfo:)
+                                  contextInfo:NULL];
+    });
+}
+- (void)printOperationDidRun:(NSPrintOperation *)operation success:(BOOL)success contextInfo:(void *)contextInfo {
+    self.finish(success ? nil : @"The document could not be printed.");
+}
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    self.finish(error.localizedDescription);
+}
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    self.finish(error.localizedDescription);
+}
+@end
+
+char *orchestraDocumentPDF(const char *html, const char *path) {
+    NSString *page = [NSString stringWithUTF8String:html] ?: @"";
+    NSString *target = [NSString stringWithUTF8String:path];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSString *failure = nil;
+    __block OrchestraDocumentPrinter *printer = nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        printer = [[OrchestraDocumentPrinter alloc] init];
+        printer.path = target;
+        __block BOOL finished = NO;
+        printer.finish = ^(NSString *error) {
+            if (finished) return;
+            finished = YES;
+            if (!error && ![[NSFileManager defaultManager] fileExistsAtPath:target]) error = @"The PDF could not be saved.";
+            failure = error;
+            // The print operation calls back from inside the printer, so it is released afterwards.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                printer.view.navigationDelegate = nil;
+                [printer.window close];
+                printer.finish = nil;
+                printer = nil;
+                dispatch_semaphore_signal(done);
+            });
+        };
+        [printer start:page];
+    });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(180 * NSEC_PER_SEC))) != 0)
+        return strdup("Printing the document took too long.");
+    return failure ? strdup(failure.UTF8String) : NULL;
+}

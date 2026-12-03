@@ -43,6 +43,17 @@ export function changedBlock(previous, next) {
   return next.findIndex((block, i) => previous[i]?.raw !== block.raw)
 }
 
+// The blocks of next that differ from previous, as [start, end), so the view can show what the
+// agent wrote; null when nothing was added or changed.
+export function changedRange(previous, next) {
+  const start = changedBlock(previous, next)
+  if (start < 0) return null
+  let p = previous.length,
+    n = next.length
+  while (n > start && p > start && previous[p - 1].raw === next[n - 1].raw) (p--, n--)
+  return n > start ? { start, end: n } : null
+}
+
 // The Markdown for the editor's content. original maps each untouched block element to the
 // HTML it was rendered with and its source; every other block is converted from the page.
 export function docMarkdown(root, original, definitions = []) {
@@ -202,3 +213,26 @@ function inline(node) {
 
 // Typed characters that Markdown would read as markup stay literal.
 const escape = (text) => text.replace(/[\u00a0\u0000]/g, ' ').replace(/([\\`*_[\]<])/g, '\\$1')
+
+// A standalone page for printing the document to PDF: light paper whatever the app's theme, and
+// headings, code and quotes kept together across page breaks.
+export function docPrintHTML(title, blocks) {
+  const escaped = String(title).replace(
+    /[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+  )
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped}</title><style>
+body { margin: 0; color: #1d1d1f; background: white; font: 11pt/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.4em 0 0.5em; break-after: avoid; }
+h1 { font-size: 22pt; margin-top: 0; } h2 { font-size: 16pt; } h3 { font-size: 13pt; }
+p, ul, ol, blockquote, pre, table { margin: 0 0 0.8em; }
+pre, blockquote, table, img, li { break-inside: avoid; }
+code { font: 9.5pt ui-monospace, Menlo, monospace; background: #f2f2f4; border-radius: 3px; padding: 0.1em 0.3em; }
+pre { background: #f2f2f4; border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; }
+pre code { background: none; padding: 0; }
+blockquote { border-left: 3px solid #c7c7cc; padding-left: 12px; color: #48484a; }
+table { border-collapse: collapse; } th, td { border: 1px solid #d1d1d6; padding: 4px 8px; text-align: left; }
+img { max-width: 100%; } a { color: #0a5bd6; } hr { border: 0; border-top: 1px solid #d1d1d6; }
+.task-mark::before { content: '☐ '; } .task-mark[aria-checked='true']::before { content: '☑ '; }
+</style></head><body>${blocks.map((block) => block.html).join('\n')}</body></html>`
+}

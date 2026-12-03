@@ -175,11 +175,9 @@ const scratchpadView = ref(null),
   initializingGit = ref(false),
   gitInitialized = ref(false),
   offerGitInit = ref(false),
-  // New Deck's name and optional description for the agent's first turn.
+  // New Deck and New Document only need a name; the user describes the rest in the conversation.
   deckName = ref(''),
-  deckTopic = ref(''),
-  docName = ref(''),
-  docTopic = ref('')
+  docName = ref('')
 const activeSessionCount = computed(
   () => appState.value.workspaces.flatMap((p) => p.sessions).filter((s) => s.running).length,
 )
@@ -194,6 +192,8 @@ const defaultSessionAgent = computed(() => workspaceAgent(modalWorkspace.value, 
 const sessionAgents = computed(() =>
   [...agents].sort((a, b) => Number(b.id === defaultSessionAgent.value) - Number(a.id === defaultSessionAgent.value)),
 )
+// Decks and documents need an agent that receives Orchestra's instructions when it starts.
+const outputAgents = computed(() => sessionAgents.value.filter((agent) => agent.initialPrompt !== false))
 const scratchpadWorkspaceID = ref('')
 const scratchpadWorkspace = computed(() => appState.value.workspaces.find((p) => p.id === scratchpadWorkspaceID.value))
 const removalWorkspaceID = ref('')
@@ -439,17 +439,17 @@ function openModal(kind, p = workspace.value, initialCommand = '') {
   }
   if (kind === 'doc') {
     if (p) sessionWorkspaceID.value = p.id
-    sessionAgent.value = sessionAgents.value[0].id
+    sessionAgent.value = outputAgents.value[0].id
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
-    docName.value = docTopic.value = ''
+    docName.value = ''
   }
   if (kind === 'deck') {
     if (p) sessionWorkspaceID.value = p.id
-    sessionAgent.value = sessionAgents.value[0].id
+    sessionAgent.value = outputAgents.value[0].id
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
-    deckName.value = deckTopic.value = ''
+    deckName.value = ''
   }
 }
 // Worktrees, branches and Git initialization belong to the chosen repository.
@@ -812,7 +812,6 @@ async function createDoc() {
         sessionRepositoryID.value,
         sessionAgent.value,
         docName.value,
-        docTopic.value,
         sessionProfileID.value,
       ),
     )
@@ -834,7 +833,6 @@ async function createDeck() {
         sessionRepositoryID.value,
         sessionAgent.value,
         deckName.value,
-        deckTopic.value,
         sessionProfileID.value,
       ),
     )
@@ -1674,7 +1672,16 @@ onBeforeUnmount(() => {
                             >{{ sessionProfile(appState.profiles, p, sess).symbol }}</span
                           ></span
                         ><span class="session-name"
-                          ><span>{{ sess.name }}</span
+                          ><span
+                            ><Icon
+                              v-if="sess.deck || sess.doc"
+                              class="session-kind"
+                              :name="sess.deck ? 'presentation' : 'doc.text'"
+                              :size="12"
+                            /><span v-if="sess.deck || sess.doc" class="visually-hidden">{{
+                              sess.deck ? 'Deck: ' : 'Document: '
+                            }}</span
+                            >{{ sess.name }}</span
                           ><span v-if="!sess.restored && sess.exitMessage" class="visually-hidden">, ended</span
                           ><small v-if="sess.restored">{{
                             !sess.hasLaunched || isTerminal(sess)
@@ -1958,7 +1965,8 @@ onBeforeUnmount(() => {
               </div>
               <div class="terminal-row">
                 <div class="terminal-stack">
-                  <div class="session-tools">
+                  <!-- Deck and document sessions stay in Chat beside their view. -->
+                  <div v-if="!(sess.interfaceMode === 'chat' && (sess.deck || sess.doc))" class="session-tools">
                     <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
                       v-if="!preferences.hideOpenInButton"
                       :apps="openInApps"
@@ -1972,6 +1980,7 @@ onBeforeUnmount(() => {
                     v-if="sess.interfaceMode === 'chat'"
                     :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
                     :session="sess"
+                    :notice="!sess.deck && !sess.doc"
                     :appearance="shownPreferences.appearance"
                     :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
                     @error="error = $event"
@@ -2715,9 +2724,14 @@ onBeforeUnmount(() => {
       ><form class="session-dialog doc-dialog" @submit.prevent="createDoc">
         <h2>New Document</h2>
         <div>
-          <p>The agent writes a Markdown document that appears beside its terminal, where you can edit it too.</p>
+          <p>
+            The agent writes a Markdown document that appears beside your conversation with it, where you can edit it
+            too.
+          </p>
           <p class="muted caption workspace-path">
-            {{ repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory }}/docs
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/docs
           </p>
         </div>
         <div class="setting-row session-profile">
@@ -2730,17 +2744,6 @@ onBeforeUnmount(() => {
             placeholder="Editor RFC"
             autocomplete="off"
             autofocus
-          />
-        </div>
-        <div class="setting-row session-profile">
-          <label for="doc-topic">About</label>
-          <textarea
-            id="doc-topic"
-            v-model="docTopic"
-            class="session-branch"
-            rows="3"
-            :disabled="busy"
-            placeholder="Optional. Otherwise the agent asks."
           />
         </div>
         <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
@@ -2758,7 +2761,7 @@ onBeforeUnmount(() => {
           <div class="theme-select session-agent">
             <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
             <select id="doc-agent" v-model="sessionAgent" :disabled="busy">
-              <option v-for="agent in sessionAgents" :key="agent.id" :value="agent.id">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
                 {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
               </option></select
             ><Icon name="chevron.up.chevron.down" :size="10" />
@@ -2788,9 +2791,11 @@ onBeforeUnmount(() => {
       ><form class="session-dialog" @submit.prevent="createDeck">
         <h2>New Deck</h2>
         <div>
-          <p>The agent writes one HTML file per slide, and the slides appear beside its terminal.</p>
+          <p>The agent writes one HTML file per slide, and the slides appear beside your conversation with it.</p>
           <p class="muted caption workspace-path">
-            {{ repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory }}/decks
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/decks
           </p>
         </div>
         <div class="setting-row session-profile">
@@ -2803,17 +2808,6 @@ onBeforeUnmount(() => {
             placeholder="Quarterly Review"
             autocomplete="off"
             autofocus
-          />
-        </div>
-        <div class="setting-row session-profile deck-topic">
-          <label for="deck-topic">About</label>
-          <textarea
-            id="deck-topic"
-            v-model="deckTopic"
-            class="session-branch"
-            rows="3"
-            :disabled="busy"
-            placeholder="Optional. Otherwise the agent asks."
           />
         </div>
         <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
@@ -2831,7 +2825,7 @@ onBeforeUnmount(() => {
           <div class="theme-select session-agent">
             <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
             <select id="deck-agent" v-model="sessionAgent" :disabled="busy">
-              <option v-for="agent in sessionAgents" :key="agent.id" :value="agent.id">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
                 {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
               </option></select
             ><Icon name="chevron.up.chevron.down" :size="10" />

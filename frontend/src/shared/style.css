@@ -451,6 +451,11 @@ hr {
   overflow: hidden;
   white-space: nowrap;
 }
+/* Decks and documents show what they make before their name. */
+.session-kind {
+  margin: -2px 5px 0 0;
+  color: var(--muted);
+}
 .session-name small {
   font-size: calc(11px * var(--ui-font-scale, 1));
   color: var(--muted);
@@ -5560,6 +5565,11 @@ input::placeholder {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Like the terminal it replaces, the conversation scrolls without a visible scrollbar. */
+  scrollbar-width: none;
+}
+.chat-scroll::-webkit-scrollbar {
+  display: none;
 }
 .chat-empty {
   padding: 60px 24px 24px;
@@ -5637,6 +5647,7 @@ input::placeholder {
 }
 .chat-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 10px;
@@ -5795,11 +5806,63 @@ input::placeholder {
   padding: 0 14px;
   border-bottom: 1px solid var(--rule);
 }
-.deck-download {
+.deck-download,
+.doc-download {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: none;
+}
+/* A presentation is shown on a black backdrop, like a projector, whatever the theme. */
+.deck-presenter {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: black;
+  cursor: none;
+  outline: none;
+}
+.deck-presenter:hover {
+  cursor: default;
+}
+.deck-presented {
+  border-radius: 0;
+  box-shadow: none;
+}
+.deck-presented iframe {
+  pointer-events: none;
+}
+.deck-presenter-count,
+.deck-presenter-close {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.2s;
+  color: white;
+  background: rgb(0 0 0 / 0.55);
+  border-radius: 6px;
+}
+.deck-presenter-count {
+  right: 16px;
+  bottom: 14px;
+  padding: 3px 8px;
+}
+.deck-presenter-close {
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  padding: 6px;
+  border: 0;
+}
+.deck-presenter:hover .deck-presenter-count,
+.deck-presenter:hover .deck-presenter-close,
+.deck-presenter-close:focus-visible {
+  opacity: 1;
+}
+.deck-presenter-close:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .deck-header h2 {
   font-size: 12px;
@@ -5959,13 +6022,6 @@ input::placeholder {
 .deck-stage:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-.modal .deck-topic textarea {
-  height: auto;
-  padding: 6px 10px;
-  resize: none;
-  font: inherit;
-  font-size: 12px;
 }
 /* The stage's slide editor: outlines, handles and the formatting toolbar sit over the slide. */
 .slide-stage {
@@ -6198,7 +6254,11 @@ input::placeholder {
 .doc-editor .task-mark {
   cursor: pointer;
 }
-/* The block the agent wrote last carries its name, like a collaborator's cursor. */
+/* Blocks the agent wrote appear in order, and the one being written carries its name, like a
+   collaborator's cursor. */
+.doc-editor .doc-pending {
+  display: none;
+}
 .doc-editor .doc-agent {
   position: relative;
   box-shadow: -10px 0 0 -8px var(--accent);

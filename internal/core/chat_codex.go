@@ -12,6 +12,9 @@ var codexChat = &agentChatSpec{
 		if l.Session.Effort != "" {
 			command += codexEffortFlag(l.Session.Effort)
 		}
+		if contract := sessionContract(l.Session); contract != "" {
+			command += codexInstructions(contract)
+		}
 		return command
 	},
 	start: func(t *TerminalSession) error {

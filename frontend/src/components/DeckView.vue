@@ -244,7 +244,72 @@ function resizeKeys(event, kind) {
   emit('resize', split ? { deckSplit: clampDeckSplit(next) } : { deckRailWidth: clampDeckRail(next) })
   emit('resized')
 }
+// Present shows the written slides one at a time over the whole window, full screen, without editing.
+const presenting = ref(false),
+  presentIndex = ref(0),
+  presentScale = ref(0.25),
+  presenter = ref(null),
+  presentButton = ref(null)
+const shown = computed(() => slides.value.filter((slide) => !writing(slide) && !slide.message))
+const presented = computed(() => shown.value[Math.min(presentIndex.value, shown.value.length - 1)])
+let madeFullscreen = false
+const fitPresentation = () => (presentScale.value = slideScale(innerWidth, innerHeight, 0))
+async function present() {
+  if (!shown.value.length) return
+  slideStage.value?.deselect()
+  presentIndex.value = Math.max(0, shown.value.indexOf(current.value))
+  fitPresentation()
+  presenting.value = true
+  addEventListener('resize', fitPresentation)
+  nextTick(() => presenter.value?.focus())
+  try {
+    madeFullscreen = !!window.runtime && !(await window.runtime.WindowIsFullscreen())
+    if (madeFullscreen) window.runtime.WindowFullscreen()
+  } catch {
+    madeFullscreen = false
+  }
+}
+function stopPresenting() {
+  if (!presenting.value) return
+  presenting.value = false
+  removeEventListener('resize', fitPresentation)
+  if (madeFullscreen) window.runtime?.WindowUnfullscreen()
+  madeFullscreen = false
+  // Come back to the slide the presentation ended on.
+  const index = slides.value.indexOf(presented.value)
+  if (index >= 0) selected.value = index
+  nextTick(() => presentButton.value?.focus())
+}
+function advance(delta) {
+  presentIndex.value = Math.max(0, Math.min(shown.value.length - 1, presentIndex.value + delta))
+}
+function presentKeys(event) {
+  const delta = {
+    ArrowRight: 1,
+    ArrowDown: 1,
+    PageDown: 1,
+    ' ': 1,
+    Enter: 1,
+    ArrowLeft: -1,
+    ArrowUp: -1,
+    PageUp: -1,
+    Backspace: -1,
+  }[event.key]
+  if (event.key === 'Escape') stopPresenting()
+  else if (event.key === 'Home') presentIndex.value = 0
+  else if (event.key === 'End') presentIndex.value = shown.value.length - 1
+  else if (delta) advance(event.shiftKey && event.key === ' ' ? -1 : delta)
+  else return
+  // The app's own shortcuts, like Escape, must not act while presenting.
+  event.preventDefault()
+  event.stopPropagation()
+}
+watch(
+  () => [props.visible, shown.value.length],
+  ([visible, count]) => (!visible || !count) && stopPresenting(),
+)
 onBeforeUnmount(() => {
+  stopPresenting()
   request++
   clearTimeout(timer)
   observer?.disconnect()
@@ -257,7 +322,7 @@ onBeforeUnmount(() => {
       class="diff-resizer"
       role="separator"
       tabindex="0"
-      aria-label="Resize terminal and slides"
+      aria-label="Resize conversation and slides"
       aria-orientation="vertical"
       :aria-valuenow="Math.round(split * 100)"
       :aria-valuemin="minDeckSplit * 100"
@@ -271,6 +336,15 @@ onBeforeUnmount(() => {
       <span class="muted caption">{{ slides.length }} {{ slides.length === 1 ? 'slide' : 'slides' }}</span>
       <span class="spacer" />
       <span class="muted caption truncate" role="status">{{ exporting ? 'Creating PDF…' : saved }}</span>
+      <button
+        ref="presentButton"
+        class="standard-button deck-download"
+        :disabled="!shown.length"
+        title="Present the deck full screen. Use the arrow keys to move between slides and Esc to stop."
+        @click="present"
+      >
+        <Icon name="play.fill" :size="12" />Present
+      </button>
       <button
         class="standard-button deck-download"
         :disabled="exporting || !slides.some((slide) => !writing(slide) && !slide.message)"
@@ -377,5 +451,37 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
+    <Teleport v-if="presenting" to="body">
+      <div
+        ref="presenter"
+        class="deck-presenter"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="'Presenting ' + session.name"
+        tabindex="-1"
+        @keydown="presentKeys"
+        @click="advance(1)"
+        @contextmenu.prevent="advance(-1)"
+      >
+        <span class="deck-frame deck-presented" :style="{ '--slide-scale': presentScale }">
+          <iframe
+            :key="presented.path"
+            :srcdoc="presented.content"
+            sandbox=""
+            tabindex="-1"
+            :title="`Slide ${presentIndex + 1}`"
+          />
+        </span>
+        <span class="deck-presenter-count caption" role="status">{{ presentIndex + 1 }} / {{ shown.length }}</span>
+        <button
+          class="deck-presenter-close"
+          aria-label="Stop Presenting"
+          title="Stop Presenting (Esc)"
+          @click.stop="stopPresenting"
+        >
+          <Icon name="xmark" :size="14" />
+        </button>
+      </div>
+    </Teleport>
   </section>
 </template>

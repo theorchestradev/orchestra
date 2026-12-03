@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 var codexAgent = &agentSpec{
 	ID: "codex", Name: "Codex", Executable: "codex", SkillKey: "codex",
+	SystemPrompt: codexInstructions,
 	Command: func(l launch) string {
 		command := "codex"
 		if l.Resume != "" {
@@ -79,4 +81,11 @@ func parseCodexModels(output []byte) ([]AgentModel, error) {
 		c.add(m.Slug, name, efforts)
 	}
 	return c, nil
+}
+
+// codexInstructions adds text to Codex's developer instructions. TOML basic strings cannot hold
+// line breaks, so they are escaped after tomlString escapes backslashes and quotes.
+func codexInstructions(text string) string {
+	value := strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(tomlString(text))
+	return " -c " + shellQuote("developer_instructions="+value)
 }

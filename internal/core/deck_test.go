@@ -11,28 +11,32 @@ func TestCreateDeck(t *testing.T) {
 	s := fixtureStore(t)
 	p := workspaceFixture(t, s)
 	directory := p.Repositories[0].Directory
-	if err := os.MkdirAll(filepath.Join(directory, "decks", "category-theory"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(directory, "orchestra-outputs", "decks", "category-theory"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.CreateDeck(p.ID, "", "claude", "Category Theory", "For ML engineers", "")
+	state, err := s.CreateDeck(p.ID, "", "claude", "Category Theory", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sessions := state.Workspaces[len(state.Workspaces)-1].Sessions
 	sess := sessions[len(sessions)-1]
-	if sess.Deck != "decks/category-theory-2" || sess.WorktreeDirectory != "" {
+	if sess.InterfaceMode != "chat" {
+		t.Fatalf("interface mode %q", sess.InterfaceMode)
+	}
+	if sess.Deck != "orchestra-outputs/decks/category-theory-2" || sess.WorktreeDirectory != "" {
 		t.Fatalf("deck %q in worktree %q", sess.Deck, sess.WorktreeDirectory)
 	}
-	if !strings.Contains(sess.InitialPrompt, "decks/category-theory-2/DECK.md") || !strings.HasSuffix(sess.InitialPrompt, "For ML engineers") {
+	// Claude takes the contract as system instructions, so the user speaks first.
+	if sess.InitialPrompt != "" {
 		t.Fatalf("prompt %q", sess.InitialPrompt)
 	}
-	if guide, err := os.ReadFile(filepath.Join(directory, sess.Deck, "DECK.md")); err != nil || !strings.HasPrefix(string(guide), "# Category Theory\n") {
-		t.Fatalf("guide %q: %v", guide, err)
+	if entries, _ := os.ReadDir(filepath.Join(directory, sess.Deck)); len(entries) != 0 {
+		t.Fatalf("the deck folder starts with %d files", len(entries))
 	}
-	if _, err := s.CreateDeck(p.ID, "", "claude", "  ", "", ""); err == nil {
+	if _, err := s.CreateDeck(p.ID, "", "claude", "  ", ""); err == nil {
 		t.Fatal("a deck without a name was created")
 	}
-	if _, err := s.CreateDeck(p.ID, "", terminalAgent, "Shell", "", ""); err == nil {
+	if _, err := s.CreateDeck(p.ID, "", terminalAgent, "Shell", ""); err == nil {
 		t.Fatal("a terminal deck was created")
 	}
 }
@@ -51,7 +55,7 @@ func TestDeckPreferencesStayInRange(t *testing.T) {
 func TestDeckSlides(t *testing.T) {
 	s := fixtureStore(t)
 	p := workspaceFixture(t, s)
-	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "", "")
+	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +79,7 @@ func TestDeckSlides(t *testing.T) {
 func TestWriteDeckSlide(t *testing.T) {
 	s := fixtureStore(t)
 	p := workspaceFixture(t, s)
-	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "", "")
+	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +105,7 @@ func TestWriteDeckSlide(t *testing.T) {
 func TestReorderDeck(t *testing.T) {
 	s := fixtureStore(t)
 	p := workspaceFixture(t, s)
-	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "", "")
+	state, err := s.CreateDeck(p.ID, "", "claude", "Talk", "")
 	if err != nil {
 		t.Fatal(err)
 	}

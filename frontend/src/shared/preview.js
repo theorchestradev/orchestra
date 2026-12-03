@@ -1169,17 +1169,25 @@ export const backend = {
     previewDecks.set(deck, ordered)
     return ordered.map((slide) => slide.name)
   },
+  ExportDocPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).doc.split('/').pop().replace(/\.md$/, '.pdf')
+  },
+  ExportDoc: async (target) => {
+    await new Promise((r) => setTimeout(r, 300))
+    return '/tmp/' + session(target).doc.split('/').pop()
+  },
   ExportDeckPDF: async (target) => {
     await new Promise((r) => setTimeout(r, 800))
     return '/tmp/' + session(target).name + '.pdf'
   },
   // A preview deck starts with two sample slides and a third that is being written.
-  CreateDeck: async (pid, rid, agent, name, topic, profileID) => {
+  CreateDeck: async (pid, rid, agent, name, profileID) => {
     if (!name.trim()) return Promise.reject('Name the deck.')
     await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
     const p = workspace(pid)
     p.sessions.find((s) => s.id === p.selectedSessionID).deck =
-      'decks/' +
+      'orchestra-outputs/decks/' +
       (name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
@@ -1187,12 +1195,12 @@ export const backend = {
     return changed()
   },
   // A preview document starts with a short sample the agent appears to have written.
-  CreateDoc: async (pid, rid, agent, name, topic, profileID) => {
+  CreateDoc: async (pid, rid, agent, name, profileID) => {
     if (!name.trim()) return Promise.reject('Name the document.')
     await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
     const p = workspace(pid)
     p.sessions.find((s) => s.id === p.selectedSessionID).doc =
-      'docs/' +
+      'orchestra-outputs/docs/' +
       (name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
@@ -1214,10 +1222,7 @@ export const backend = {
     if (deck && path === deck)
       return {
         directory: true,
-        entries: ['DECK.md', ...previewDeck(deck).map((slide) => slide.name)].map((name) => ({
-          name,
-          path: deck + '/' + name,
-        })),
+        entries: previewDeck(deck).map((slide) => ({ name: slide.name, path: deck + '/' + slide.name })),
       }
     if (deck && path.startsWith(deck + '/'))
       return {

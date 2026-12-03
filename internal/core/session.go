@@ -87,6 +87,9 @@ func launchCommand(sess *Session, dir string) (string, error) {
 		return "", errors.New("Unknown agent.")
 	}
 	l := launch{Session: sess, Flags: launchFlags(sess), Dir: dir}
+	if contract := sessionContract(sess); contract != "" && spec.SystemPrompt != nil {
+		l.Flags += spec.SystemPrompt(contract)
+	}
 	if sess.HasLaunched {
 		l.Resume = sess.AgentSessionID
 	}
