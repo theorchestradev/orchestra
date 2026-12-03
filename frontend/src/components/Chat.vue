@@ -4,7 +4,12 @@ import { call, on, openURL } from '../shared/api'
 import ChatMarkdown from './ChatMarkdown.vue'
 import { agentIcon, agents } from '../shared/appearance'
 import { applyChatUpdate } from '../shared/chat'
-const props = defineProps({ session: Object, appearance: String, visible: Boolean })
+const props = defineProps({
+  session: Object,
+  appearance: String,
+  visible: Boolean,
+  notice: { type: Boolean, default: true },
+})
 const emit = defineEmits(['error', 'key'])
 const state = ref({ revision: -1, messages: [], busy: false, ready: false })
 const draft = ref('')
@@ -93,18 +98,21 @@ async function interrupt() {
     emit('error', String(error))
   }
 }
-async function respond(message, allow = false, cancelled = false) {
+// session allows the request's tool until the chat stops, as well as this request.
+async function respond(message, allow = false, cancelled = false, session = false) {
   if (responding.value.has(message.id)) return
   responding.value.add(message.id)
   try {
-    await call(
-      'RespondChat',
-      props.session.id,
-      message.id,
-      answers.value[message.id] ?? (message.kind === 'editor' ? message.text : ''),
-      allow,
-      cancelled,
-    )
+    if (session) await call('AllowChatForSession', props.session.id, message.id)
+    else
+      await call(
+        'RespondChat',
+        props.session.id,
+        message.id,
+        answers.value[message.id] ?? (message.kind === 'editor' ? message.text : ''),
+        allow,
+        cancelled,
+      )
   } catch (error) {
     emit('error', String(error))
   } finally {
@@ -128,7 +136,7 @@ function link(event) {
 </script>
 <template>
   <div class="chat-view">
-    <p class="chat-notice muted caption">
+    <p v-if="notice" class="chat-notice muted caption">
       Chat stops when Orchestra quits. Use CLI for attachments, terminal tools, and agent menus.
     </p>
     <div
@@ -138,7 +146,15 @@ function link(event) {
       @click="link"
     >
       <div v-if="!state.messages.length" class="chat-empty">
-        <p class="muted">Messages sent in Chat appear here.</p>
+        <p class="muted">
+          {{
+            session.deck
+              ? 'Tell the agent what the deck is about, who it is for and how it should look.'
+              : session.doc
+                ? 'Tell the agent what the document is about, who it is for and how it should read.'
+                : 'Messages sent in Chat appear here.'
+          }}
+        </p>
       </div>
       <div class="chat-messages" role="log" aria-label="Conversation" aria-live="off">
         <article
@@ -184,6 +200,16 @@ function link(event) {
                   @click="respond(message, false, !['permission', 'confirm'].includes(message.kind))"
                 >
                   {{ ['permission', 'confirm'].includes(message.kind) ? 'Deny' : 'Cancel' }}
+                </button>
+                <button
+                  v-if="message.kind === 'permission' && message.tool"
+                  class="standard-button"
+                  type="button"
+                  :disabled="responding.has(message.id)"
+                  :title="`Allow ${message.tool} without asking again until this chat stops`"
+                  @click="respond(message, true, false, true)"
+                >
+                  Allow for Session
                 </button>
                 <button class="standard-button" type="submit" :disabled="responding.has(message.id)">
                   {{ ['permission', 'confirm'].includes(message.kind) ? 'Allow Once' : 'Submit' }}

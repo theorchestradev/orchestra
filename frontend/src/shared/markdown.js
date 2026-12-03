@@ -32,3 +32,8 @@ export function renderChatMarkdown(text, purifier = DOMPurify) {
     ['ping'],
   )
 }
+
+// Renders tokens already lexed, such as one block of a document.
+export function renderMarkdownTokens(tokens, purifier = DOMPurify) {
+  return sanitize(marked.parser(tokens), purifier)
+}

@@ -50,3 +50,8 @@ export function fileLanguage(path) {
 export function renderCode(path, text, purifier) {
   return sanitize(hljs.highlight(text, { language: fileLanguage(path), ignoreIllegals: true }).value, purifier)
 }
+// Highlights a Markdown code block by its fence language; an unknown or missing one stays plain.
+export function renderCodeBlock(text, language = '', purifier) {
+  const known = hljs.getLanguage(language) ? language : 'plaintext'
+  return sanitize(hljs.highlight(text, { language: known, ignoreIllegals: true }).value, purifier)
+}

@@ -49,6 +49,8 @@ let state = {
     terminalPaddingY: 8,
     sidebarWidth: 280,
     diffPaneWidth: 440,
+    deckSplit: 0.4,
+    deckRailWidth: 168,
     diffPaneOpen: false,
     arcMode: false,
     hideSearch: false,
@@ -454,6 +456,30 @@ function previewAddress(input) {
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value))
     throw 'Browser views open only http and https addresses. Open other addresses in an external app.'
   return (/^(localhost|127\.|\[::1\])/i.test(value) ? 'http://' : 'https://') + value
+}
+
+// Preview decks keep their slides here, so edits and reordering last until reload.
+const previewDecks = new Map()
+function previewDeck(deck) {
+  const slide = (title, text) =>
+    `<style>html,body{margin:0;width:1920px;height:1080px;overflow:hidden;font-family:system-ui;background:#14161c;color:#f4f1ea}main{padding:160px}h1{font-size:120px;margin:0}p{font-size:44px;color:#c9a46a}</style><main><h1>${title}</h1><p>${text}</p></main>`
+  if (!previewDecks.has(deck))
+    previewDecks.set(deck, [
+      { name: '01-title.html', content: slide('Category Theory', 'Objects, arrows and composition') },
+      { name: '02-agenda.html', content: slide('Agenda', 'Functors · Natural transformations · Monads') },
+      { name: '03-functors.html', content: '' },
+    ])
+  return previewDecks.get(deck)
+}
+// Preview documents keep their Markdown here, so edits last until reload.
+const previewDocs = new Map()
+const previewDoc = (doc, name) => {
+  if (!previewDocs.has(doc))
+    previewDocs.set(
+      doc,
+      `# ${name}\n\nA short proposal for a plain text editor that opens, edits and saves UTF-8 files.\n\n## Goals\n\n- [x] Open and save files\n- [ ] Undo and redo\n- Fast startup on **large** files\n\n## Architecture\n\nThe buffer is a \`piece table\`, so edits never copy the whole file.\n\n\`\`\`go\ntype Piece struct {\n\tStart, Length int // offsets into a buffer\n\tAdded         bool\n}\n\`\`\`\n\n> Open question: do we need syntax highlighting in the first release?\n`,
+    )
+  return previewDocs.get(doc)
 }
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
@@ -1130,8 +1156,80 @@ export const backend = {
     ],
   }),
   SetChatDraft: () => {},
+  WriteDeckSlide: (target, name, content) => {
+    previewDeck(session(target).deck).find((slide) => slide.name === name).content = content
+  },
+  ReorderDeck: (target, names) => {
+    const deck = session(target).deck,
+      slides = previewDeck(deck)
+    const ordered = names.map((name, i) => ({
+      ...slides.find((slide) => slide.name === name),
+      name: String(i + 1).padStart(2, '0') + '-' + name.replace(/^\d+[-_ ]?/, ''),
+    }))
+    previewDecks.set(deck, ordered)
+    return ordered.map((slide) => slide.name)
+  },
+  ExportDocPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).doc.split('/').pop().replace(/\.md$/, '.pdf')
+  },
+  ExportDoc: async (target) => {
+    await new Promise((r) => setTimeout(r, 300))
+    return '/tmp/' + session(target).doc.split('/').pop()
+  },
+  ExportDeckPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).name + '.pdf'
+  },
+  // A preview deck starts with two sample slides and a third that is being written.
+  CreateDeck: async (pid, rid, agent, name, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the deck.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).deck =
+      'orchestra-outputs/decks/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'deck')
+    return changed()
+  },
+  // A preview document starts with a short sample the agent appears to have written.
+  CreateDoc: async (pid, rid, agent, name, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the document.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).doc =
+      'orchestra-outputs/docs/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'document') +
+      '.md'
+    return changed()
+  },
+  WriteDoc: (target, content, previous) => {
+    const sess = session(target)
+    if (previewDoc(sess.doc, sess.name) !== previous)
+      return Promise.reject('The document changed while you were editing. Your last change was not saved.')
+    previewDocs.set(sess.doc, content)
+  },
   SessionFiles: (target, path) => {
-    session(target)
+    const sess = session(target)
+    if (sess.doc && path === sess.doc)
+      return { directory: false, entries: [], content: previewDoc(sess.doc, sess.name) }
+    const deck = session(target).deck
+    if (deck && path === deck)
+      return {
+        directory: true,
+        entries: previewDeck(deck).map((slide) => ({ name: slide.name, path: deck + '/' + slide.name })),
+      }
+    if (deck && path.startsWith(deck + '/'))
+      return {
+        directory: false,
+        entries: [],
+        content: previewDeck(deck).find((slide) => deck + '/' + slide.name === path)?.content || '',
+      }
     const tree = {
       '': [
         { name: 'frontend', path: 'frontend', directory: true },

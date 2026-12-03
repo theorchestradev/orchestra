@@ -66,6 +66,8 @@ import SessionDiff from './components/SessionDiff.vue'
 import FileView from './components/FileView.vue'
 import BrowserView from './components/BrowserView.vue'
 import { browserEvent, browserHost, browserLabel } from './shared/browser.js'
+import DocView from './components/DocView.vue'
+import DeckView from './components/DeckView.vue'
 import OpenInButton from './components/OpenInButton.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import { pendingUpdate } from './shared/update'
@@ -94,6 +96,9 @@ const appState = ref({
     sidebarWidth: 280,
     diffPaneWidth: 440,
     diffPaneOpen: false,
+    docSplit: 0.4,
+    deckSplit: 0.4,
+    deckRailWidth: 168,
     arcMode: false,
     hideSearch: false,
     hideAutomations: false,
@@ -169,7 +174,10 @@ const scratchpadView = ref(null),
   removeWorktree = ref(false),
   initializingGit = ref(false),
   gitInitialized = ref(false),
-  offerGitInit = ref(false)
+  offerGitInit = ref(false),
+  // New Deck and New Document only need a name; the user describes the rest in the conversation.
+  deckName = ref(''),
+  docName = ref('')
 const activeSessionCount = computed(
   () => appState.value.workspaces.flatMap((p) => p.sessions).filter((s) => s.running).length,
 )
@@ -184,6 +192,8 @@ const defaultSessionAgent = computed(() => workspaceAgent(modalWorkspace.value, 
 const sessionAgents = computed(() =>
   [...agents].sort((a, b) => Number(b.id === defaultSessionAgent.value) - Number(a.id === defaultSessionAgent.value)),
 )
+// Decks and documents need an agent that receives Orchestra's instructions when it starts.
+const outputAgents = computed(() => sessionAgents.value.filter((agent) => agent.initialPrompt !== false))
 const scratchpadWorkspaceID = ref('')
 const scratchpadWorkspace = computed(() => appState.value.workspaces.find((p) => p.id === scratchpadWorkspaceID.value))
 const removalWorkspaceID = ref('')
@@ -426,6 +436,20 @@ function openModal(kind, p = workspace.value, initialCommand = '') {
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
     checkWorktree(modalWorkspace.value?.id, sessionRepositoryID.value)
+  }
+  if (kind === 'doc') {
+    if (p) sessionWorkspaceID.value = p.id
+    sessionAgent.value = outputAgents.value[0].id
+    sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
+    sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
+    docName.value = ''
+  }
+  if (kind === 'deck') {
+    if (p) sessionWorkspaceID.value = p.id
+    sessionAgent.value = outputAgents.value[0].id
+    sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
+    sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
+    deckName.value = ''
   }
 }
 // Worktrees, branches and Git initialization belong to the chosen repository.
@@ -774,6 +798,48 @@ async function createSession(
   } catch (e) {
     formError.value = String(e)
     offerGitInit.value = needsGitRepository(e) || !worktreeAvailable.value
+  } finally {
+    busy.value = false
+  }
+}
+async function createDoc() {
+  busy.value = true
+  try {
+    const state = apply(
+      await call(
+        'CreateDoc',
+        modalWorkspace.value.id,
+        sessionRepositoryID.value,
+        sessionAgent.value,
+        docName.value,
+        sessionProfileID.value,
+      ),
+    )
+    visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
+    closeModal()
+  } catch (e) {
+    formError.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function createDeck() {
+  busy.value = true
+  try {
+    const state = apply(
+      await call(
+        'CreateDeck',
+        modalWorkspace.value.id,
+        sessionRepositoryID.value,
+        sessionAgent.value,
+        deckName.value,
+        sessionProfileID.value,
+      ),
+    )
+    visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
+    closeModal()
+  } catch (e) {
+    formError.value = String(e)
   } finally {
     busy.value = false
   }
@@ -1606,7 +1672,16 @@ onBeforeUnmount(() => {
                             >{{ sessionProfile(appState.profiles, p, sess).symbol }}</span
                           ></span
                         ><span class="session-name"
-                          ><span>{{ sess.name }}</span
+                          ><span
+                            ><Icon
+                              v-if="sess.deck || sess.doc"
+                              class="session-kind"
+                              :name="sess.deck ? 'presentation' : 'doc.text'"
+                              :size="12"
+                            /><span v-if="sess.deck || sess.doc" class="visually-hidden">{{
+                              sess.deck ? 'Deck: ' : 'Document: '
+                            }}</span
+                            >{{ sess.name }}</span
                           ><span v-if="!sess.restored && sess.exitMessage" class="visually-hidden">, ended</span
                           ><small v-if="sess.restored">{{
                             !sess.hasLaunched || isTerminal(sess)
@@ -1888,34 +1963,58 @@ onBeforeUnmount(() => {
                   </button></template
                 >
               </div>
-              <div class="terminal-stack">
-                <div class="session-tools">
-                  <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
-                    v-if="!preferences.hideOpenInButton"
-                    :apps="openInApps"
-                    :last="preferences.openInApp"
+              <div class="terminal-row">
+                <div class="terminal-stack">
+                  <!-- Deck and document sessions stay in Chat beside their view. -->
+                  <div v-if="!(sess.interfaceMode === 'chat' && (sess.deck || sess.doc))" class="session-tools">
+                    <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
+                      v-if="!preferences.hideOpenInButton"
+                      :apps="openInApps"
+                      :last="preferences.openInApp"
+                      :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
+                      @open="openIn(sess, $event)"
+                      @copy="copyPath(p, sess)"
+                    />
+                  </div>
+                  <ChatView
+                    v-if="sess.interfaceMode === 'chat'"
+                    :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                    :session="sess"
+                    :notice="!sess.deck && !sess.doc"
+                    :appearance="shownPreferences.appearance"
                     :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
-                    @open="openIn(sess, $event)"
-                    @copy="copyPath(p, sess)"
+                    @error="error = $event"
+                    @key="lastKey[sess.id] = Date.now()"
+                  /><TerminalView
+                    v-else
+                    :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                    :session="sess"
+                    :preferences="shownPreferences"
+                    :translucent="translucent"
+                    :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                    @error="error = $event"
+                    @key="lastKey[sess.id] = Date.now()"
                   />
                 </div>
-                <ChatView
-                  v-if="sess.interfaceMode === 'chat'"
-                  :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                <DocView
+                  v-if="sess.doc"
                   :session="sess"
-                  :appearance="shownPreferences.appearance"
-                  :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
-                  @error="error = $event"
-                  @key="lastKey[sess.id] = Date.now()"
-                /><TerminalView
-                  v-else
-                  :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
-                  :session="sess"
-                  :preferences="shownPreferences"
-                  :translucent="translucent"
+                  :agent="agents.find((agent) => agent.id === sess.agent)?.name || sess.agent"
                   :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                  :split="preferences.docSplit || 0.4"
+                  @resize="Object.assign(appState.preferences, $event)"
+                  @resized="changePreferences({ ...preferences })"
                   @error="error = $event"
-                  @key="lastKey[sess.id] = Date.now()"
+                />
+                <DeckView
+                  v-if="sess.deck"
+                  :session="sess"
+                  :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                  :split="preferences.deckSplit || 0.4"
+                  :rail-width="preferences.deckRailWidth || 168"
+                  @resize="Object.assign(appState.preferences, $event)"
+                  @resized="changePreferences({ ...preferences })"
+                  @error="error = $event"
                 />
               </div></section></template
         ></template>
@@ -1979,6 +2078,10 @@ onBeforeUnmount(() => {
         ><button role="menuitem" @click="newTerminal(menu.workspace)">
           <Icon name="terminal" :size="14" />Terminal</button
         ><button role="menuitem" @click="newBrowser(menu.workspace)"><Icon name="globe" :size="14" />Browser</button
+        ><button role="menuitem" @click="openModal('doc', menu.workspace)">
+          <Icon name="doc.text" :size="14" />Document</button
+        ><button role="menuitem" @click="openModal('deck', menu.workspace)">
+          <Icon name="presentation" :size="14" />Deck</button
         ><button role="menuitem" @click="select(menu.workspace, 'scratchpad')">
           <Icon name="note.text" :size="14" />Scratchpad
         </button></template
@@ -2613,6 +2716,137 @@ onBeforeUnmount(() => {
           <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
           ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent">
             Create Session
+          </button>
+        </footer>
+      </form></Modal
+    >
+    <Modal v-else-if="modal === 'doc'" label="New Document" @close="!busy && closeModal()"
+      ><form class="session-dialog doc-dialog" @submit.prevent="createDoc">
+        <h2>New Document</h2>
+        <div>
+          <p>
+            The agent writes a Markdown document that appears beside your conversation with it, where you can edit it
+            too.
+          </p>
+          <p class="muted caption workspace-path">
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/docs
+          </p>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="doc-name">Name</label>
+          <input
+            id="doc-name"
+            v-model="docName"
+            class="session-branch"
+            :disabled="busy"
+            placeholder="Editor RFC"
+            autocomplete="off"
+            autofocus
+          />
+        </div>
+        <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
+          <label for="doc-repository">Repository</label>
+          <div class="theme-select general-select">
+            <select id="doc-repository" v-model="sessionRepositoryID" :disabled="busy">
+              <option v-for="repo in repositories(modalWorkspace)" :key="repo.id" :value="repo.id">
+                {{ repo.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="doc-agent">Agent</label>
+          <div class="theme-select session-agent">
+            <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
+            <select id="doc-agent" v-model="sessionAgent" :disabled="busy">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
+                {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div v-if="appState.profiles.length" class="setting-row session-profile">
+          <label for="doc-profile">Profile</label>
+          <div class="theme-select general-select">
+            <select id="doc-profile" v-model="sessionProfileID" :disabled="busy">
+              <option value="">Default</option>
+              <option v-for="profile in appState.profiles" :key="profile.id" :value="profile.id">
+                {{ profile.emoji ? profile.emoji + ' ' : '' }}{{ profile.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+        <footer>
+          <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
+          ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent || !docName.trim()">
+            Create Document
+          </button>
+        </footer>
+      </form></Modal
+    >
+    <Modal v-else-if="modal === 'deck'" label="New Deck" @close="!busy && closeModal()"
+      ><form class="session-dialog" @submit.prevent="createDeck">
+        <h2>New Deck</h2>
+        <div>
+          <p>The agent writes one HTML file per slide, and the slides appear beside your conversation with it.</p>
+          <p class="muted caption workspace-path">
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/decks
+          </p>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="deck-name">Name</label>
+          <input
+            id="deck-name"
+            v-model="deckName"
+            class="session-branch"
+            :disabled="busy"
+            placeholder="Quarterly Review"
+            autocomplete="off"
+            autofocus
+          />
+        </div>
+        <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
+          <label for="deck-repository">Repository</label>
+          <div class="theme-select general-select">
+            <select id="deck-repository" v-model="sessionRepositoryID" :disabled="busy">
+              <option v-for="repo in repositories(modalWorkspace)" :key="repo.id" :value="repo.id">
+                {{ repo.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="deck-agent">Agent</label>
+          <div class="theme-select session-agent">
+            <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
+            <select id="deck-agent" v-model="sessionAgent" :disabled="busy">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
+                {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div v-if="appState.profiles.length" class="setting-row session-profile">
+          <label for="deck-profile">Profile</label>
+          <div class="theme-select general-select">
+            <select id="deck-profile" v-model="sessionProfileID" :disabled="busy">
+              <option value="">Default</option>
+              <option v-for="profile in appState.profiles" :key="profile.id" :value="profile.id">
+                {{ profile.emoji ? profile.emoji + ' ' : '' }}{{ profile.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+        <footer>
+          <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
+          ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent || !deckName.trim()">
+            Create Deck
           </button>
         </footer>
       </form></Modal

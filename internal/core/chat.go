@@ -21,6 +21,8 @@ type ChatMessage struct {
 	Status  string   `json:"status,omitempty"`
 	Kind    string   `json:"kind,omitempty"`
 	Options []string `json:"options,omitempty"`
+	// Tool names the tool a permission request is for, when it can be allowed for the session.
+	Tool string `json:"tool,omitempty"`
 }
 
 const (
@@ -43,12 +45,30 @@ type chatRequest struct {
 	input           json.RawMessage
 	options         []string
 	allowID, denyID string
+	// tool is the Claude tool a permission request is for.
+	tool string
+	// An agent's questions are shown one at a time: question is the one on screen, questions
+	// follow it and answers collects the replies, keyed by question.
+	question  string
+	questions []chatQuestion
+	answers   map[string]string
+}
+
+// chatQuestion is one of the questions Claude asks with its AskUserQuestion tool.
+type chatQuestion struct {
+	Question string `json:"question"`
+	Options  []struct {
+		Label       string `json:"label"`
+		Description string `json:"description"`
+	} `json:"options"`
 }
 type chatRuntime struct {
-	pending      []byte
-	assistantID  string
-	blocks       map[int]string
-	requests     map[string]chatRequest
+	pending     []byte
+	assistantID string
+	blocks      map[int]string
+	requests    map[string]chatRequest
+	// allowedTools holds the tools the user allowed for as long as this chat runs.
+	allowedTools map[string]bool
 	busy, ready  bool
 	startupError string
 	rpc          rpcChatState
@@ -68,6 +88,16 @@ func supportsChat(agent string) bool {
 	spec := agentSpecs[agent]
 	return spec != nil && spec.Chat != nil
 }
+
+// chatOrCLI opens sessions that work beside a view, like decks and documents, in chat
+// whenever the agent supports it.
+func chatOrCLI(agent string) string {
+	if supportsChat(agent) {
+		return "chat"
+	}
+	return "cli"
+}
+
 func validateSessionMode(agent, mode string) error {
 	switch mode {
 	case "", "cli":
@@ -383,7 +413,7 @@ func (s *Store) addChatRequestLocked(sess *Session, t *TerminalSession, id strin
 	req.messageID = uuid.NewString()
 	t.chat.requests[id] = req
 	s.chatMessageLocked(sess, ChatMessage{ID: req.messageID, Role: "permission", Title: title,
-		Text: text, Kind: req.kind, Options: req.options, Status: "pending"})
+		Text: text, Kind: req.kind, Options: req.options, Tool: req.tool, Status: "pending"})
 	if timeout > 0 {
 		time.AfterFunc(timeout, func() {
 			s.mu.Lock()
@@ -436,6 +466,15 @@ func (s *Store) RespondChat(id, messageID, value string, allow, cancelled bool) 
 	if req.kind == "select" && !cancelled && !slices.Contains(req.options, value) {
 		return errors.New("Choose an offered option.")
 	}
+	if req.question != "" && !cancelled {
+		req.answers[req.question] = value
+		if len(req.questions) > 0 {
+			s.resolveChatRequestLocked(sess, t, requestID, "answered")
+			s.askChatQuestionLocked(sess, t, requestID, req.input, req.questions, req.answers)
+			s.saveChatLocked(sess)
+			return nil
+		}
+	}
 	if err = writeChat(t, agentSpecs[sess.Agent].Chat.respond(requestID, req, value, allow, cancelled)); err != nil {
 		return err
 	}
@@ -452,6 +491,39 @@ func (s *Store) RespondChat(id, messageID, value string, allow, cancelled bool) 
 	s.resolveChatRequestLocked(sess, t, requestID, status)
 	s.saveChatLocked(sess)
 	return nil
+}
+
+// AllowChatForSession allows a permission request and lets its tool run without asking again
+// until the chat stops.
+func (s *Store) AllowChatForSession(id, messageID string) error {
+	s.mu.Lock()
+	t := s.terminals[id]
+	if t != nil && t.chat != nil {
+		for _, req := range t.chat.requests {
+			if req.messageID == messageID && req.kind == "permission" && req.tool != "" {
+				if t.chat.allowedTools == nil {
+					t.chat.allowedTools = map[string]bool{}
+				}
+				t.chat.allowedTools[req.tool] = true
+			}
+		}
+	}
+	s.mu.Unlock()
+	return s.RespondChat(id, messageID, "", true, false)
+}
+
+// askChatQuestionLocked shows the first of an agent's questions as a choice of its options.
+func (s *Store) askChatQuestionLocked(sess *Session, t *TerminalSession, id string, input json.RawMessage, questions []chatQuestion, answers map[string]string) {
+	q := questions[0]
+	var labels, descriptions []string
+	for _, option := range q.Options {
+		labels = append(labels, option.Label)
+		if option.Description != "" {
+			descriptions = append(descriptions, option.Label+": "+option.Description)
+		}
+	}
+	s.addChatRequestLocked(sess, t, id, chatRequest{kind: "select", input: input, options: labels,
+		question: q.Question, questions: questions[1:], answers: answers}, q.Question, strings.Join(descriptions, "\n"), 0)
 }
 
 // StopSession waits outside Store's lock so the reader can reap and save the process.

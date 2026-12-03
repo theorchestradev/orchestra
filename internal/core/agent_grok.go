@@ -4,6 +4,7 @@ import "strings"
 
 var grokAgent = &agentSpec{
 	ID: "grok", Name: "Grok Build", Executable: "grok", SkillKey: "grok",
+	SystemPrompt: quotedFlag("--rules"),
 	Command: func(l launch) string {
 		command := "grok --session-id " + shellQuote(l.conversationID()) + " --permission-mode auto" + l.Flags
 		if l.Resume != "" {

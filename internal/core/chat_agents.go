@@ -12,9 +12,9 @@ import (
 
 var claudeChat = &agentChatSpec{
 	command: func(l launch) string {
-		// Use Claude’s normal permission rules and let stdio carry its prompts.
+		// Match CLI's auto mode; stdio carries the prompts Claude still asks.
 		l.Prompt = ""
-		return claudeCommand(l, "default") + " --print --verbose --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio"
+		return claudeCommand(l, "auto") + " --print --verbose --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio"
 	},
 	start: func(t *TerminalSession) error {
 		return writeChat(t, map[string]any{"type": "control_request", "request_id": "orchestra-init", "request": map[string]any{"subtype": "initialize"}})
@@ -30,6 +30,14 @@ var claudeChat = &agentChatSpec{
 		response := map[string]any{"behavior": "deny", "message": "The user declined this action."}
 		if allow && !cancelled {
 			response = map[string]any{"behavior": "allow", "updatedInput": req.input}
+			// Claude reads the answers to its questions beside them, keyed by question.
+			if req.answers != nil {
+				var input map[string]any
+				if json.Unmarshal(req.input, &input) == nil && input != nil {
+					input["answers"] = req.answers
+					response["updatedInput"] = input
+				}
+			}
 		}
 		return map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": response}}
 	},
@@ -250,9 +258,23 @@ func handleClaudeChat(s *Store, sess *Session, t *TerminalSession, line []byte) 
 			_ = writeChat(t, map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": e.RequestID, "error": "Orchestra Chat does not support this interaction. Use CLI or ask in a chat message."}})
 			s.chatMessageLocked(sess, ChatMessage{Role: "diagnostic", Text: "This agent interaction requires CLI."})
 		case e.Request.ToolName == "AskUserQuestion":
-			s.declineChatRequestLocked(sess, t, e.RequestID)
+			var input struct {
+				Questions []chatQuestion `json:"questions"`
+			}
+			_ = json.Unmarshal(e.Request.Input, &input)
+			valid := len(input.Questions) > 0
+			for _, q := range input.Questions {
+				valid = valid && q.Question != "" && len(q.Options) > 0
+			}
+			if !valid {
+				s.declineChatRequestLocked(sess, t, e.RequestID)
+				break
+			}
+			s.askChatQuestionLocked(sess, t, e.RequestID, e.Request.Input, input.Questions, map[string]string{})
+		case t.chat.allowedTools[e.Request.ToolName]:
+			_ = writeChat(t, agentSpecs[sess.Agent].Chat.respond(e.RequestID, chatRequest{input: e.Request.Input}, "", true, false))
 		default:
-			s.addChatRequestLocked(sess, t, e.RequestID, chatRequest{kind: "permission", input: e.Request.Input},
+			s.addChatRequestLocked(sess, t, e.RequestID, chatRequest{kind: "permission", input: e.Request.Input, tool: e.Request.ToolName},
 				"Allow "+e.Request.ToolName+"?", jsonText(e.Request.Input), 0)
 		}
 	case "control_cancel_request":

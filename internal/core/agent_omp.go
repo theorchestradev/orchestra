@@ -10,6 +10,7 @@ import (
 // It approves every tool by default, so sessions only auto-approve reads and edits.
 var ompAgent = &agentSpec{
 	ID: "omp", Name: "omp", Executable: "omp",
+	SystemPrompt: quotedFlag("--append-system-prompt"),
 	Command: func(l launch) string {
 		base := "omp --approval-mode write --extension " + shellQuote(filepath.Join(l.Dir, "OmpStatusExtension.js"))
 		return l.command(base, "--resume", "--")

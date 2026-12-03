@@ -275,3 +275,110 @@ func TestChatDefaultsAndUnsupportedAgent(t *testing.T) {
 		t.Fatal("unknown mode accepted")
 	}
 }
+
+// chatWrites records what Orchestra sends to a chat agent.
+type chatWrites struct{ frames []map[string]any }
+
+func (w *chatWrites) Read([]byte) (int, error) { select {} }
+func (w *chatWrites) Write(data []byte) error {
+	var frame map[string]any
+	if err := json.Unmarshal(data, &frame); err != nil {
+		return err
+	}
+	w.frames = append(w.frames, frame)
+	return nil
+}
+func (w *chatWrites) Resize(int, int) error { return nil }
+func (w *chatWrites) Terminate()            {}
+func (w *chatWrites) Wait() processExit     { return processExit{} }
+func (w *chatWrites) Close()                {}
+
+func claudeChatFixture(t *testing.T) (*Store, *Session, *chatWrites) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	sess := sessionFixture(t, s, p, "claude")
+	writes := &chatWrites{}
+	s.mu.Lock()
+	s.terminals[sess.ID] = &TerminalSession{proc: writes, chat: &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}}}
+	s.mu.Unlock()
+	// The fake process never exits, so shutdown must not wait for it.
+	t.Cleanup(func() { s.mu.Lock(); delete(s.terminals, sess.ID); s.mu.Unlock() })
+	return s, sess, writes
+}
+
+func claudeControl(s *Store, sess *Session, request string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, stored, _ := s.sessionLocked(sess.ID)
+	handleClaudeChat(s, stored, s.terminals[sess.ID], []byte(request))
+}
+
+func pendingChat(t *testing.T, s *Store, id string) ChatMessage {
+	t.Helper()
+	snap, _ := s.ChatSnapshot(id)
+	for _, m := range snap.Messages {
+		if m.Status == "pending" {
+			return m
+		}
+	}
+	t.Fatalf("no pending request: %+v", snap.Messages)
+	return ChatMessage{}
+}
+
+func TestClaudeChatAsksQuestionsInTurn(t *testing.T) {
+	s, sess, writes := claudeChatFixture(t)
+	claudeControl(s, sess, `{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[`+
+		`{"question":"Who reads it?","options":[{"label":"Engineers","description":"Technical"},{"label":"Managers"}]},`+
+		`{"question":"How long?","options":[{"label":"Short"},{"label":"Long"}]}]}}}`)
+	first := pendingChat(t, s, sess.ID)
+	if first.Kind != "select" || first.Title != "Who reads it?" || strings.Join(first.Options, ",") != "Engineers,Managers" || first.Text != "Engineers: Technical" {
+		t.Fatalf("first question %+v", first)
+	}
+	if err := s.RespondChat(sess.ID, first.ID, "Nobody", true, false); err == nil {
+		t.Fatal("accepted an answer that is not an option")
+	}
+	if err := s.RespondChat(sess.ID, first.ID, "Engineers", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes.frames) != 0 {
+		t.Fatalf("answered before the last question: %+v", writes.frames)
+	}
+	second := pendingChat(t, s, sess.ID)
+	if second.Title != "How long?" {
+		t.Fatalf("second question %+v", second)
+	}
+	if err := s.RespondChat(sess.ID, second.ID, "Short", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes.frames) != 1 {
+		t.Fatalf("frames %+v", writes.frames)
+	}
+	response := writes.frames[0]["response"].(map[string]any)["response"].(map[string]any)
+	answers, _ := response["updatedInput"].(map[string]any)["answers"].(map[string]any)
+	if response["behavior"] != "allow" || answers["Who reads it?"] != "Engineers" || answers["How long?"] != "Short" {
+		t.Fatalf("response %+v", response)
+	}
+}
+
+func TestClaudeChatAllowsToolForSession(t *testing.T) {
+	s, sess, writes := claudeChatFixture(t)
+	request := func(id, tool string) {
+		claudeControl(s, sess, `{"type":"control_request","request_id":"`+id+`","request":{"subtype":"can_use_tool","tool_name":"`+tool+`","input":{"file_path":"a.md"}}}`)
+	}
+	request("w1", "Write")
+	first := pendingChat(t, s, sess.ID)
+	if first.Tool != "Write" {
+		t.Fatalf("request %+v", first)
+	}
+	if err := s.AllowChatForSession(sess.ID, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	request("w2", "Write")
+	request("b1", "Bash")
+	if len(writes.frames) != 2 || writes.frames[1]["response"].(map[string]any)["request_id"] != "w2" {
+		t.Fatalf("frames %+v", writes.frames)
+	}
+	if pendingChat(t, s, sess.ID).Tool != "Bash" {
+		t.Fatal("allowing Write allowed another tool")
+	}
+}
