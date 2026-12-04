@@ -130,3 +130,31 @@ func TestModelCatalogUsesSelectedAccountAfterShellStartup(t *testing.T) {
 		t.Fatal("missing profile account fell back to Default")
 	}
 }
+
+func TestSetSessionModelValidatesAndPersists(t *testing.T) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	sess := sessionFixture(t, s, p, "claude")
+	if _, err := s.SetSessionModel(sess.ID, "opus", "high"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().Workspaces[0].Sessions[0]; got.Model != "opus" || got.Effort != "high" {
+		t.Fatalf("model not saved: %q %q", got.Model, got.Effort)
+	}
+	if _, err := s.SetSessionModel(sess.ID, "bad model", ""); err == nil {
+		t.Fatal("accepted an invalid model")
+	}
+	if _, err := s.SetSessionModel(sess.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().Workspaces[0].Sessions[0]; got.Model != "" || got.Effort != "" {
+		t.Fatal("default model not restored")
+	}
+	s.mu.Lock()
+	_, running, _ := s.sessionLocked(sess.ID)
+	running.Running = true
+	s.mu.Unlock()
+	if _, err := s.SetSessionModel(sess.ID, "opus", ""); err == nil {
+		t.Fatal("changed the model of a running session")
+	}
+}

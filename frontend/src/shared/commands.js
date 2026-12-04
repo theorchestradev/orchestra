@@ -3,6 +3,7 @@ import { hasWorkItems, hasReviews, workspaceTitle, sessionRepository, workspaceA
 import { shortcut } from './shortcuts.js'
 import { appSymbol } from './openIn.js'
 import { browserHost, browserLabel } from './browser.js'
+import { supportsChat } from './chat.js'
 
 // Command bar entries. `children` opens a nested list; leaves are run by App.vue through `run`.
 export function commandItems({
@@ -57,6 +58,16 @@ export function commandItems({
           icon: appSymbol(a),
         }))
       : []),
+    // Switching resumes the same conversation, so a launched session needs the agent's conversation ID.
+    session &&
+      supportsChat(session.agent) &&
+      !(session.hasLaunched && !session.agentSessionID) && {
+        id: 'switchInterface',
+        group: 'Session',
+        name: session.interfaceMode === 'chat' ? 'Switch to CLI' : 'Switch to Chat',
+        mode: session.interfaceMode === 'chat' ? 'cli' : 'chat',
+        icon: session.interfaceMode === 'chat' ? 'terminal' : 'text.alignleft',
+      },
     session && { id: 'renameSession', group: 'Session', name: 'Rename Session…', icon: 'square.and.pencil' },
     session && { id: 'copyPath', group: 'Session', name: 'Copy Path', icon: 'doc.on.doc' },
     session && { id: 'closeSession', group: 'Session', name: 'Close Current Session', icon: 'trash' },

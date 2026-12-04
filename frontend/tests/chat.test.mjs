@@ -52,3 +52,11 @@ test('agent Markdown renders code without remote media or executable HTML', () =
   assert.match(renderChatMarkdown('    fmt.Println(1)', purifier), /<pre><code>fmt\.Println\(1\)/)
   window.close()
 })
+
+test('chat lists attached files after the message', async () => {
+  const { withAttachments, fileName } = await import('../src/shared/chat.js')
+  assert.equal(withAttachments('Hi', []), 'Hi')
+  assert.equal(withAttachments('Look', ['/a/b.png', '/c d.txt']), 'Look\n\nAttached files:\n- /a/b.png\n- /c d.txt')
+  assert.equal(withAttachments('  ', ['/a/b.png']), 'Attached files:\n- /a/b.png')
+  assert.equal(fileName('/a/b.png'), 'b.png')
+})

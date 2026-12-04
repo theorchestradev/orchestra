@@ -9,6 +9,7 @@ import (
 	"github.com/theorchestradev/orchestra/internal/apps"
 	"github.com/theorchestradev/orchestra/internal/core"
 	"github.com/theorchestradev/orchestra/internal/deckpdf"
+	"github.com/theorchestradev/orchestra/internal/deckpptx"
 	"github.com/theorchestradev/orchestra/internal/telemetry"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log/slog"
@@ -190,6 +191,14 @@ func (a *App) ChooseFolder() (string, error) {
 	}
 
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Repository Folder", CanCreateDirectories: false})
+}
+
+// ChooseFiles picks files to attach to a chat message. The agent reads them from their paths.
+func (a *App) ChooseFiles() ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Attach Files"})
 }
 
 type usageReading struct {
@@ -634,6 +643,12 @@ func (a *App) SetSessionMode(id, mode string) (core.State, error) {
 	}
 	return a.store.SetSessionMode(id, mode)
 }
+func (a *App) SetSessionModel(id, model, effort string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionModel(id, model, effort)
+}
 func (a *App) StopSession(id string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
@@ -993,6 +1008,48 @@ func (a *App) ExportDeckPDF(id string) (string, error) {
 		path += ".pdf"
 	}
 	if err = deckpdf.Write(slides, 1920, 1080, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportDeckPPTX asks where to save the deck and writes each slide there as a full-slide
+// picture in a PowerPoint file. An empty path means the user cancelled.
+func (a *App) ExportDeckPPTX(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	name, slides, err := a.store.DeckSlides(id)
+	if err != nil {
+		return "", err
+	}
+	if len(slides) == 0 {
+		return "", errors.New("The deck has no slides yet.")
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Deck as PowerPoint",
+		DefaultFilename: name + ".pptx",
+		Filters:         []runtime.FileFilter{{DisplayName: "PowerPoint", Pattern: "*.pptx"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pptx") {
+		path += ".pptx"
+	}
+	folder, err := os.MkdirTemp("", "orchestra-deck-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(folder)
+	if err = deckpdf.Images(slides, 1920, 1080, folder); err != nil {
+		return "", err
+	}
+	images := make([]string, len(slides))
+	for i := range slides {
+		images[i] = filepath.Join(folder, fmt.Sprintf("slide-%d.png", i+1))
+	}
+	if err = deckpptx.Write(images, name, path); err != nil {
 		return "", err
 	}
 	return path, nil

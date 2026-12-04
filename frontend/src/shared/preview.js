@@ -1134,6 +1134,11 @@ export const backend = {
     const bytes = new TextEncoder().encode(text)
     return { id: target, start: 0, end: bytes.length, data: btoa(String.fromCharCode(...bytes)) }
   },
+  SetSessionModel: (target, model, effort) => {
+    Object.assign(session(target), { model, effort })
+    return changed()
+  },
+  ChooseFiles: () => ['/tmp/orchestra-visual-fixture/README.md', '/tmp/orchestra-visual-fixture/screenshot.png'],
   SetSessionMode: (target, mode) => {
     const s = session(target)
     s.interfaceMode = mode
@@ -1176,6 +1181,10 @@ export const backend = {
   ExportDoc: async (target) => {
     await new Promise((r) => setTimeout(r, 300))
     return '/tmp/' + session(target).doc.split('/').pop()
+  },
+  ExportDeckPPTX: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).name + '.pptx'
   },
   ExportDeckPDF: async (target) => {
     await new Promise((r) => setTimeout(r, 800))

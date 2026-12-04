@@ -582,6 +582,34 @@ func (s *Store) SetSessionMode(id, mode string) (State, error) {
 	s.changedLocked()
 	return s.snapshotLocked(), nil
 }
+
+// SetSessionModel changes the model and effort the session's next launch passes to the agent.
+// Chat stops a running session first and resumes the same conversation after the change.
+func (s *Store) SetSessionModel(id, model, effort string) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, sess, err := s.sessionLocked(id)
+	if err != nil {
+		return State{}, err
+	}
+	if sess.Running {
+		return State{}, errors.New("Stop the session before changing its model.")
+	}
+	if err := validateLaunch(sess.Agent, model, effort); err != nil {
+		return State{}, err
+	}
+	if err := validateModelEffort(sess.Agent, model, effort); err != nil {
+		return State{}, err
+	}
+	previousModel, previousEffort := sess.Model, sess.Effort
+	sess.Model, sess.Effort = model, effort
+	if err = s.saveLocked(); err != nil {
+		sess.Model, sess.Effort = previousModel, previousEffort
+		return State{}, err
+	}
+	s.changedLocked()
+	return s.snapshotLocked(), nil
+}
 func protocolError(s *Store, sess *Session, err error) {
 	s.chatMessageLocked(sess, ChatMessage{Role: "error", Text: fmt.Sprintf("Could not read an agent event: %v", err)})
 }

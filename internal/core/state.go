@@ -195,6 +195,8 @@ type Preferences struct {
 	DeckSplit float64 `json:"deckSplit"`
 	// DeckRailWidth is the width of a deck's slide thumbnails.
 	DeckRailWidth float64 `json:"deckRailWidth"`
+	// DeckRailHidden hides a deck's slide thumbnails, leaving the current slide.
+	DeckRailHidden bool `json:"deckRailHidden,omitempty"`
 	// DocSplit is the share of a doc session's width its terminal takes; the document gets the rest.
 	DocSplit float64 `json:"docSplit"`
 	// SidebarTabs is the order of the session sidebar's tabs; empty means Changes, Files, PR.

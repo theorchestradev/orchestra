@@ -15,4 +15,11 @@ export function applyChatUpdate(state, update) {
     messages: update.dropped?.length ? messages.filter((message) => !update.dropped.includes(message.id)) : messages,
   }
 }
+// Attached files go after the message as paths the agent reads with its own tools.
+export function withAttachments(text, paths = []) {
+  if (!paths.length) return text
+  const list = 'Attached files:\n' + paths.map((path) => '- ' + path).join('\n')
+  return text.trim() ? text + '\n\n' + list : list
+}
+export const fileName = (path) => path.split('/').filter(Boolean).pop() || path
 export const supportsChat = (id) => agents.some((agent) => agent.id === id && agent.chat)
