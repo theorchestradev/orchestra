@@ -1,10 +1,7 @@
-<script>
-// Model catalogs come from the installed CLIs, once per agent and account per app run.
-const catalogs = new Map()
-</script>
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { call } from '../shared/api'
+import { launchOptions } from '../shared/agentModels'
 import { agents } from '../shared/appearance'
 import { modelEfforts, effortLabel } from '../shared/workItems'
 import { findProfile } from '../shared/profiles'
@@ -44,7 +41,6 @@ const efforts = computed(() => (models.value.length ? modelEfforts(models.value,
 let request = 0
 async function loadModels() {
   const id = agent.value,
-    key = JSON.stringify([id, profile.value]),
     token = ++request
   model.value = ''
   effort.value = ''
@@ -54,15 +50,13 @@ async function loadModels() {
   error.value = ''
   loading.value = true
   try {
-    if (!catalogs.has(key)) catalogs.set(key, call('AgentLaunchOptions', id, profile.value))
-    const options = await catalogs.get(key)
+    const options = await launchOptions(id, profile.value)
     if (token === request) {
       models.value = options?.models || []
       customModels.value = !!options?.customModel
       customEfforts.value = options?.efforts || []
     }
   } catch (e) {
-    catalogs.delete(key)
     if (token === request) error.value = String(e)
   } finally {
     if (token === request) {

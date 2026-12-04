@@ -574,6 +574,7 @@ async function runCommand({ command: kind, item }) {
   if (kind === 'terminal') return newTerminal(workspace.value)
   if (kind === 'browser') return newBrowser(workspace.value)
   if (kind === 'openIn') return openIn(session.value, item.app)
+  if (kind === 'switchInterface') return switchInterface(session.value, item.mode)
   if (kind === 'renameSession') return edit(session.value.id, session.value.name, 'Session')
   if (kind === 'copyPath') return copyPath(workspace.value, session.value)
   if (kind === 'closeSession') return closeSession(workspace.value, session.value)
@@ -719,20 +720,26 @@ async function start(sess, newConversation) {
     busy.value = false
   }
 }
-// A running session stops and resumes its conversation in the other interface.
-async function switchInterface(sess, mode) {
-  const running = sess.running
+// A running session stops and resumes its conversation in the other interface, or with another model.
+const switchInterface = (sess, mode) => restartWith(sess, () => call('SetSessionMode', sess.id, mode))
+const changeModel = (sess, { model, effort }) =>
+  restartWith(sess, () => call('SetSessionModel', sess.id, model, effort))
+// A rejected change still resumes the session it stopped.
+async function restartWith(sess, change) {
+  let stopped = false
   busy.value = true
   try {
-    if (running) apply(await call('StopSession', sess.id))
-    apply(await call('SetSessionMode', sess.id, mode))
+    if (sess.running) {
+      apply(await call('StopSession', sess.id))
+      stopped = true
+    }
+    apply(await change())
   } catch (e) {
     error.value = String(e)
-    return
   } finally {
     busy.value = false
   }
-  if (running) await start(sess, false)
+  if (stopped) await start(sess, false)
 }
 async function chooseFolder() {
   try {
@@ -1965,8 +1972,8 @@ onBeforeUnmount(() => {
               </div>
               <div class="terminal-row">
                 <div class="terminal-stack">
-                  <!-- Deck and document sessions stay in Chat beside their view. -->
-                  <div v-if="!(sess.interfaceMode === 'chat' && (sess.deck || sess.doc))" class="session-tools">
+                  <!-- Chat keeps its view clear; the command bar switches interfaces and opens the folder. -->
+                  <div v-if="sess.interfaceMode !== 'chat'" class="session-tools">
                     <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
                       v-if="!preferences.hideOpenInButton"
                       :apps="openInApps"
@@ -1980,11 +1987,11 @@ onBeforeUnmount(() => {
                     v-if="sess.interfaceMode === 'chat'"
                     :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
                     :session="sess"
-                    :notice="!sess.deck && !sess.doc"
                     :appearance="shownPreferences.appearance"
                     :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
                     @error="error = $event"
                     @key="lastKey[sess.id] = Date.now()"
+                    @model="changeModel(sess, $event)"
                   /><TerminalView
                     v-else
                     :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
@@ -2012,6 +2019,7 @@ onBeforeUnmount(() => {
                   :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
                   :split="preferences.deckSplit || 0.4"
                   :rail-width="preferences.deckRailWidth || 168"
+                  :rail-hidden="!!preferences.deckRailHidden"
                   @resize="Object.assign(appState.preferences, $event)"
                   @resized="changePreferences({ ...preferences })"
                   @error="error = $event"

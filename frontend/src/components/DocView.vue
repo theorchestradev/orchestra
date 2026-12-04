@@ -10,6 +10,7 @@ import {
   maxDocSplit,
   minDocSplit,
 } from '../shared/doc.js'
+import ExportButton from './ExportButton.vue'
 import Icon from './Icon.vue'
 // split is the terminal's share of the row; the document takes the rest. agent names the
 // session's agent on the block it wrote last.
@@ -22,6 +23,8 @@ const editor = ref(null),
   loaded = ref(false),
   blocks = ref([]),
   outlineOpen = ref(false),
+  // Maximized, the document fills the row and the conversation beside it is hidden.
+  maximized = ref(false),
   // Saving, Saved or empty, for the header's status.
   status = ref(''),
   blockStyle = ref('p')
@@ -207,13 +210,18 @@ function edited() {
 }
 // The download copies the file after saving any edit still waiting, through the app's save dialog.
 const exporting = ref(false)
-async function download(pdf = false) {
+const formats = [
+  { id: 'md', label: 'Markdown', icon: 'doc.text', detail: 'The document file as it is saved' },
+  { id: 'pdf', label: 'PDF', icon: 'note.text', detail: 'Printed on A4 pages' },
+]
+async function download(format) {
   exporting.value = true
   try {
     await save()
-    const path = pdf
-      ? await call('ExportDocPDF', props.session.id, docPrintHTML(props.session.name, blocks.value))
-      : await call('ExportDoc', props.session.id)
+    const path =
+      format.id === 'pdf'
+        ? await call('ExportDocPDF', props.session.id, docPrintHTML(props.session.name, blocks.value))
+        : await call('ExportDoc', props.session.id)
     if (path) status.value = 'Saved ' + path.split('/').pop()
   } catch (e) {
     emit('error', String(e))
@@ -356,8 +364,15 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section ref="root" class="doc-view" aria-label="Document" :style="{ flexBasis: (1 - split) * 100 + '%' }">
+  <section
+    ref="root"
+    class="doc-view"
+    :class="{ maximized }"
+    aria-label="Document"
+    :style="{ flexBasis: maximized ? '100%' : (1 - split) * 100 + '%' }"
+  >
     <div
+      v-if="!maximized"
       class="diff-resizer"
       role="separator"
       tabindex="0"
@@ -369,39 +384,33 @@ onBeforeUnmount(() => {
       @pointerdown.prevent="drag"
       @keydown="resizeKeys"
     />
-    <header class="doc-header">
-      <button
-        class="icon-button"
-        :class="{ selected: outlineOpen }"
-        :aria-pressed="outlineOpen"
-        aria-label="Outline"
-        title="Outline"
-        :disabled="!outline.length"
-        @click="outlineOpen = !outlineOpen"
-      >
-        <Icon name="list.outline" :size="14" />
-      </button>
-      <h2 class="truncate">{{ session.name }}</h2>
-      <span class="muted caption truncate" :title="session.doc">{{ session.doc }}</span>
-      <span class="spacer" />
+    <!-- The actions float over the document; the outline has its own toggle. -->
+    <div class="float-actions">
       <span class="muted caption truncate" role="status">{{ status }}</span>
-      <button
-        class="standard-button doc-download"
+      <ExportButton
+        :formats="formats"
+        :visible="visible"
         :disabled="exporting || Boolean(error || message)"
-        title="Download the document as a Markdown file"
-        @click="download()"
-      >
-        <Icon name="arrow.down.circle" :size="13" />Download MD
-      </button>
+        title="Export the document as a Markdown file or a PDF"
+        @choose="download"
+      />
       <button
-        class="standard-button doc-download"
-        :disabled="exporting || Boolean(error || message)"
-        title="Download the document as a PDF"
-        @click="download(true)"
+        class="icon-button float-button"
+        :aria-label="maximized ? 'Restore Document' : 'Maximize Document'"
+        :aria-pressed="maximized"
+        :title="
+          maximized
+            ? 'Restore the document and show the conversation'
+            : 'Maximize the document and hide the conversation'
+        "
+        @click="maximized = !maximized"
       >
-        <Icon name="arrow.down.circle" :size="13" />Download PDF
+        <Icon
+          :name="maximized ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right'"
+          :size="14"
+        />
       </button>
-    </header>
+    </div>
     <div v-if="error" class="diff-empty" role="alert">
       <p>{{ error }}</p>
       <button class="standard-button" @click="refresh">Try Again</button>
@@ -410,7 +419,18 @@ onBeforeUnmount(() => {
       <p>{{ message }}</p>
     </div>
     <div v-show="!error && !message" class="doc-body">
-      <nav v-if="outlineOpen && outline.length" class="doc-outline" aria-label="Outline">
+      <nav v-if="outlineOpen && outline.length" class="float-rail doc-outline" aria-label="Outline">
+        <header class="float-rail-header">
+          <span class="muted caption">Outline</span>
+          <button
+            class="icon-button float-button"
+            aria-label="Hide Outline"
+            title="Hide the outline"
+            @click="outlineOpen = false"
+          >
+            <Icon name="sidebar.left" :size="14" />
+          </button>
+        </header>
         <button
           v-for="heading in outline"
           :key="heading.index"
@@ -422,6 +442,15 @@ onBeforeUnmount(() => {
           {{ heading.text }}
         </button>
       </nav>
+      <button
+        v-else-if="outline.length"
+        class="icon-button float-button float-rail-show"
+        aria-label="Show Outline"
+        title="Show the outline"
+        @click="outlineOpen = true"
+      >
+        <Icon name="list.outline" :size="14" />
+      </button>
       <div class="doc-scroll">
         <span v-if="!loaded" class="spinner" />
         <div

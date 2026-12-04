@@ -13,10 +13,11 @@ import {
   slideScale,
 } from '../shared/deck.js'
 import { sidebarDragLayout } from '../shared/sidebarDrag'
+import ExportButton from './ExportButton.vue'
 import Icon from './Icon.vue'
 import SlideStage from './SlideStage.vue'
 // split is the terminal's share of the row; the deck takes the rest.
-const props = defineProps({ session: Object, visible: Boolean, split: Number, railWidth: Number })
+const props = defineProps({ session: Object, visible: Boolean, split: Number, railWidth: Number, railHidden: Boolean })
 const emit = defineEmits(['resize', 'resized', 'error'])
 const slides = ref([]),
   selected = ref(0),
@@ -26,9 +27,10 @@ const slides = ref([]),
   scale = ref(0.25),
   root = ref(null),
   rail = ref(null),
-  // The slide the agent changed last, highlighted until the next change, and pulsing right after it.
-  updated = ref(''),
-  pulse = ref('')
+  // The slide the agent changed last, pulsing right after the change.
+  pulse = ref(''),
+  // Maximized, the deck fills the row and the conversation beside it is hidden.
+  maximized = ref(false)
 const current = computed(() => slides.value[Math.min(selected.value, slides.value.length - 1)])
 // DECK.md asks the agent to create a slide's file empty before writing it, so it shows as a placeholder.
 const writing = (slide) => !slide.message && !slide.content.trim()
@@ -49,19 +51,25 @@ async function saveEdit(slide, content) {
     emit('error', String(e))
   }
 }
-// The PDF has one page per written slide; the save dialog comes from the app.
-const exporting = ref(false),
+// Exports have one page or slide per written slide; the save dialog comes from the app.
+// PowerPoint slides are pictures of the HTML slides.
+const formats = [
+  { id: 'pdf', label: 'PDF', icon: 'doc.text', method: 'ExportDeckPDF', detail: 'One page per slide, text stays text' },
+  { id: 'pptx', label: 'PowerPoint', icon: 'presentation', method: 'ExportDeckPPTX', detail: 'One picture per slide' },
+]
+const stageTop = 44
+const exporting = ref(''),
   saved = ref('')
-async function download() {
-  exporting.value = true
+async function download(format) {
+  exporting.value = format.label
   saved.value = ''
   try {
-    const path = await call('ExportDeckPDF', props.session.id)
+    const path = await call(format.method, props.session.id)
     if (path) saved.value = 'Saved ' + path.split('/').pop()
   } catch (e) {
     emit('error', String(e))
   } finally {
-    exporting.value = false
+    exporting.value = ''
   }
 }
 let request = 0,
@@ -92,7 +100,6 @@ async function refresh() {
     if (changed >= 0) {
       const path = next[changed].path
       selected.value = changed
-      updated.value = path
       // Clearing first restarts the animation when the same slide changes again.
       pulse.value = ''
       requestAnimationFrame(() => (pulse.value = path))
@@ -119,7 +126,8 @@ watch(
 watch(stage, (element) => {
   observer?.disconnect()
   if (!element) return
-  observer = new ResizeObserver(() => (scale.value = slideScale(element.clientWidth, element.clientHeight)))
+  // The stage's top padding keeps the slide clear of the floating actions.
+  observer = new ResizeObserver(() => (scale.value = slideScale(element.clientWidth, element.clientHeight - stageTop)))
   observer.observe(element)
 })
 function step(event, delta) {
@@ -199,7 +207,6 @@ async function moveSlide(from, to) {
     )
     slides.value = order.map((slide, i) => ({ ...slide, name: names[i], path: props.session.deck + '/' + names[i] }))
     selected.value = to
-    updated.value = ''
     nextTick(() => rail.value?.children[to]?.querySelector('button')?.focus())
   } catch (e) {
     emit('error', String(e))
@@ -308,6 +315,10 @@ watch(
   () => [props.visible, shown.value.length],
   ([visible, count]) => (!visible || !count) && stopPresenting(),
 )
+function toggleRail() {
+  emit('resize', { deckRailHidden: !props.railHidden })
+  emit('resized')
+}
 onBeforeUnmount(() => {
   stopPresenting()
   request++
@@ -317,8 +328,15 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section ref="root" class="deck-view" aria-label="Slides" :style="{ flexBasis: (1 - split) * 100 + '%' }">
+  <section
+    ref="root"
+    class="deck-view"
+    :class="{ maximized }"
+    aria-label="Slides"
+    :style="{ flexBasis: maximized ? '100%' : (1 - split) * 100 + '%' }"
+  >
     <div
+      v-if="!maximized"
       class="diff-resizer"
       role="separator"
       tabindex="0"
@@ -330,12 +348,9 @@ onBeforeUnmount(() => {
       @pointerdown.prevent="drag($event, 'split')"
       @keydown="resizeKeys($event, 'split')"
     />
-    <header class="deck-header">
-      <Icon name="presentation" :size="14" />
-      <h2 class="truncate" :title="session.deck">{{ session.name }}</h2>
-      <span class="muted caption">{{ slides.length }} {{ slides.length === 1 ? 'slide' : 'slides' }}</span>
-      <span class="spacer" />
-      <span class="muted caption truncate" role="status">{{ exporting ? 'Creating PDF…' : saved }}</span>
+    <!-- The actions float over the stage; the slide list has its own count and toggle. -->
+    <div class="float-actions">
+      <span class="muted caption truncate" role="status">{{ exporting ? 'Creating ' + exporting + '…' : saved }}</span>
       <button
         ref="presentButton"
         class="standard-button deck-download"
@@ -345,15 +360,26 @@ onBeforeUnmount(() => {
       >
         <Icon name="play.fill" :size="12" />Present
       </button>
+      <ExportButton
+        :formats="formats"
+        :visible="visible"
+        :disabled="!!exporting || !slides.some((slide) => !writing(slide) && !slide.message)"
+        title="Export the deck as a PDF or PowerPoint file"
+        @choose="download"
+      />
       <button
-        class="standard-button deck-download"
-        :disabled="exporting || !slides.some((slide) => !writing(slide) && !slide.message)"
-        title="Download the deck as a PDF, one page per slide"
-        @click="download"
+        class="icon-button float-button"
+        :aria-label="maximized ? 'Restore Slides' : 'Maximize Slides'"
+        :aria-pressed="maximized"
+        :title="maximized ? 'Restore slides and show the conversation' : 'Maximize slides and hide the conversation'"
+        @click="maximized = !maximized"
       >
-        <Icon name="arrow.down.circle" :size="13" />Download PDF
+        <Icon
+          :name="maximized ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right'"
+          :size="14"
+        />
       </button>
-    </header>
+    </div>
     <div v-if="error" class="diff-empty" role="alert">
       <p>{{ error }}</p>
       <button class="standard-button" @click="refresh">Try Again</button>
@@ -364,57 +390,84 @@ onBeforeUnmount(() => {
       <p>Slides appear here as the agent writes them to {{ session.deck }}.</p>
     </div>
     <div v-else class="deck-body">
-      <ol
-        ref="rail"
-        class="deck-thumbnails"
-        :style="{ flexBasis: railWidth + 'px', '--thumbnail-scale': (railWidth - 50) / 1920 }"
-        :class="{ sorting: slideDrag }"
-        aria-label="Slide list"
-        @keydown.up.exact="step($event, -1)"
-        @keydown.down.exact="step($event, 1)"
+      <aside
+        v-if="!railHidden"
+        class="float-rail deck-rail"
+        :style="{ flexBasis: railWidth + 'px' }"
+        aria-label="Slides"
       >
-        <li
-          v-for="(slide, index) in slides"
-          :key="slide.path"
-          :class="{ dragging: slideDrag?.from === index }"
-          :style="slideStyle(index)"
-        >
+        <header class="float-rail-header">
+          <span class="muted caption">{{ slides.length }} {{ slides.length === 1 ? 'slide' : 'slides' }}</span>
           <button
-            class="deck-thumbnail"
-            :class="{
-              selected: current === slide,
-              updated: updated === slide.path,
-              pulsing: pulse === slide.path,
-              'deck-placeholder': writing(slide),
-            }"
-            :aria-current="current === slide ? 'true' : undefined"
-            :aria-label="`Slide ${index + 1}: ${slide.name}${writing(slide) ? ', being written' : ''}`"
-            :title="slide.name"
-            :tabindex="current === slide ? 0 : -1"
-            @click="choose($event, index)"
-            @pointerdown="beginSlideDrag($event, index)"
-            @pointermove="moveSlideDrag"
-            @pointerup="finishSlideDrag"
-            @pointercancel="cancelSlideDrag"
-            @lostpointercapture="cancelSlideDrag"
-            @keydown.alt.up.prevent="moveSlide(index, index - 1)"
-            @keydown.alt.down.prevent="moveSlide(index, index + 1)"
+            class="icon-button float-button"
+            aria-label="Hide Slide List"
+            title="Hide the slide list"
+            @click="toggleRail"
           >
-            <span class="deck-number caption">{{ index + 1 }}</span>
-            <span class="deck-frame deck-frame-small">
-              <iframe
-                v-if="!writing(slide)"
-                :srcdoc="slide.content"
-                sandbox=""
-                tabindex="-1"
-                aria-hidden="true"
-                loading="lazy"
-              />
-            </span>
+            <Icon name="sidebar.left" :size="14" />
           </button>
-        </li>
-      </ol>
+        </header>
+        <ol
+          ref="rail"
+          class="deck-thumbnails"
+          :style="{ '--thumbnail-scale': (railWidth - 64) / 1920 }"
+          :class="{ sorting: slideDrag }"
+          aria-label="Slide list"
+          @keydown.up.exact="step($event, -1)"
+          @keydown.down.exact="step($event, 1)"
+        >
+          <li
+            v-for="(slide, index) in slides"
+            :key="slide.path"
+            :class="{ dragging: slideDrag?.from === index }"
+            :style="slideStyle(index)"
+          >
+            <button
+              class="deck-thumbnail"
+              :class="{
+                selected: current === slide,
+                pulsing: pulse === slide.path,
+                'deck-placeholder': writing(slide),
+              }"
+              :aria-current="current === slide ? 'true' : undefined"
+              :aria-label="`Slide ${index + 1}: ${slide.name}${writing(slide) ? ', being written' : ''}`"
+              :title="slide.name"
+              :tabindex="current === slide ? 0 : -1"
+              @click="choose($event, index)"
+              @pointerdown="beginSlideDrag($event, index)"
+              @pointermove="moveSlideDrag"
+              @pointerup="finishSlideDrag"
+              @pointercancel="cancelSlideDrag"
+              @lostpointercapture="cancelSlideDrag"
+              @keydown.alt.up.prevent="moveSlide(index, index - 1)"
+              @keydown.alt.down.prevent="moveSlide(index, index + 1)"
+            >
+              <span class="deck-number caption">{{ index + 1 }}</span>
+              <span class="deck-frame deck-frame-small">
+                <iframe
+                  v-if="!writing(slide)"
+                  :srcdoc="slide.content"
+                  sandbox=""
+                  tabindex="-1"
+                  aria-hidden="true"
+                  loading="lazy"
+                />
+              </span>
+            </button>
+          </li>
+        </ol>
+      </aside>
+      <button
+        v-else
+        class="icon-button float-button float-rail-show"
+        aria-label="Show Slide List"
+        title="Show the slide list"
+        @click="toggleRail"
+      >
+        <Icon name="sidebar.left" :size="14" />
+      </button>
       <div
+        v-if="!railHidden"
         class="deck-rail-resizer"
         role="separator"
         tabindex="0"

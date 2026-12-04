@@ -29,6 +29,10 @@ test('launch choices preserve manual IDs and scope catalogs to the chosen profil
         /import \{ findProfile \} from ['"]\.\.\/shared\/profiles['"]/,
         'const findProfile = (profiles, id) => profiles.find(p => p.id === id)',
       )
+      .replace(
+        /import \{ launchOptions \} from ['"]\.\.\/shared\/agentModels['"]/,
+        'const launchOptions = (...args) => globalThis.launchCall("AgentLaunchOptions", ...args)',
+      )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }'),
   )
   let app

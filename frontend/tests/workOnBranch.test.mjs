@@ -29,6 +29,10 @@ test('Work on previews the session branch and folder, and passes a typed branch'
         'const modelEfforts = () => []; const effortLabel = e => e',
       )
       .replace(/import \{ findProfile \} from ['"]\.\.\/shared\/profiles['"]/, 'const findProfile = () => null')
+      .replace(
+        /import \{ launchOptions \} from ['"]\.\.\/shared\/agentModels['"]/,
+        'const launchOptions = (...args) => globalThis.branchCall("AgentLaunchOptions", ...args)',
+      )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }'),
   )
   let app

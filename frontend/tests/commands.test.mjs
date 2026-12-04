@@ -184,6 +184,7 @@ test('command bar opens the selected session folder in installed apps', () => {
     [
       ['openIn:zed', 'openIn', 'zed', 'Open in Zed', apps[0].icon, 'macwindow'],
       ['openIn:files', 'openIn', 'files', 'Open in Finder', undefined, 'folder'],
+      ['switchInterface', undefined, undefined, 'Switch to Chat', undefined, 'text.alignleft'],
       ['renameSession', undefined, undefined, 'Rename Session…', undefined, 'square.and.pencil'],
       ['copyPath', undefined, undefined, 'Copy Path', undefined, 'doc.on.doc'],
       ['closeSession', undefined, undefined, 'Close Current Session', undefined, 'trash'],
@@ -195,4 +196,17 @@ test('command bar opens the selected session folder in installed apps', () => {
       .length,
     0,
   )
+})
+
+test('command bar switches a session between Chat and CLI when its conversation can resume', () => {
+  const p = { id: 'p1', name: 'Orchestra', sessions: [] }
+  const command = (session) =>
+    commandItems({ workspaces: [p], workspace: p, session }).find((c) => c.id === 'switchInterface')
+  assert.deepEqual(
+    (({ name, mode }) => ({ name, mode }))(command({ id: 's1', agent: 'claude', interfaceMode: 'chat' })),
+    { name: 'Switch to CLI', mode: 'cli' },
+  )
+  assert.equal(command({ id: 's1', agent: 'claude', interfaceMode: 'cli' }).mode, 'chat')
+  assert.equal(command({ id: 's1', agent: 'claude', interfaceMode: 'chat', hasLaunched: true }), undefined)
+  assert.equal(command({ id: 's1', agent: 'shell', interfaceMode: 'cli' }), undefined)
 })

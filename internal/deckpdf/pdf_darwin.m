@@ -2,11 +2,14 @@
 #import <PDFKit/PDFKit.h>
 #import <WebKit/WebKit.h>
 
-// Loads the slides one at a time into an offscreen web view and appends each printed page.
+// Loads the slides one at a time into an offscreen web view and appends each printed page, or,
+// with an image folder, saves each slide there as slide-N.png at twice its size.
 @interface OrchestraDeckPrinter : NSObject <WKNavigationDelegate>
 @property(nonatomic, copy) NSArray<NSString *> *pages;
 @property(nonatomic) NSRect rect;
 @property(nonatomic) NSUInteger index;
+@property(nonatomic, copy) NSString *imageFolder;
+@property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) WKWebView *view;
 @property(nonatomic, strong) PDFDocument *document;
 @property(nonatomic, copy) void (^finish)(NSString *error);
@@ -17,7 +20,36 @@
     self.document = [[PDFDocument alloc] init];
     self.view = [[WKWebView alloc] initWithFrame:self.rect configuration:[[WKWebViewConfiguration alloc] init]];
     self.view.navigationDelegate = self;
+    if (self.imageFolder) {
+        // WebKit draws snapshots only for a view in a window, so it gets one off screen.
+        self.window = [[NSWindow alloc] initWithContentRect:NSOffsetRect(self.rect, -20000, -20000)
+                                                  styleMask:NSWindowStyleMaskBorderless
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
+        self.window.releasedWhenClosed = NO;
+        self.window.contentView = self.view;
+    }
     [self loadNext];
+}
+- (void)snapshot:(WKWebView *)webView {
+    WKSnapshotConfiguration *configuration = [[WKSnapshotConfiguration alloc] init];
+    configuration.rect = self.rect;
+    configuration.snapshotWidth = @(self.rect.size.width * 2);
+    [webView takeSnapshotWithConfiguration:configuration
+                         completionHandler:^(NSImage *image, NSError *error) {
+                             CGImageRef picture = [image CGImageForProposedRect:NULL context:nil hints:nil];
+                             NSData *png = picture ? [[[NSBitmapImageRep alloc] initWithCGImage:picture]
+                                                         representationUsingType:NSBitmapImageFileTypePNG
+                                                                      properties:@{}]
+                                                   : nil;
+                             NSString *name = [NSString stringWithFormat:@"slide-%lu.png", (unsigned long)self.index + 1];
+                             if (!png || ![png writeToFile:[self.imageFolder stringByAppendingPathComponent:name] atomically:YES]) {
+                                 self.finish(error.localizedDescription ?: @"A slide could not be drawn.");
+                                 return;
+                             }
+                             self.index++;
+                             [self loadNext];
+                         }];
 }
 - (void)loadNext {
     if (self.index == self.pages.count) {
@@ -30,6 +62,10 @@
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     // Give web fonts and slide scripts a moment to settle before printing.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self.imageFolder) {
+            [self snapshot:webView];
+            return;
+        }
         WKPDFConfiguration *configuration = [[WKPDFConfiguration alloc] init];
         configuration.rect = self.rect;
         [webView createPDFWithConfiguration:configuration
@@ -54,10 +90,11 @@
 @end
 
 // Runs on a Go thread and waits while the main queue prints. Returns NULL or an error to free.
-char *orchestraDeckPDF(const char **pages, int count, int width, int height, const char *path) {
+// A folder saves slide images there instead of a PDF at path.
+static char *orchestraDeck(const char **pages, int count, int width, int height, const char *path, const char *folder) {
     NSMutableArray<NSString *> *list = [NSMutableArray arrayWithCapacity:count];
     for (int i = 0; i < count; i++) [list addObject:[NSString stringWithUTF8String:pages[i]] ?: @""];
-    NSString *target = [NSString stringWithUTF8String:path];
+    NSString *target = path ? [NSString stringWithUTF8String:path] : nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block NSString *failure = nil;
     __block OrchestraDeckPrinter *printer = nil;
@@ -65,13 +102,15 @@ char *orchestraDeckPDF(const char **pages, int count, int width, int height, con
         printer = [[OrchestraDeckPrinter alloc] init];
         printer.pages = list;
         printer.rect = NSMakeRect(0, 0, width, height);
+        if (folder) printer.imageFolder = [NSString stringWithUTF8String:folder];
         __block BOOL finished = NO;
         printer.finish = ^(NSString *error) {
             if (finished) return;
             finished = YES;
-            if (!error && ![printer.document writeToFile:target]) error = @"The PDF could not be saved.";
+            if (!error && !folder && ![printer.document writeToFile:target]) error = @"The PDF could not be saved.";
             failure = error;
             printer.view.navigationDelegate = nil;
+            [printer.window close];
             printer.finish = nil;
             printer = nil;
             dispatch_semaphore_signal(done);
@@ -81,6 +120,12 @@ char *orchestraDeckPDF(const char **pages, int count, int width, int height, con
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(180 * NSEC_PER_SEC))) != 0)
         return strdup("Printing the deck took too long.");
     return failure ? strdup(failure.UTF8String) : NULL;
+}
+char *orchestraDeckPDF(const char **pages, int count, int width, int height, const char *path) {
+    return orchestraDeck(pages, count, width, height, path, NULL);
+}
+char *orchestraDeckImages(const char **pages, int count, int width, int height, const char *folder) {
+    return orchestraDeck(pages, count, width, height, NULL, folder);
 }
 
 // Loads the document in an offscreen window, since WebKit prints blank pages without one, then

@@ -1,24 +1,33 @@
+<script>
+// Drafts and attachments outlive the view, which remounts when the session restarts.
+const composing = new Map()
+</script>
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { call, on, openURL } from '../shared/api'
+import { call, on, onFileDrop, openURL } from '../shared/api'
 import ChatMarkdown from './ChatMarkdown.vue'
+import ChatModelPicker from './ChatModelPicker.vue'
+import Icon from './Icon.vue'
 import { agentIcon, agents } from '../shared/appearance'
-import { applyChatUpdate } from '../shared/chat'
+import { applyChatUpdate, fileName, withAttachments } from '../shared/chat'
 const props = defineProps({
   session: Object,
   appearance: String,
   visible: Boolean,
-  notice: { type: Boolean, default: true },
 })
-const emit = defineEmits(['error', 'key'])
+const emit = defineEmits(['error', 'key', 'model'])
 const state = ref({ revision: -1, messages: [], busy: false, ready: false })
-const draft = ref('')
+const saved = composing.get(props.session.id)
+const draft = ref(saved?.draft || '')
+const attachments = ref(saved?.attachments || [])
+const form = ref(null)
 const answers = ref({})
 const sending = ref(false)
 const responding = ref(new Set())
 const scroller = ref(null)
 const composer = ref(null)
 let unsubscribe,
+  unsubscribeDrop,
   alive = true,
   attaching = true,
   pending = [],
@@ -28,6 +37,27 @@ const agentName = computed(() => agents.find((agent) => agent.id === props.sessi
 const canSend = computed(
   () =>
     props.session.running && state.value.ready && !state.value.busy && !pendingRequests.value.length && !sending.value,
+)
+const hasMessage = computed(() => Boolean(draft.value.trim() || attachments.value.length))
+const working = computed(() => props.session.running && (state.value.busy || pendingRequests.value.length > 0))
+// Changing the model resumes the conversation, so it waits for the turn and needs the conversation ID.
+const modelHint = computed(() =>
+  props.session.running && props.session.hasLaunched && !props.session.agentSessionID
+    ? 'Conversation ID unavailable. Choose a model when creating a new session.'
+    : working.value
+      ? 'Wait for the current turn or interrupt it before changing the model.'
+      : '',
+)
+const status = computed(() =>
+  !props.session.running
+    ? 'Session stopped'
+    : !state.value.ready
+      ? 'Connecting…'
+      : pendingRequests.value.length
+        ? 'Waiting for your response'
+        : state.value.busy
+          ? 'Working…'
+          : '',
 )
 async function scroll() {
   await nextTick()
@@ -57,12 +87,46 @@ onMounted(async () => {
     attaching = false
     pending = []
   }
+  unsubscribeDrop = onFileDrop((x, y, paths) => {
+    if (props.visible && form.value?.contains(document.elementFromPoint(x, y))) attach(paths)
+  })
+  grow()
   if (props.visible) composer.value?.focus()
 })
 onBeforeUnmount(() => {
   alive = false
   unsubscribe?.()
+  unsubscribeDrop?.()
 })
+watch([draft, attachments], ([text, files]) => {
+  if (text || files.length) composing.set(props.session.id, { draft: text, attachments: files })
+  else composing.delete(props.session.id)
+  nextTick(grow)
+})
+// The composer grows with its text up to the CSS maximum height.
+function grow() {
+  const element = composer.value
+  if (!element) return
+  element.style.height = 'auto'
+  element.style.height = element.scrollHeight + 'px'
+}
+function attach(paths) {
+  attachments.value = [...new Set([...attachments.value, ...paths])]
+  composer.value?.focus()
+}
+async function chooseFiles() {
+  try {
+    const paths = await call('ChooseFiles')
+    if (paths?.length) attach(paths)
+    else composer.value?.focus()
+  } catch (error) {
+    emit('error', String(error))
+  }
+}
+function detach(path) {
+  attachments.value = attachments.value.filter((item) => item !== path)
+  composer.value?.focus()
+}
 watch(
   () => Boolean(draft.value.trim()),
   (hasDraft) => {
@@ -76,12 +140,14 @@ watch(
   },
 )
 async function send() {
-  if (!canSend.value || !draft.value.trim()) return
-  const text = draft.value
+  if (!canSend.value || !hasMessage.value) return
+  const text = draft.value,
+    files = attachments.value
   sending.value = true
   try {
-    await call('SendChat', props.session.id, text)
+    await call('SendChat', props.session.id, withAttachments(text, files))
     if (draft.value === text) draft.value = ''
+    if (attachments.value === files) attachments.value = []
     follow = true
     scroll()
   } catch (error) {
@@ -136,9 +202,6 @@ function link(event) {
 </script>
 <template>
   <div class="chat-view">
-    <p v-if="notice" class="chat-notice muted caption">
-      Chat stops when Orchestra quits. Use CLI for attachments, terminal tools, and agent menus.
-    </p>
     <div
       ref="scroller"
       class="chat-scroll"
@@ -238,38 +301,65 @@ function link(event) {
         </article>
       </div>
     </div>
-    <form class="chat-composer" @submit.prevent="send">
-      <label class="visually-hidden" :for="'message-' + session.id">Message {{ session.name }}</label>
-      <textarea
-        :id="'message-' + session.id"
-        ref="composer"
-        v-model="draft"
-        rows="3"
-        maxlength="1048576"
-        :placeholder="'Message ' + session.name + '…'"
-        @keydown="keys"
-      />
-      <div class="chat-composer-footer">
-        <span class="muted caption" role="status">{{
-          !session.running
-            ? 'Session stopped'
-            : !state.ready
-              ? 'Connecting…'
-              : pendingRequests.length
-                ? 'Waiting for your response'
-                : state.busy
-                  ? 'Working…'
-                  : 'Enter to send · Shift+Enter for a new line'
-        }}</span>
-        <button
-          v-if="(state.busy || pendingRequests.length) && session.running"
-          type="button"
-          class="standard-button"
-          @click="interrupt"
-        >
-          Interrupt
-        </button>
-        <button type="submit" class="standard-button" :disabled="!canSend || !draft.trim()">Send</button>
+    <form ref="form" class="chat-composer" @submit.prevent="send">
+      <div class="chat-input">
+        <ul v-if="attachments.length" class="chat-attachments" aria-label="Attached files">
+          <li v-for="path in attachments" :key="path" :title="path">
+            <Icon name="doc.text" :size="12" /><span class="truncate">{{ fileName(path) }}</span
+            ><button type="button" :aria-label="'Remove ' + fileName(path)" @click="detach(path)">
+              <Icon name="xmark" :size="10" />
+            </button>
+          </li>
+        </ul>
+        <label class="visually-hidden" :for="'message-' + session.id">Message {{ session.name }}</label>
+        <textarea
+          :id="'message-' + session.id"
+          ref="composer"
+          v-model="draft"
+          rows="2"
+          maxlength="1048576"
+          :placeholder="'Message ' + session.name + '… Enter to send, Shift+Enter for a new line'"
+          @keydown="keys"
+        />
+        <div class="chat-input-bar">
+          <button
+            type="button"
+            class="chat-round chat-attach"
+            aria-label="Attach Files"
+            title="Attach files. You can also drop files here."
+            @click="chooseFiles"
+          >
+            <Icon name="plus" :size="14" />
+          </button>
+          <span class="muted caption truncate" role="status">{{ status }}</span>
+          <ChatModelPicker
+            :session="session"
+            :visible="visible"
+            :disabled="!!modelHint"
+            :hint="modelHint"
+            @choose="emit('model', $event)"
+          />
+          <button
+            v-if="working"
+            type="button"
+            class="chat-round chat-send"
+            aria-label="Interrupt"
+            title="Interrupt the agent"
+            @click="interrupt"
+          >
+            <Icon name="stop.fill" :size="12" />
+          </button>
+          <button
+            v-else
+            type="submit"
+            class="chat-round chat-send"
+            aria-label="Send"
+            title="Send"
+            :disabled="!canSend || !hasMessage"
+          >
+            <Icon name="arrow.up" :size="14" />
+          </button>
+        </div>
       </div>
     </form>
   </div>
