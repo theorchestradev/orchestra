@@ -4,6 +4,28 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.39.0 — 2026-12-03
+
+### New
+
+- Chat has a new message box. Attach files with **+** or by dropping them on it, and
+  the agent reads them from their paths. Choose the model and effort from the box;
+  the conversation continues with the new choice.
+- Decks export to PowerPoint as well as PDF from the new **Export** menu, one picture
+  per slide, on macOS. Documents export to Markdown or PDF from the same menu.
+- **Maximize** gives a deck or a document the whole session, hiding the conversation
+  until you restore it.
+
+### Changed
+
+- Decks and documents have no header bar. Their buttons float over the view, and the
+  slide list and the outline float as cards you can hide.
+- The highlighted slide follows the slide you are viewing instead of the last slide
+  the agent wrote.
+- Chat no longer shows the notice bar or the **Switch to CLI** and **Open in** buttons.
+  Use the command bar (⌘K) for **Switch to CLI** and **Open in**.
+- Chat, slide lists and documents scroll without a visible scrollbar.
+
 ## 0.38.0 — 2026-12-03
 
 ### New
