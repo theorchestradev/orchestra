@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
             class="truncate"
             :class="{ current: heading.index === currentHeading }"
             :aria-current="heading.index === currentHeading ? 'location' : undefined"
-            :style="{ paddingLeft: 14 + (Math.min(heading.depth, 3) - 1) * 14 + 'px' }"
+            :style="{ paddingLeft: 8 + (Math.min(heading.depth, 3) - 1) * 10 + 'px' }"
             :title="heading.text"
             @click="jump(heading.index)"
           >
