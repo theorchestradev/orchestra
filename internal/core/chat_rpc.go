@@ -88,9 +88,14 @@ func (s *Store) rpcChatSessionLocked(sess *Session, t *TerminalSession, id strin
 		return false
 	}
 	previous := sess.AgentSessionID
+	previousUnmaterialized := sess.CodexChatUnmaterialized
 	sess.AgentSessionID = id
+	if sess.Agent == "codex" && !t.resumed {
+		sess.CodexChatUnmaterialized = true
+	}
 	if err := s.saveLocked(); err != nil {
 		sess.AgentSessionID = previous
+		sess.CodexChatUnmaterialized = previousUnmaterialized
 		s.failRPCChatStartupLocked(sess, t, "Could not save the agent's conversation ID: "+err.Error())
 		return false
 	}

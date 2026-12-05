@@ -39,9 +39,11 @@ import {
   visibleSidebarWorkspaces,
   isTerminal,
   workspaceRows,
+  workspaceSidebarRows,
 } from './shared/appearance'
 import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
+import SessionFolderDialog from './components/SessionFolderDialog.vue'
 import EmojiPicker from './components/EmojiPicker.vue'
 import Settings from './components/Settings.vue'
 import BranchNaming from './components/BranchNaming.vue'
@@ -138,6 +140,45 @@ const loading = ref(true),
   // Where the session menu's Open in submenu shows, while it is open.
   openInMenu = ref(null),
   busy = ref(false)
+const folderDialog = ref(null)
+function openFolder(mode, workspace, folder = null, session = null) {
+  folderDialog.value = { mode, workspace, folder, session }
+  openModal('folder')
+}
+function folderMenu(event, workspace, folder) {
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  menu.value = {
+    kind: 'folder',
+    workspace,
+    folder,
+    x: Math.min(event.clientX || rect.left, innerWidth - 230),
+    y: Math.min(event.clientY || rect.bottom, innerHeight - 150),
+  }
+}
+async function moveSidebarRow(p, id, index) {
+  const target = workspaceSidebarRows(p)[index]
+  if (!target || target.id === id) return
+  if (id === 'scratchpad') {
+    if (!target.folderHeader && !target.folderID)
+      await action(
+        'MoveScratchpad',
+        p.id,
+        workspaceRows(p).findIndex((row) => row.id === target.id),
+      )
+    return
+  }
+  const folderID = target.folderHeader ? target.id : target.folderID || ''
+  if ((p.sessions.find((session) => session.id === id)?.folderID || '') !== folderID) {
+    if (!(await action('SetSessionFolder', id, folderID))) return
+  }
+  if (!target.folderHeader)
+    await action(
+      'MoveSession',
+      id,
+      workspaceRows(p).findIndex((row) => row.id === target.id),
+    )
+}
 const workspaceName = ref(''),
   workspaceDescription = ref(''),
   workspaceEmoji = ref(''),
@@ -1627,13 +1668,28 @@ onBeforeUnmount(() => {
                     >
                   </button></template
                 ><SidebarList
-                  :items="workspaceRows(p)"
+                  :items="workspaceSidebarRows(p)"
                   handle=".session-row,.scratchpad-row"
                   kind="session-sort-list"
-                  :reorder="(id, index) => move('session', id, index, p.id)"
+                  :reorder="(id, index) => moveSidebarRow(p, id, index)"
                   ><template #default="{ item: sess }"
                     ><button
-                      v-if="sess.scratchpad"
+                      v-if="sess.folderHeader"
+                      class="sidebar-row session-folder-row"
+                      :aria-expanded="!sess.collapsed"
+                      :title="sess.name"
+                      @click="action('ToggleSessionFolder', sess.id)"
+                      @contextmenu="folderMenu($event, p, sess)"
+                      @keydown.shift.f10.prevent="folderMenu($event, p, sess)"
+                    >
+                      <Icon :name="sess.collapsed ? 'chevron.right' : 'chevron.down'" :size="9" />
+                      <Icon :name="sess.collapsed ? 'folder.fill' : 'folder'" :size="15" />
+                      <span class="truncate">{{ sess.name }}</span>
+                      <span class="sidebar-item-count">{{
+                        p.sessions.filter((session) => session.folderID === sess.id).length
+                      }}</span></button
+                    ><button
+                      v-else-if="sess.scratchpad"
                       class="sidebar-row scratchpad-row"
                       :class="{ selected: workspace?.id === p.id && currentDestination === 'scratchpad' }"
                       @click="select(p, 'scratchpad')"
@@ -1646,7 +1702,10 @@ onBeforeUnmount(() => {
                     ><template v-else
                       ><button
                         class="sidebar-row session-row"
-                        :class="{ selected: workspace?.id === p.id && currentDestination === sess.id }"
+                        :class="{
+                          selected: workspace?.id === p.id && currentDestination === sess.id,
+                          'folder-session': !!sess.folderID,
+                        }"
                         :title="
                           (repositoryLabel(p, sess) ? repositoryLabel(p, sess) + ' — ' : '') +
                           (worktreeName(sess) ? sessionPath(p, sess) + ' — ' : '') +
@@ -2094,9 +2153,17 @@ onBeforeUnmount(() => {
           <Icon name="doc.text" :size="14" />Document</button
         ><button role="menuitem" @click="openModal('deck', menu.workspace)">
           <Icon name="presentation" :size="14" />Deck</button
+        ><button role="menuitem" @click="openFolder('create', menu.workspace)">
+          <Icon name="folder" :size="14" />Folder</button
         ><button role="menuitem" @click="select(menu.workspace, 'scratchpad')">
           <Icon name="note.text" :size="14" />Scratchpad
         </button></template
+      ><template v-else-if="menu.kind === 'folder'">
+        <button role="menuitem" @click="openFolder('rename', menu.workspace, menu.folder)">Rename Folder…</button>
+        <hr />
+        <button role="menuitem" class="destructive" @click="openFolder('delete', menu.workspace, menu.folder)">
+          Delete Folder…
+        </button> </template
       ><template v-else-if="menu.kind === 'browser'"
         ><button
           role="menuitem"
@@ -2205,6 +2272,12 @@ onBeforeUnmount(() => {
       >
       <template v-else
         ><button role="menuitem" @click="edit(menu.session.id, menu.session.name, 'Session')">Edit Session…</button
+        ><button
+          v-if="menu.workspace.folders?.length"
+          role="menuitem"
+          @click="openFolder('move', menu.workspace, null, menu.session)"
+        >
+          Move to Folder…</button
         ><template v-if="isTerminal(menu.session)"
           ><!-- prettier-ignore-attribute @click --><button
             v-if="menu.session.activity === 'ended'"
@@ -2916,6 +2989,7 @@ onBeforeUnmount(() => {
         </footer>
       </div></Modal
     >
+    <SessionFolderDialog v-else-if="modal === 'folder'" v-bind="folderDialog" @state="apply" @close="closeModal" />
     <Modal v-else-if="modal === 'deleteScratchpad'" label="Delete Scratchpad" @close="closeModal"
       ><div class="close-dialog">
         <h2>Delete {{ scratchpadWorkspace?.scratchpadName || 'Scratchpad' }}?</h2>

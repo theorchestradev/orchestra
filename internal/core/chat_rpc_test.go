@@ -12,6 +12,37 @@ import (
 
 const rpcFixtureID = "c3333f39-9f55-4eb9-b4f0-e3dabb572545"
 
+func TestCodexEmptyThreadRestartsBeforeFirstTurn(t *testing.T) {
+	for _, empty := range []bool{true, false} {
+		s, sess, writes := claudeChatFixture(t)
+		sess.Agent = "codex"
+		sess.InterfaceMode = "chat"
+		sess.Running = true
+		sess.AgentSessionID = rpcFixtureID
+		sess.CodexChatUnmaterialized = empty
+		terminal := s.terminals[sess.ID]
+		terminal.resumed = true
+		handleCodexResponse(s, sess, terminal, chatRPCMessage{ID: json.RawMessage(`"initialize"`)})
+		want := "thread/resume"
+		if empty {
+			want = "thread/start"
+		}
+		if got := writes.frames[len(writes.frames)-1]["method"]; got != want {
+			t.Fatalf("empty=%v: got %v, want %s", empty, got, want)
+		}
+		if !s.rpcChatSessionLocked(sess, terminal, rpcFixtureID) || sess.CodexChatUnmaterialized != empty {
+			t.Fatal("thread persistence state lost")
+		}
+		terminal.chat.ready = true
+		if err := s.sendChatLocked(sess, terminal, "First message"); err != nil {
+			t.Fatal(err)
+		}
+		if sess.CodexChatUnmaterialized {
+			t.Fatal("accepted turn must preserve the thread on restart")
+		}
+	}
+}
+
 func TestChatRPCAdapters(t *testing.T) {
 	for _, agent := range []string{"codex", "antigravity"} {
 		t.Run(agent, func(t *testing.T) {

@@ -16,6 +16,7 @@ import {
   startupDestination,
   sidebarItems,
   workspaceRows,
+  workspaceSidebarRows,
   adjacentItem,
   dropIndex,
   activityLabel,
@@ -31,6 +32,39 @@ const gitHubSources = [
   { id: 'github:issues:r', provider: 'github', kind: 'workItems' },
   { id: 'github:pulls:r', provider: 'github', kind: 'reviews' },
 ]
+
+test('session folders group visible rows and keyboard navigation follows their order', () => {
+  const p = {
+    id: 'w',
+    isExpanded: true,
+    hasScratchpad: true,
+    scratchpadIndex: 1,
+    folders: [
+      { id: 'f', name: 'Research' },
+      { id: 'empty', name: 'Empty' },
+    ],
+    sessions: [{ id: 'a', folderID: 'f' }, { id: 'b' }, { id: 'c', folderID: 'f' }, { id: 'd', folderID: 'missing' }],
+  }
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((r) => r.id),
+    ['scratchpad', 'b', 'd', 'f', 'a', 'c', 'empty'],
+  )
+  assert.equal(adjacentItem([p], 'w', 'd', 1, true).destination, 'a')
+  p.folders[0].collapsed = true
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((r) => r.id),
+    ['scratchpad', 'b', 'd', 'f', 'empty'],
+  )
+  assert.deepEqual(
+    sidebarItems([p], 'w', true).map((r) => r.destination),
+    ['scratchpad', 'b', 'd'],
+  )
+  p.folders = []
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((r) => r.id),
+    ['a', 'scratchpad', 'b', 'c', 'd'],
+  )
+})
 test('every built-in theme is named from themes.json and drives the terminal', () => {
   assert.deepEqual(
     themeNames.map((t) => t.name),

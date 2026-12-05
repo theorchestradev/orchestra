@@ -680,6 +680,41 @@ export const backend = {
     ;(workspace(target) || session(target)).name = name
     return changed()
   },
+  CreateSessionFolder: (pid, name) => {
+    const p = workspace(pid)
+    p.isExpanded = true
+    ;(p.folders ||= []).push({ id: id(), name: name.trim() })
+    return changed()
+  },
+  RenameSessionFolder: (target, name) => {
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === target)
+      if (folder) folder.name = name.trim()
+    }
+    return changed()
+  },
+  ToggleSessionFolder: (target) => {
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === target)
+      if (folder) folder.collapsed = !folder.collapsed
+    }
+    return changed()
+  },
+  SetSessionFolder: (target, folderID) => {
+    session(target).folderID = folderID
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === folderID)
+      if (folder) folder.collapsed = false
+    }
+    return changed()
+  },
+  DeleteSessionFolder: (target) => {
+    for (const p of state.workspaces) {
+      p.folders = p.folders?.filter((item) => item.id !== target)
+      for (const session of p.sessions) if (session.folderID === target) session.folderID = ''
+    }
+    return changed()
+  },
   RenameScratchpad: (pid, name) => {
     workspace(pid).scratchpadName = name.trim()
     return changed()

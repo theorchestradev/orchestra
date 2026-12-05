@@ -22,8 +22,24 @@ const saved = composing.get(props.session.id)
 const draft = ref(saved?.draft || '')
 const attachments = ref(saved?.attachments || [])
 const form = ref(null)
+const draggingFiles = ref(false)
+function dragFiles(event) {
+  if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return
+  event.preventDefault()
+  draggingFiles.value = true
+}
+function leaveFiles(event) {
+  if (!form.value?.contains(event.relatedTarget)) draggingFiles.value = false
+}
 const answers = ref({})
 const sending = ref(false)
+const started = ref(false)
+watch(
+  () => state.value.messages,
+  (messages) => {
+    if (messages.some((message) => !['diagnostic', 'error'].includes(message.role))) started.value = true
+  },
+)
 const responding = ref(new Set())
 const scroller = ref(null)
 // The composer floats over the conversation, which keeps room for it below the last message.
@@ -99,6 +115,7 @@ onMounted(async () => {
     pending = []
   }
   unsubscribeDrop = onFileDrop((x, y, paths) => {
+    draggingFiles.value = false
     if (props.visible && form.value?.contains(document.elementFromPoint(x, y))) attach(paths)
   })
   grow()
@@ -159,6 +176,7 @@ async function send() {
   sending.value = true
   try {
     await call('SendChat', props.session.id, withAttachments(text, files))
+    started.value = true
     if (draft.value === text) draft.value = ''
     if (attachments.value === files) attachments.value = []
     follow = true
@@ -214,25 +232,14 @@ function link(event) {
 }
 </script>
 <template>
-  <div class="chat-view" :style="{ '--composer-height': composerHeight + 'px' }">
+  <div class="chat-view" :class="{ 'chat-welcome': !started }" :style="{ '--composer-height': composerHeight + 'px' }">
     <div
       ref="scroller"
       class="chat-scroll"
       @scroll="follow = $event.target.scrollHeight - $event.target.scrollTop - $event.target.clientHeight < 80"
       @click="link"
     >
-      <div v-if="!state.messages.length" class="chat-empty">
-        <p class="muted">
-          {{
-            session.deck
-              ? 'Tell the agent what the deck is about, who it is for and how it should look.'
-              : session.doc
-                ? 'Tell the agent what the document is about, who it is for and how it should read.'
-                : 'Messages sent in Chat appear here.'
-          }}
-        </p>
-      </div>
-      <div class="chat-messages" role="log" aria-label="Conversation" aria-live="off">
+      <div v-show="started" class="chat-messages" role="log" aria-label="Conversation" aria-live="off">
         <article
           v-for="message in shownMessages"
           :key="message.id"
@@ -314,8 +321,20 @@ function link(event) {
         </article>
       </div>
     </div>
-    <form ref="form" class="chat-composer" @submit.prevent="send">
-      <div class="chat-input">
+    <form
+      ref="form"
+      class="chat-composer"
+      @submit.prevent="send"
+      @dragenter="dragFiles"
+      @dragover="dragFiles"
+      @dragleave="leaveFiles"
+      @drop="draggingFiles = false"
+    >
+      <div class="chat-input" :class="{ 'chat-drop-active': draggingFiles }">
+        <div v-if="draggingFiles" class="chat-drop-hint" role="status">
+          <Icon name="plus" :size="20" />
+          <span>Drop files to attach</span>
+        </div>
         <ul v-if="attachments.length" class="chat-attachments" aria-label="Attached files">
           <li v-for="path in attachments" :key="path" :title="path">
             <Icon name="doc.text" :size="12" /><span class="truncate">{{ fileName(path) }}</span
@@ -329,6 +348,9 @@ function link(event) {
           :id="'message-' + session.id"
           ref="composer"
           v-model="draft"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
           rows="2"
           maxlength="1048576"
           :placeholder="'Message ' + session.name + '… Enter to send, Shift+Enter for a new line'"

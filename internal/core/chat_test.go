@@ -8,6 +8,23 @@ import (
 	"testing"
 )
 
+func TestChatDiagnosticStripsTerminalFormatting(t *testing.T) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	sess := sessionFixture(t, s, p, "codex")
+	terminal := &TerminalSession{chat: &chatRuntime{}}
+	s.terminals[sess.ID] = terminal
+	t.Cleanup(func() { delete(s.terminals, sess.ID) })
+	s.chatDiagnostic(sess.ID, terminal, []byte("\x1b[31mDeprecated configuration\x1b[0m\n"))
+	snapshot, err := s.ChatSnapshot(sess.ID)
+	if err != nil || len(snapshot.Messages) != 1 || snapshot.Messages[0].Text != "Deprecated configuration\n" {
+		t.Fatalf("unexpected diagnostic: %+v, %v", snapshot, err)
+	}
+	if terminal.chat.startupError != "Deprecated configuration\n" {
+		t.Fatalf("startup error contains terminal formatting: %q", terminal.chat.startupError)
+	}
+}
+
 // Fake CLIs speak both protocols and never contact an agent service or read credentials.
 func TestChatStructuredSessions(t *testing.T) {
 	for _, agent := range []string{"claude", "pi"} {

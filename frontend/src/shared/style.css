@@ -5559,6 +5559,16 @@ input::placeholder {
   color: var(--text);
   background: var(--canvas);
 }
+.session-folder-row {
+  color: var(--muted);
+}
+.session-folder-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.session-row.folder-session {
+  padding-left: 32px;
+}
 .chat-scroll {
   flex: 1;
   min-height: 0;
@@ -5572,10 +5582,6 @@ input::placeholder {
 }
 :is(.chat-scroll, .deck-thumbnails, .doc-scroll)::-webkit-scrollbar {
   display: none;
-}
-.chat-empty {
-  padding: 60px 24px 24px;
-  text-align: center;
 }
 .chat-messages,
 .chat-composer {
@@ -5665,9 +5671,22 @@ input::placeholder {
   position: absolute;
   inset: auto 0 0;
   padding: 12px 24px 18px;
+  transition:
+    bottom 0.32s ease,
+    transform 0.32s ease;
+}
+.chat-welcome .chat-composer {
+  bottom: 50%;
+  transform: translateY(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer {
+    transition: none;
+  }
 }
 /* The composer is one rounded field: attachments, text, then the attach, model and send controls. */
 .chat-input {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -5680,6 +5699,27 @@ input::placeholder {
 }
 .chat-input:focus-within {
   border-color: var(--accent);
+}
+.chat-input.chat-drop-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.chat-drop-hint {
+  position: absolute;
+  inset: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
 }
 .chat-input textarea {
   display: block;
@@ -6382,10 +6422,12 @@ input::placeholder {
   overflow-y: auto;
   border: 1px solid var(--rule);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.22);
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  -webkit-backdrop-filter: blur(32px) saturate(1.25);
+  backdrop-filter: blur(32px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent),
+    0 10px 30px rgb(0 0 0 / 0.18);
   opacity: 0;
   pointer-events: none;
   transform: translate(-6px, -50%);

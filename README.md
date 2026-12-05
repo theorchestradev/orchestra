@@ -30,6 +30,10 @@
 - **Browser views:** preview a local development server or a website beside your sessions
   from the workspace **+** menu or **New Browser** in the command bar. See
   [Browser views](docs/browser.md) for isolation, storage and platform limits.
+- **Session folders:** choose **Folder** from a workspace's **+** menu to group sessions.
+  Drag a session onto a folder or use **Move to Folder…** in its context menu; choose
+  **Outside folders** to move it back. Folders can be collapsed and renamed. Deleting
+  a folder moves its sessions back to the workspace without stopping or deleting them.
 - **App icon:** Settings → Appearance → App Icon switches between Gold (the default) and Octopus. The choice is saved and updates the running app icon immediately.
 - **Interface font size:** Settings → Appearance → Font size offers Smaller, Small, Default, Large and Larger. Default preserves the original text sizes. Changes apply immediately and are saved; terminal text keeps its separate font-size setting.
 - **Page layout:** Settings, Work Items, Reviews, Automations and Scratchpad use a centered column with Settings-style spacing. Turn on **Settings → Appearance → Full Width Pages** to use the wider layout.

@@ -200,6 +200,9 @@ func handleCodexResponse(s *Store, sess *Session, t *TerminalSession, frame chat
 			return
 		}
 		method := "thread/start"
+		if sess.CodexChatUnmaterialized {
+			t.resumed = false
+		}
 		params := map[string]any{"cwd": st.cwd}
 		if sess.Model != "" {
 			params["model"] = sess.Model

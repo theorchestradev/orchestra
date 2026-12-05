@@ -291,6 +291,7 @@ func (s *Store) readChatLocked(id string, t *TerminalSession, data []byte) {
 	}
 }
 func (s *Store) chatDiagnostic(id string, t *TerminalSession, data []byte) {
+	data = ansiPattern.ReplaceAll(data, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.terminals[id] != t || t.stopped {
@@ -335,15 +336,19 @@ func (s *Store) sendChatLocked(sess *Session, t *TerminalSession, text string) e
 	}
 	// Persist the accepted input before sending it. A crash never replays it.
 	previous := sess.ChatMessages
+	previousUnmaterialized := sess.CodexChatUnmaterialized
+	sess.CodexChatUnmaterialized = false
 	message := ChatMessage{ID: uuid.NewString(), Role: "user", Text: text, Status: "submitted"}
 	sess.ChatMessages = append(slices.Clone(previous), message)
 	dropped := trimChatHistory(sess, message.ID)
 	if err := s.saveLocked(); err != nil {
 		sess.ChatMessages = previous
+		sess.CodexChatUnmaterialized = previousUnmaterialized
 		return err
 	}
 	if err := writeChat(t, agentSpecs[sess.Agent].Chat.prompt(t, text)); err != nil {
 		sess.ChatMessages = previous
+		sess.CodexChatUnmaterialized = previousUnmaterialized
 		s.saveChatLocked(sess)
 		return err
 	}

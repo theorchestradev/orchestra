@@ -367,6 +367,36 @@ func (a *App) MoveSession(id string, index int) (core.State, error) {
 	}
 	return a.store.MoveSession(id, index)
 }
+func (a *App) CreateSessionFolder(workspaceID, name string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateSessionFolder(workspaceID, name)
+}
+func (a *App) RenameSessionFolder(id, name string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.RenameSessionFolder(id, name)
+}
+func (a *App) ToggleSessionFolder(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.ToggleSessionFolder(id)
+}
+func (a *App) SetSessionFolder(sessionID, folderID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionFolder(sessionID, folderID)
+}
+func (a *App) DeleteSessionFolder(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.DeleteSessionFolder(id)
+}
 func (a *App) MoveScratchpad(workspaceID string, index int) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
@@ -630,6 +660,7 @@ func (a *App) RespondChat(id, messageID, value string, allow, cancelled bool) er
 	}
 	return a.store.RespondChat(id, messageID, value, allow, cancelled)
 }
+
 // AllowChatForSession allows a chat permission request and its tool for the rest of the chat.
 func (a *App) AllowChatForSession(id, messageID string) error {
 	if err := a.ready(); err != nil {

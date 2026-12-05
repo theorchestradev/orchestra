@@ -25,11 +25,14 @@ type Session struct {
 	chatRevision  int64
 
 	ID             string `json:"id"`
+	FolderID       string `json:"folderID,omitempty"`
 	Name           string `json:"name"`
 	Agent          string `json:"agent"`
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	HasLaunched    bool   `json:"hasLaunched"`
-	InitialPrompt  string `json:"initialPrompt,omitempty"`
+	// Codex does not persist a new chat thread until its first turn.
+	CodexChatUnmaterialized bool   `json:"codexChatUnmaterialized,omitempty"`
+	InitialPrompt           string `json:"initialPrompt,omitempty"`
 	// Model and Effort are passed to the agent's CLI on every launch; empty uses its defaults.
 	Model               string             `json:"model,omitempty"`
 	Effort              string             `json:"effort,omitempty"`
@@ -112,9 +115,10 @@ type Repository struct {
 // Workspace is a workspace: its repositories, sessions and Scratchpad. The UI calls it a workspace;
 // the saved state and the CLI keep the workspace name.
 type Workspace struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
+	Folders     []*SessionFolder `json:"folders,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitempty"`
 	// Emoji is one optional grapheme cluster shown before the name and as the Arc Mode space icon.
 	Emoji string `json:"emoji,omitempty"`
 	// Repositories is never empty; the first one provides the workspace icon.
@@ -504,6 +508,9 @@ func (s *Store) restoreLocked() {
 			p.ScratchpadMode = ""
 		}
 		for _, sess := range p.Sessions {
+			if sess.FolderID != "" && !slices.ContainsFunc(p.Folders, func(f *SessionFolder) bool { return f.ID == sess.FolderID }) {
+				sess.FolderID = ""
+			}
 			if validateSessionMode(sess.Agent, sess.InterfaceMode) != nil {
 				sess.InterfaceMode = ""
 			}
@@ -594,6 +601,11 @@ func (s *Store) snapshotLocked() State {
 	metadata.Workspaces = make([]*Workspace, len(s.state.Workspaces))
 	for i, p := range s.state.Workspaces {
 		workspace := *p
+		workspace.Folders = make([]*SessionFolder, len(p.Folders))
+		for j, folder := range p.Folders {
+			copy := *folder
+			workspace.Folders[j] = &copy
+		}
 		workspace.Sessions = make([]*Session, len(p.Sessions))
 		for j, sess := range p.Sessions {
 			copy := *sess
@@ -794,6 +806,11 @@ func (s *Store) Select(workspaceID, destination string) (State, error) {
 			return State{}, errors.New("Session unavailable in this workspace.")
 		}
 		p.SelectedSessionID = destination
+		for _, folder := range p.Folders {
+			if folder.ID == sess.FolderID {
+				folder.Collapsed = false
+			}
+		}
 	}
 	s.state.SelectedWorkspaceID = workspaceID
 	if destination != "workspace" {
