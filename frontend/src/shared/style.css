@@ -3774,14 +3774,16 @@ input::placeholder {
   width: 30px;
   aspect-ratio: 1;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: 5px;
   color: var(--muted);
   font-size: calc(11px * var(--ui-font-scale, 1));
   font-weight: 600;
 }
+.arc-space:hover {
+  background: var(--selection);
+}
 .arc-space:hover,
 .arc-space.selected {
-  background: var(--selection);
   color: var(--text);
 }
 .arc-space.selected:after {
