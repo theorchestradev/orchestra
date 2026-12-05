@@ -1,4 +1,4 @@
-//go:build darwin && arm64
+//go:build darwin
 
 package vm
 
@@ -30,7 +30,7 @@ func TestBootComputer(t *testing.T) {
 		t.Fatalf("exec: %v\nconsole:\n%s", err, console)
 	}
 	t.Logf("output:\n%s", res.Output)
-	if res.Exit != 0 || !strings.Contains(res.Output, "Linux aarch64") || !strings.Contains(res.Output, "online") {
+	if res.Exit != 0 || !strings.Contains(res.Output, "Linux "+alpineArch) || !strings.Contains(res.Output, "online") {
 		t.Fatalf("unexpected result %+v", res)
 	}
 	// What the bot writes survives a restart on the persistent disk.

@@ -51,10 +51,13 @@ endif
 	codesign --force --sign - --entitlements build/darwin/entitlements.plist build/bin/Orchestra.app
 endif
 
-# The bot's computer runs this agent inside its Linux virtual machine; the app embeds it.
+# The bot's computer runs this agent inside its Linux virtual machine. The app embeds the
+# build for its own architecture, so both slices of the universal app have theirs.
 guest:
 ifeq ($(shell uname -s),Darwin)
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o internal/vm/guestbin/orchestra-guest ./cmd/orchestra-guest
+	for arch in arm64 amd64; do \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o internal/vm/guestbin/$$arch/orchestra-guest ./cmd/orchestra-guest || exit 1; \
+	done
 endif
 
 # Keep release telemetry and updates disabled even if VERSION/RELEASE_TELEMETRY were inherited.

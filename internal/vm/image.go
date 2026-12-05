@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -30,10 +31,12 @@ import (
 const (
 	alpineMirror = "https://dl-cdn.alpinelinux.org/alpine/"
 	alpineBranch = "v3.24"
-	alpineArch   = "aarch64"
 	// CommandLine starts guestStage, which boots from the persistent disk.
 	CommandLine = "console=hvc0 rdinit=/init"
 )
+
+// alpineArch is Alpine Linux's name for the Mac's architecture: the computer runs natively.
+var alpineArch = map[string]string{"arm64": "aarch64", "amd64": "x86_64"}[runtime.GOARCH]
 
 // guestModules are loaded at boot; their dependencies come from modules.dep.
 var guestModules = []string{"virtio_net", "af_packet", "vmw_vsock_virtio_transport", "virtio-rng", "virtio_blk", "ext4"}
@@ -235,7 +238,7 @@ func readKernelPackage(apk []byte) ([]byte, map[string][]byte, error) {
 }
 
 // unzboot unwraps an arm64 EFI zboot kernel, which Virtualization.framework cannot boot,
-// into the plain Image it carries.
+// into the plain Image it carries. Other kernels, such as an x86_64 bzImage, boot as they are.
 func unzboot(kernel []byte) ([]byte, error) {
 	if len(kernel) < 64 || string(kernel[4:8]) != "zimg" {
 		return kernel, nil

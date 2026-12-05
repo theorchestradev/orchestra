@@ -1,4 +1,4 @@
-//go:build darwin && arm64
+//go:build darwin
 
 #import <Virtualization/Virtualization.h>
 #include <stdlib.h>
