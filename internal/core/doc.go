@@ -82,6 +82,8 @@ func (s *Store) CreateDoc(workspaceID, repositoryID, agent, name, profileID stri
 func docContract(file string) string {
 	return fmt.Sprintf(`You are writing a document with the user in %s, a Markdown file of this repository. Orchestra shows it beside your conversation, where the user can edit it too, and reloads it while it changes. The user tells you in the conversation what the document is about, who it is for and how it should read; ask before writing when that is unclear.
 
+- Before writing the file, tell the user in a short message what the document will cover and how it will be organized. Then write it.
+
 - Keep the file GitHub Flavored Markdown without HTML or front matter, starting with its # title. Write the document only in this file.
 - Write the outline first, one ## heading per section, then fill in the sections in order, saving the file after each one so the user can follow along.
 - The user may edit the file in Orchestra while you work. Read it again before changing it, and keep the user's edits unless asked otherwise.`, file)

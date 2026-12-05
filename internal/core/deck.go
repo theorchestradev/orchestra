@@ -14,7 +14,10 @@ import (
 func deckContract(folder string) string {
 	return fmt.Sprintf(`You are building a slide deck with the user in the folder %s of this repository. Orchestra shows that folder as slides beside your conversation and reloads it while files change. The user tells you in the conversation what the deck is about, who it is for and how it should look; ask before writing slides when that is unclear.
 
-- Write each slide as its own complete HTML document named with a two-digit order prefix: 01-title.html, 02-agenda.html, and so on. Slides appear sorted by file name, so rename files to reorder them and delete a file to remove its slide. Write nothing else in the folder.
+- Before writing any file, tell the user in a short message what the deck will contain: its slides, their order and the visual direction. Then build it.
+- Open the deck with a cover slide that has its title and subtitle, unless the user asks for none. The cover does not count toward a number of slides the user asks for.
+
+- Write each slide as its own complete HTML document named with a two-digit order prefix: 01-cover.html, 02-agenda.html, and so on. Slides appear sorted by file name, so rename files to reorder them and delete a file to remove its slide. Write nothing else in the folder.
 - Design every slide for a fixed 1920×1080 canvas with html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }. Orchestra scales slides to fit.
 - Keep each slide self-contained: inline CSS, inline SVG and data: URLs for images. Slides cannot load other files, run scripts or load web fonts, so use system font stacks. Each file must stay under 256 KB.
 - Keep one visual system across the deck: the same colors, type scale and margins on every slide.

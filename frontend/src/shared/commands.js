@@ -18,6 +18,8 @@ export function commandItems({
   const sessionAgents = [...agents]
     .sort((a, b) => Number(b.id === defaultAgent) - Number(a.id === defaultAgent))
     .map((a) => ({ id: a.id, name: a.name, agent: a.id, detail: a.id === defaultAgent ? 'Default' : '' }))
+  // Decks and documents have no side pane, so its commands do not apply to them.
+  const sidePane = workspace && !session?.deck && !session?.doc
   const items = [
     {
       id: 'goto',
@@ -107,20 +109,21 @@ export function commandItems({
       icon: 'sidebar.left',
       shortcut: shortcut('sidebar'),
     },
-    workspace && {
+    sidePane && {
       id: 'diff',
       group: 'App',
       name: preferences.diffPaneOpen ? 'Hide Changes' : 'Show Changes',
       icon: 'sidebar.right',
       shortcut: shortcut('diff'),
     },
-    workspace && { id: 'files', group: 'App', name: 'Toggle Files', icon: 'folder', shortcut: shortcut('files') },
-    (session ? sessionRepository(workspace, session)?.gitHub : hasWorkItems(workspace)) && {
-      id: 'pullRequest',
-      group: 'App',
-      name: 'Toggle Pull Request',
-      icon: 'arrow.triangle.pull',
-    },
+    sidePane && { id: 'files', group: 'App', name: 'Toggle Files', icon: 'folder', shortcut: shortcut('files') },
+    sidePane &&
+      (session ? sessionRepository(workspace, session)?.gitHub : hasWorkItems(workspace)) && {
+        id: 'pullRequest',
+        group: 'App',
+        name: 'Toggle Pull Request',
+        icon: 'arrow.triangle.pull',
+      },
     {
       id: 'appearance',
       group: 'App',

@@ -210,3 +210,11 @@ test('command bar switches a session between Chat and CLI when its conversation 
   assert.equal(command({ id: 's1', agent: 'claude', interfaceMode: 'chat', hasLaunched: true }), undefined)
   assert.equal(command({ id: 's1', agent: 'shell', interfaceMode: 'cli' }), undefined)
 })
+
+test('deck and document sessions have no side pane commands', () => {
+  for (const kind of ['deck', 'doc']) {
+    const session = { id: 's3', name: 'Pitch', agent: 'claude', repositoryID: 'r1', [kind]: {} }
+    const ids = commandItems({ workspaces, workspace: workspaces[0], session, preferences: {} }).map((c) => c.id)
+    for (const id of ['diff', 'files', 'pullRequest']) assert.equal(ids.includes(id), false, `${kind} ${id}`)
+  }
+})

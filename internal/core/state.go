@@ -227,6 +227,8 @@ type Preferences struct {
 	OpenInApp string `json:"openInApp,omitempty"`
 	// HideOpenInButton hides the session view's Open in button; the zero value shows it.
 	HideOpenInButton bool `json:"hideOpenInButton"`
+	// ShowChatTools lists the agent's tool calls in chat sessions; the zero value hides them.
+	ShowChatTools bool `json:"showChatTools"`
 	// HideStatusBar hides the whole bar; omitted preferences preserve the existing layout.
 	HideStatusBar        bool       `json:"hideStatusBar"`
 	StatusBarLayout      [][]string `json:"statusBarLayout,omitempty"`
@@ -1017,6 +1019,7 @@ const minDiffPaneWidth, maxDiffPaneWidth = 280, 900
 // The deck view clamps its split and thumbnail rail to the same ranges.
 const minDeckSplit, maxDeckSplit, defaultDeckSplit = 0.2, 0.8, 0.4
 const minDeckRailWidth, maxDeckRailWidth, defaultDeckRailWidth = 96, 320, 168
+
 // The doc view clamps its split to the same range.
 const minDocSplit, maxDocSplit, defaultDocSplit = 0.2, 0.8, 0.4
 

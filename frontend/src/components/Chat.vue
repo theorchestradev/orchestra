@@ -14,6 +14,7 @@ const props = defineProps({
   session: Object,
   appearance: String,
   visible: Boolean,
+  showTools: Boolean,
 })
 const emit = defineEmits(['error', 'key', 'model'])
 const state = ref({ revision: -1, messages: [], busy: false, ready: false })
@@ -25,6 +26,12 @@ const answers = ref({})
 const sending = ref(false)
 const responding = ref(new Set())
 const scroller = ref(null)
+// The composer floats over the conversation, which keeps room for it below the last message.
+const composerHeight = ref(0)
+const composerObserver = new ResizeObserver(([entry]) => {
+  composerHeight.value = entry.target.offsetHeight
+  scroll()
+})
 const composer = ref(null)
 let unsubscribe,
   unsubscribeDrop,
@@ -32,6 +39,10 @@ let unsubscribe,
   attaching = true,
   pending = [],
   follow = true
+// Tool calls are hidden unless the user turns them on in Settings → Chat Interface.
+const shownMessages = computed(() =>
+  props.showTools ? state.value.messages : state.value.messages.filter((m) => m.role !== 'tool'),
+)
 const pendingRequests = computed(() => state.value.messages.filter((m) => m.status === 'pending'))
 const agentName = computed(() => agents.find((agent) => agent.id === props.session.agent)?.name || props.session.name)
 const canSend = computed(
@@ -91,10 +102,12 @@ onMounted(async () => {
     if (props.visible && form.value?.contains(document.elementFromPoint(x, y))) attach(paths)
   })
   grow()
+  composerObserver.observe(form.value)
   if (props.visible) composer.value?.focus()
 })
 onBeforeUnmount(() => {
   alive = false
+  composerObserver.disconnect()
   unsubscribe?.()
   unsubscribeDrop?.()
 })
@@ -201,7 +214,7 @@ function link(event) {
 }
 </script>
 <template>
-  <div class="chat-view">
+  <div class="chat-view" :style="{ '--composer-height': composerHeight + 'px' }">
     <div
       ref="scroller"
       class="chat-scroll"
@@ -221,7 +234,7 @@ function link(event) {
       </div>
       <div class="chat-messages" role="log" aria-label="Conversation" aria-live="off">
         <article
-          v-for="message in state.messages"
+          v-for="message in shownMessages"
           :key="message.id"
           class="chat-message"
           :class="'chat-' + message.role"
