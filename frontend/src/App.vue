@@ -113,6 +113,7 @@ const appState = ref({
     attentionSound: false,
     openInApp: '',
     hideOpenInButton: false,
+    showChatTools: false,
     hideUsageStatus: false,
     usageDetailed: false,
     keepLocalMainUpdated: false,
@@ -380,7 +381,9 @@ const sidebarWorkspaces = computed(() =>
   visibleSidebarWorkspaces(appState.value.workspaces, appState.value.selectedWorkspaceID, preferences.value.arcMode),
 )
 const sidebarWidth = computed(() => preferences.value.sidebarWidth || 280)
-const showsDiff = computed(() => Boolean(preferences.value.diffPaneOpen && session.value))
+// Decks and documents already fill the window beside their conversation, so they have no side pane.
+const hasSidePane = computed(() => Boolean(session.value && !session.value.deck && !session.value.doc))
+const showsDiff = computed(() => Boolean(preferences.value.diffPaneOpen && hasSidePane.value))
 // Codex reports a user interrupt as waiting, so a session the user just typed in stays quiet.
 const lastKey = {}
 const chime = attentionSound(() => new Audio('/sounds/attention.wav').play().catch(() => {}))
@@ -629,7 +632,7 @@ function toggleSidebar() {
 }
 // The pane's open state is a preference, so it follows the user across sessions and restarts.
 function toggleFiles() {
-  if (modal.value || !session.value) return
+  if (modal.value || !hasSidePane.value) return
   if (showsDiff.value && sidebarTab.value === 'Files') {
     toggleDiff()
     return
@@ -638,7 +641,7 @@ function toggleFiles() {
   if (!showsDiff.value) toggleDiff()
 }
 function togglePullRequest() {
-  if (modal.value || !sessionRepository(workspace.value, session.value)?.gitHub) return
+  if (modal.value || !hasSidePane.value || !sessionRepository(workspace.value, session.value)?.gitHub) return
   if (showsDiff.value && sidebarTab.value === 'PR') {
     toggleDiff()
     return
@@ -648,7 +651,7 @@ function togglePullRequest() {
   if (!showsDiff.value) toggleDiff()
 }
 function toggleDiff() {
-  if (modal.value) return
+  if (modal.value || (session.value && !hasSidePane.value)) return
   const closing = preferences.value.diffPaneOpen,
     inPane = document.activeElement?.closest('.diff-pane')
   changePreferences({ ...preferences.value, diffPaneOpen: !closing })
@@ -1988,6 +1991,7 @@ onBeforeUnmount(() => {
                     :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
                     :session="sess"
                     :appearance="shownPreferences.appearance"
+                    :show-tools="!!preferences.showChatTools"
                     :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
                     @error="error = $event"
                     @key="lastKey[sess.id] = Date.now()"

@@ -1041,6 +1041,28 @@ if (!mac)
               </div>
             </div>
           </section>
+          <section class="settings-group" aria-label="Conversation">
+            <h3 class="settings-group-title">Conversation</h3>
+            <div class="settings-card">
+              <div class="setting-row">
+                <div>
+                  <label for="show-chat-tools">Show Tool Calls</label>
+                  <p class="muted caption">List each command, file read and edit the agent makes in chat sessions.</p>
+                </div>
+                <button
+                  id="show-chat-tools"
+                  class="switch"
+                  :class="{ on: preferences.showChatTools }"
+                  role="switch"
+                  :aria-checked="!!preferences.showChatTools"
+                  aria-label="Show Tool Calls"
+                  @click="choose('showChatTools', !preferences.showChatTools)"
+                >
+                  <span />
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
         <div v-else-if="section === 'Terminal'" class="settings-groups terminal-settings">
           <section class="settings-group" aria-label="Typography">

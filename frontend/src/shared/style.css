@@ -5549,6 +5549,7 @@ input::placeholder {
   max-width: 100%;
 }
 .chat-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -5580,7 +5581,7 @@ input::placeholder {
   margin: 0 auto;
 }
 .chat-messages {
-  padding: 24px;
+  padding: 24px 24px calc(var(--composer-height, 120px) + 12px);
 }
 .chat-message {
   margin-bottom: 24px;
@@ -5604,6 +5605,12 @@ input::placeholder {
   border: 1px solid var(--rule);
   border-radius: 12px;
   background: var(--surface);
+}
+.chat-message .markdown {
+  line-height: 1.6;
+}
+.chat-message .markdown li + li {
+  margin-top: 6px;
 }
 .chat-plain {
   white-space: pre-wrap;
@@ -5651,8 +5658,10 @@ input::placeholder {
   justify-content: flex-end;
   margin-top: 10px;
 }
+/* The composer floats over the conversation, which scrolls behind its translucent field. */
 .chat-composer {
-  flex-shrink: 0;
+  position: absolute;
+  inset: auto 0 0;
   padding: 12px 24px 18px;
 }
 /* The composer is one rounded field: attachments, text, then the attach, model and send controls. */
@@ -5663,7 +5672,9 @@ input::placeholder {
   padding: 10px 10px 10px 12px;
   border: 1px solid var(--rule);
   border-radius: 16px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
 }
 .chat-input:focus-within {
   border-color: var(--accent);

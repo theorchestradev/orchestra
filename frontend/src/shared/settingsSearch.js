@@ -30,6 +30,7 @@ export const settingsSearchItems = [
   ['Sidebar', 'Show Board in Sidebar', 'show-board'],
   ['Status Bar', 'Show Status Bar', 'show-status-bar'],
   ['Chat Interface', 'Chat, CLI and default interface by agent', 'chat-interface'],
+  ['Chat Interface', 'Show Tool Calls', 'show-chat-tools'],
   ['Terminal', 'Font', 'font-family'],
   ['Terminal', 'Font Size', 'font-size'],
   ['Terminal', 'Horizontal Padding', 'padding-x'],

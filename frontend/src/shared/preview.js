@@ -67,6 +67,7 @@ let state = {
     windowOpacity: 78,
     updateChecksOff: false,
     hideOpenInButton: false,
+    showChatTools: false,
     hideUsageStatus: false,
     usageDetailed: false,
     keepLocalMainUpdated: false,
