@@ -4,6 +4,30 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.40.0 — 2026-12-04
+
+### New
+
+- **Settings → Chat Interface → Show Tool Calls** lists the agent's tool calls in chat.
+  They are hidden by default.
+
+### Changed
+
+- The chat message box floats over the conversation with a translucent field, and
+  agent replies have roomier line spacing.
+- Decks and documents have no right side pane. Deck and document agents first say what
+  they will write, and decks open with a cover slide that does not count toward the
+  slides asked for.
+- A document's outline is a column of marks on its left edge, one per heading, with the
+  current section highlighted. Point at the marks to see the headings and jump to one.
+- In Arc mode, workspace spaces have no circle behind them. The selected space keeps
+  its dot, and hover shows the same rounded highlight as other buttons.
+
+### Fixed
+
+- On Linux Wayland, maximizing a restored window fills the screen instead of only
+  moving the window to the top-left corner.
+
 ## 0.39.0 — 2026-12-03
 
 ### New
