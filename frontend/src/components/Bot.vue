@@ -8,6 +8,8 @@ import {
   botMessageVisible,
   botStatus,
   computerLabel,
+  routineProgress,
+  routineSchedule,
   screenKey,
   screenPoint,
   stepStatus,
@@ -16,6 +18,7 @@ import Icon from './Icon.vue'
 import { Renderer } from '@openuidev/vue-lang'
 import { actionMessage, botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
 
+const emit = defineEmits(['settings'])
 setBotLinkOpener(openURL)
 // Assistant replies may hold ```openui blocks that render as components; user text stays Markdown.
 const replyParts = (m) => (m.role === 'assistant' ? splitReply(m.text) : [{ kind: 'markdown', text: m.text }])
@@ -176,6 +179,63 @@ function toggleScreen(open) {
   nextTick(() => document.querySelector(open ? '.bot-screen-bar button' : '.bot-show-screen')?.focus())
 }
 
+// The details panel stays open or hidden as the user left it.
+const panelKey = 'orchestra.botPanel'
+const panelOpen = ref(true)
+try {
+  panelOpen.value = localStorage.getItem(panelKey) !== 'hidden'
+} catch {
+  // Storage is optional.
+}
+function setPanel(open) {
+  panelOpen.value = open
+  try {
+    localStorage.setItem(panelKey, open ? 'shown' : 'hidden')
+  } catch {
+    // Storage is optional.
+  }
+  nextTick(() => document.querySelector(open ? '.bot-panel-close' : '.bot-title')?.focus())
+}
+
+// Scheduled tasks count down to their next run.
+const now = ref(Date.now())
+const clock = setInterval(() => (now.value = Date.now()), 20_000)
+const routines = computed(() => [...(bot.value?.routines || [])].sort((a, b) => a.next - b.next))
+const toggleRoutine = (r) => run(() => call('SetBotRoutinePaused', r.id, !r.paused))
+const cancelRoutine = (r) => run(() => call('CancelBotRoutine', r.id))
+const connectors = computed(() => (bot.value?.connectors || []).map((name) => name.replace(/^claude\.ai /, '')))
+
+// The panel shows a small, slow-refreshing view of the desktop while it runs.
+const thumb = ref('')
+let thumbTimer = 0
+async function refreshThumb() {
+  try {
+    thumb.value = (await call('BotScreen')) || ''
+  } catch {
+    // Keep the last frame.
+  }
+}
+watch(
+  () => panelOpen.value && !screenOpen.value && bot.value?.desktop?.status === 'running',
+  (live) => {
+    clearInterval(thumbTimer)
+    if (!live) return (thumb.value = '')
+    refreshThumb()
+    thumbTimer = setInterval(refreshThumb, 5000)
+  },
+)
+
+// Ideas for a first message; each fills the composer so the user can adjust it.
+const suggestions = [
+  { icon: 'clock', text: 'Every weekday at 9:00, tell me what needs my attention today' },
+  { icon: 'arrow.clockwise', text: 'Every 30 minutes, let me know if an important email arrives' },
+  { icon: 'terminal', text: 'Set up a Python environment on your computer' },
+]
+function suggest(text) {
+  draft.value = text
+  nextTick(() => composer.value?.focus())
+}
+
 const stops = []
 onMounted(async () => {
   stops.push(
@@ -194,6 +254,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stops.forEach((stop) => stop())
   clearInterval(screenTimer)
+  clearInterval(thumbTimer)
+  clearInterval(clock)
 })
 </script>
 
@@ -205,7 +267,18 @@ onBeforeUnmount(() => {
     :aria-label="bot?.name || 'Bot'"
   >
     <div class="bot-main">
-      <h1 class="bot-title" tabindex="-1">{{ bot?.name || 'Bot' }}</h1>
+      <h1 class="bot-header" tabindex="-1">
+        <button
+          class="bot-title"
+          :aria-expanded="bot && !screenOpen ? panelOpen : undefined"
+          :title="panelOpen ? 'Hide Details' : 'Show Details'"
+          :disabled="!bot || screenOpen"
+          @click="setPanel(!panelOpen)"
+        >
+          <span class="bot-avatar tiny" :class="{ busy: bot?.replying }"><Icon name="bot.message" :size="12" /></span
+          >{{ bot?.name || 'Bot' }}
+        </button>
+      </h1>
       <div v-if="!bot" class="bot-empty">
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <span v-else class="spinner" />
@@ -221,9 +294,16 @@ onBeforeUnmount(() => {
           @click="linkClick"
         >
           <div v-if="!bot.messages.length" class="bot-empty">
-            <span class="bot-avatar large"><Icon name="bot.message" :size="28" /></span>
-            <h2>Ask {{ bot.name }} anything</h2>
-            <p class="muted">Replies come from {{ modelName }} through Claude Code.</p>
+            <span class="bot-orb"><Icon name="bot.message" :size="30" /></span>
+            <h2>Hi, I'm {{ bot.name }}</h2>
+            <p class="muted">
+              I work on my own computer and can check things for you later. Replies come from {{ modelName }}.
+            </p>
+            <div class="bot-suggestions">
+              <button v-for="item in suggestions" :key="item.text" class="bot-suggestion" @click="suggest(item.text)">
+                <Icon :name="item.icon" :size="14" /><span>{{ item.text }}</span>
+              </button>
+            </div>
           </div>
           <template v-for="group in groups" :key="group.id">
             <p class="bot-time">{{ time(group.at) }}</p>
@@ -234,7 +314,7 @@ onBeforeUnmount(() => {
               :class="[m.role, { failed: m.error, rich: rich(m) }]"
               :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
-              <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="12" />{{ m.routine }}</p>
+              <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="11" />{{ m.routine }}</p>
               <div v-if="m.steps?.length" class="bot-steps">
                 <details v-for="(step, i) in m.steps" :key="i" class="bot-step">
                   <summary>
@@ -377,58 +457,147 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </section>
-    <aside v-else-if="bot" class="bot-panel" :aria-label="`${bot.name} details`">
-      <header class="bot-identity">
-        <span class="bot-avatar"><Icon name="bot.message" :size="22" /></span>
-        <div>
-          <strong class="truncate">{{ bot.name }}</strong>
-          <span class="muted" role="status">{{ status }}</span>
-        </div>
-      </header>
-      <section class="bot-computer" :aria-label="`${bot.name}'s computer`">
-        <div class="bot-row">
-          <Icon name="macwindow" :size="15" /><span class="truncate">{{ bot.name }}'s computer</span
-          ><small class="muted" :class="{ error: bot.computer.status === 'error' }" role="status">{{
-            computerLabel(bot.computer)
-          }}</small>
-        </div>
-        <p v-if="bot.computer.message" class="caption" :class="bot.computer.status === 'error' ? 'error' : 'muted'">
-          {{ bot.computer.message }}
-        </p>
-        <button class="standard-button bot-show-screen" @click="toggleScreen(true)">Show Screen</button>
-        <button
-          class="standard-button"
-          :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
-          @click="run(() => call(bot.computer.status === 'running' ? 'StopBotComputer' : 'StartBotComputer'))"
-        >
-          {{ bot.computer.status === 'running' ? 'Turn Off' : 'Turn On' }}
+    <aside v-else-if="bot && panelOpen" class="bot-panel" :aria-label="`${bot.name} details`">
+      <div class="bot-panel-bar">
+        <button class="icon-button" aria-label="Bot Settings" title="Bot Settings" @click="emit('settings')">
+          <Icon name="gearshape" :size="15" />
         </button>
         <button
-          class="standard-button destructive"
-          :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
-          @click="erase"
-          @blur="confirmErase = false"
+          class="icon-button bot-panel-close"
+          aria-label="Hide Details"
+          title="Hide Details"
+          @click="setPanel(false)"
         >
-          {{ confirmErase ? 'Confirm Erase' : 'Erase Computer…' }}
+          <Icon name="xmark" :size="14" />
+        </button>
+      </div>
+      <header class="bot-identity">
+        <span class="bot-orb" :class="{ busy: bot.replying, paused: bot.paused }"
+          ><Icon name="bot.message" :size="30"
+        /></span>
+        <strong class="truncate">{{ bot.name }}</strong>
+        <span class="bot-status" :class="{ busy: bot.replying, paused: bot.paused }" role="status">{{ status }}</span>
+      </header>
+
+      <section class="bot-section" aria-labelledby="bot-routines-title">
+        <h2 id="bot-routines-title">
+          Routines<span v-if="routines.length" class="bot-count">{{ routines.length }}</span>
+        </h2>
+        <ul v-if="routines.length" class="bot-cards">
+          <li
+            v-for="r in routines"
+            :key="r.id"
+            class="bot-card bot-routine-card"
+            :class="{ off: r.paused }"
+            :style="{ '--progress': routineProgress(r, now) }"
+          >
+            <Icon name="clock" :size="15" />
+            <div class="bot-card-text">
+              <span class="truncate" :title="r.prompt">{{ r.title }}</span>
+              <small class="truncate muted">{{ routineSchedule(r, now) }}</small>
+            </div>
+            <button
+              class="icon-button bot-routine-cancel"
+              :aria-label="`Cancel ${r.title}`"
+              :title="`Cancel ${r.title}`"
+              :disabled="busy"
+              @click="cancelRoutine(r)"
+            >
+              <Icon name="xmark" :size="12" />
+            </button>
+            <button
+              class="switch"
+              :class="{ on: !r.paused }"
+              role="switch"
+              :aria-checked="!r.paused"
+              :aria-label="`Run ${r.title}`"
+              :disabled="busy"
+              @click="toggleRoutine(r)"
+            >
+              <span />
+            </button>
+          </li>
+        </ul>
+        <button
+          v-else
+          class="bot-card bot-card-empty"
+          @click="suggest('Every weekday at 9:00, tell me what needs my attention today')"
+        >
+          <Icon name="plus" :size="14" />
+          <span>Ask {{ bot.name }} to check something for you on a schedule.</span>
         </button>
       </section>
-      <label class="bot-field">
-        <span>Model</span>
-        <div class="theme-select general-select">
-          <select :value="bot.model" :disabled="busy" @change="run(() => call('SetBotModel', $event.target.value))">
-            <option value="">Default</option>
-            <option v-for="m in bot.models" :key="m.id" :value="m.id">{{ m.name }}</option></select
-          ><Icon name="chevron.up.chevron.down" :size="10" />
+
+      <section class="bot-section" aria-labelledby="bot-computer-title">
+        <h2 id="bot-computer-title">Computer</h2>
+        <div class="bot-card bot-computer-card">
+          <button class="bot-computer-open" :aria-label="`Show ${bot.name}'s screen`" @click="toggleScreen(true)">
+            <div class="bot-card-text">
+              <span class="truncate">{{ bot.name }}'s computer</span>
+              <small class="bot-computer-state" :class="[bot.computer.status]" role="status">{{
+                bot.desktop.status === 'running' ? 'Desktop on' : computerLabel(bot.computer)
+              }}</small>
+            </div>
+            <span class="bot-thumb" :class="{ live: thumb }">
+              <img v-if="thumb" :src="thumb" alt="" draggable="false" />
+              <Icon v-else name="macwindow" :size="18" />
+            </span>
+          </button>
+          <p v-if="bot.computer.message" class="caption" :class="bot.computer.status === 'error' ? 'error' : 'muted'">
+            {{ bot.computer.message }}
+          </p>
+          <div class="bot-card-actions">
+            <button
+              class="standard-button"
+              :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
+              @click="run(() => call(bot.computer.status === 'running' ? 'StopBotComputer' : 'StartBotComputer'))"
+            >
+              {{ bot.computer.status === 'running' ? 'Turn Off' : 'Turn On' }}
+            </button>
+            <button
+              class="standard-button destructive"
+              :disabled="busy || ['preparing', 'starting'].includes(bot.computer.status)"
+              @click="erase"
+              @blur="confirmErase = false"
+            >
+              {{ confirmErase ? 'Confirm Erase' : 'Erase…' }}
+            </button>
+          </div>
         </div>
-      </label>
-      <div class="bot-actions">
+      </section>
+
+      <section class="bot-section" aria-labelledby="bot-access-title">
+        <h2 id="bot-access-title">Access</h2>
+        <div class="bot-card bot-access">
+          <div v-if="connectors.length" class="bot-chips">
+            <span v-for="name in connectors" :key="name" class="bot-chip">{{ name }}</span>
+          </div>
+          <p class="caption muted">
+            {{ connectors.length ? 'Read only.' : 'No connectors yet.' }}
+            <button class="link-button" @click="emit('settings')">
+              {{ connectors.length ? 'Change' : 'Add Gmail, Calendar and more' }}
+            </button>
+          </p>
+          <label class="bot-model">
+            <span>Model</span>
+            <div class="theme-select general-select">
+              <select :value="bot.model" :disabled="busy" @change="run(() => call('SetBotModel', $event.target.value))">
+                <option value="">Default</option>
+                <option v-for="m in bot.models" :key="m.id" :value="m.id">{{ m.name }}</option></select
+              ><Icon name="chevron.up.chevron.down" :size="10" />
+            </div>
+          </label>
+        </div>
+      </section>
+
+      <footer class="bot-panel-footer">
         <button class="standard-button" :disabled="busy" @click="run(() => call('SetBotPaused', !bot.paused))">
           <Icon :name="bot.paused ? 'play.fill' : 'pause'" :size="12" />{{ bot.paused ? 'Resume' : 'Pause' }}
         </button>
         <button class="standard-button" :disabled="busy || !bot.messages.length" @click="run(() => call('ClearBot'))">
           Clear Conversation
         </button>
-      </div>
+      </footer>
     </aside>
   </section>
 </template>
@@ -437,10 +606,8 @@ onBeforeUnmount(() => {
 .bot-page {
   display: flex;
   flex: 1;
-  gap: 24px;
   min-width: 0;
   min-height: 0;
-  padding: 24px;
   color: var(--text);
   background: var(--canvas);
   overflow: hidden;
@@ -452,13 +619,70 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
   min-height: 0;
+  padding: 0 24px 20px;
+}
+/* The bot's name floats over the conversation and toggles the details panel. */
+.bot-main {
+  position: relative;
+}
+.bot-header {
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  outline: none;
+  pointer-events: none;
+}
+/* What scrolls behind the pill blurs, fading out toward the conversation. */
+.bot-header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -20px;
+  z-index: -1;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--canvas) 55%, transparent),
+    color-mix(in srgb, var(--canvas) 10%, transparent)
+  );
+  backdrop-filter: blur(8px);
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+.bot-header .bot-title {
+  pointer-events: auto;
 }
 .bot-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  padding: 5px 14px 5px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  font: inherit;
+  white-space: nowrap;
   overflow: hidden;
-  clip-path: inset(50%);
+  text-overflow: ellipsis;
+}
+.bot-title:not(:disabled):hover {
+  border-color: var(--bot-color, var(--accent));
+}
+.bot-title:disabled {
+  opacity: 1;
+}
+.bot-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .bot-thread {
   display: flex;
@@ -469,7 +693,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   /* The thread spans the column so its scrollbar sits at the edge, and the padding keeps
      the messages in a centered 760px column. */
-  padding: 8px max(4px, calc((100% - 760px) / 2)) 16px;
+  padding: 60px max(4px, calc((100% - 760px) / 2)) 16px;
   overflow-y: auto;
 }
 .bot-time {
@@ -502,12 +726,16 @@ onBeforeUnmount(() => {
   background: var(--selection);
 }
 .bot-routine {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 4px;
-  color: var(--muted);
-  font-size: 0.85em;
+  gap: 5px;
+  margin: 0 0 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--bot-color, var(--accent));
+  background: color-mix(in srgb, var(--bot-color, var(--accent)) 12%, transparent);
+  font-size: 0.8em;
+  font-weight: 600;
 }
 .bot-error {
   margin: 4px 0 0;
@@ -613,31 +841,125 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  max-width: 420px;
+  max-width: 460px;
   margin: auto;
   text-align: center;
 }
 .bot-empty h2 {
-  margin: 0;
-  font-size: 1.15em;
+  margin: 8px 0 0;
+  font-size: 1.4em;
+  font-weight: 600;
 }
 .bot-empty p {
   margin: 0;
+  line-height: 1.5;
+}
+.bot-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+}
+.bot-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.bot-suggestion .symbol {
+  flex-shrink: 0;
+  color: var(--bot-color, var(--accent));
+}
+.bot-suggestion:hover {
+  border-color: color-mix(in srgb, var(--bot-color, var(--accent)) 60%, var(--rule));
+  transform: translateY(-1px);
+}
+.bot-suggestion:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .bot-avatar {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
   color: var(--on-bot-color, var(--on-accent));
   background: var(--bot-color, var(--accent));
 }
-.bot-avatar.large {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
+.bot-avatar.tiny {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.bot-avatar.tiny.busy {
+  animation: bot-breathe 1.6s ease-in-out infinite;
+}
+/* The bot's orb glows in its color and breathes while it works. */
+.bot-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  color: var(--on-bot-color, var(--on-accent));
+  background: radial-gradient(
+    circle at 30% 25%,
+    color-mix(in srgb, var(--bot-color, var(--accent)) 70%, white),
+    var(--bot-color, var(--accent)) 70%
+  );
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--bot-color, var(--accent)) 35%, transparent);
+}
+.bot-orb::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border: 2px solid color-mix(in srgb, var(--bot-color, var(--accent)) 45%, transparent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.bot-orb.busy::after {
+  animation: bot-ring 1.8s ease-out infinite;
+}
+.bot-orb.paused {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+@keyframes bot-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+@keyframes bot-breathe {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot-color, var(--accent)) 30%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-orb.busy::after {
+    animation: none;
+    opacity: 0.7;
+  }
+  .bot-avatar.tiny.busy {
+    animation: none;
+  }
+  .bot-suggestion {
+    transition: none;
+  }
 }
 .bot-page.with-screen .bot-main {
   flex: 0 1 440px;
@@ -649,6 +971,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-width: 0;
   min-height: 0;
+  padding: 20px 24px 20px 0;
 }
 .bot-screen-bar {
   display: flex;
@@ -742,41 +1065,247 @@ onBeforeUnmount(() => {
 .bot-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  align-self: flex-start;
-  width: 280px;
+  gap: 22px;
+  width: 320px;
   flex-shrink: 0;
-  padding: 20px;
-  border: 1px solid var(--rule);
-  border-radius: 16px;
-  background: var(--surface);
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--rule);
+  background: var(--sidebar);
+}
+.bot-panel-bar {
+  display: flex;
+  justify-content: space-between;
 }
 .bot-identity {
   display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.bot-identity div {
-  display: flex;
   flex-direction: column;
-  min-width: 0;
-}
-.bot-row {
-  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  margin-top: -8px;
+  text-align: center;
 }
-.bot-row small {
-  margin-left: auto;
+.bot-identity strong {
+  max-width: 100%;
+  margin-top: 8px;
+  font-size: 1.15em;
 }
-.bot-computer {
+.bot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.bot-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34c759;
+}
+.bot-status.busy::before {
+  background: var(--bot-color, var(--accent));
+}
+.bot-status.paused::before {
+  background: var(--muted);
+}
+.bot-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.bot-computer p {
+.bot-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.bot-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--rule);
+  font-size: 0.9em;
+}
+.bot-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.bot-card-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.bot-card-text small {
+  font-size: 0.82em;
+}
+/* A routine's card fills toward its next run along the bottom edge. */
+.bot-routine-card {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  overflow: hidden;
+}
+.bot-routine-card > .symbol {
+  flex-shrink: 0;
+  color: var(--bot-color, var(--accent));
+}
+.bot-routine-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--progress) * 100%);
+  height: 2px;
+  background: var(--bot-color, var(--accent));
+  opacity: 0.6;
+  transition: width 1s linear;
+}
+.bot-routine-card.off > .symbol,
+.bot-routine-card.off .bot-card-text span {
+  color: var(--muted);
+}
+.bot-routine-cancel {
+  opacity: 0;
+}
+.bot-routine-card:hover .bot-routine-cancel,
+.bot-routine-cancel:focus-visible {
+  opacity: 1;
+}
+.bot-card-empty {
+  flex-direction: row;
+  align-items: center;
+  border-style: dashed;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.9em;
+  text-align: left;
+}
+.bot-card-empty:hover {
+  color: var(--text);
+  border-color: var(--bot-color, var(--accent));
+}
+.bot-card-empty:focus-visible,
+.bot-computer-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bot-computer-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: none;
+  font: inherit;
+}
+.bot-computer-state {
+  color: var(--muted);
+}
+.bot-computer-state.running {
+  color: #34c759;
+}
+.bot-computer-state.error {
+  color: #e45656;
+}
+.bot-thumb {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 96px;
+  height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--muted);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--bot-color, var(--accent)) 18%, var(--canvas)),
+    var(--canvas)
+  );
+}
+.bot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bot-computer-open:hover .bot-thumb {
+  border-color: var(--bot-color, var(--accent));
+}
+.bot-card p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.bot-card-actions {
+  display: flex;
+  gap: 6px;
+}
+.bot-card-actions .standard-button {
+  flex: 1;
+  justify-content: center;
+}
+.bot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--selection);
+  font-size: 0.85em;
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.link-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bot-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bot-model > span {
+  font-size: 0.9em;
+}
+.bot-panel-footer {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+.bot-panel-footer .standard-button {
+  flex: 1;
+  justify-content: center;
 }
 .bot-steps {
   display: flex;
@@ -819,47 +1348,8 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.bot-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.bot-field > span {
-  color: var(--muted);
-  font-size: 0.9em;
-}
-.bot-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.bot-computer .standard-button,
-.bot-actions .standard-button {
-  justify-content: flex-start;
-}
-/* Without the screen, the thread scrolls at the window's edge and the panel floats over its
-   right side. The padding keeps the messages in line with the composer. */
-@media (min-width: 901px) {
-  .bot-page:not(.with-screen) {
-    position: relative;
-  }
-  .bot-page:not(.with-screen) .bot-main {
-    padding-right: 304px;
-  }
-  .bot-page:not(.with-screen) .bot-thread {
-    align-self: stretch;
-    width: auto;
-    margin: -24px -328px 0 -24px;
-    padding: 32px calc(328px + max(4px, (100% - 760px) / 2)) 16px calc(24px + max(4px, (100% - 760px) / 2));
-  }
-  .bot-page:not(.with-screen) .bot-panel {
-    position: absolute;
-    top: 24px;
-    right: 24px;
-    z-index: 1;
-  }
-}
 @media (max-width: 900px) {
+  .bot-page,
   .bot-page.with-screen {
     flex-direction: column;
   }
@@ -867,26 +1357,30 @@ onBeforeUnmount(() => {
     flex: 1 1 0;
     min-height: 200px;
   }
-  .bot-page {
-    flex-direction: column-reverse;
-    padding: 16px;
-    gap: 12px;
+  .bot-screen {
+    padding: 0 16px 16px;
+  }
+  .bot-main {
+    padding: 0 16px 16px;
   }
   .bot-panel {
+    order: -1;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
-    align-self: stretch;
+    gap: 12px;
     width: auto;
-    padding: 12px 16px;
+    max-height: 40%;
+    border-left: 0;
+    border-bottom: 1px solid var(--rule);
   }
-  .bot-actions,
-  .bot-computer > :not(.bot-show-screen) {
+  .bot-panel-bar,
+  .bot-identity,
+  .bot-panel-footer {
     display: none;
   }
-  .bot-panel .bot-field {
-    flex: 1;
-    min-width: 160px;
+  .bot-section {
+    flex: 1 1 240px;
   }
 }
 </style>

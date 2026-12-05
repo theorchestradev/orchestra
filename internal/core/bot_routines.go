@@ -29,9 +29,10 @@ const (
 type BotRoutine struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
-	Prompt string `json:"prompt"`          // What the bot does when the routine is due.
-	Every  int    `json:"every,omitempty"` // Minutes between runs; 0 runs once.
-	Next   int64  `json:"next"`            // Unix milliseconds of the next run.
+	Prompt string `json:"prompt"`           // What the bot does when the routine is due.
+	Every  int    `json:"every,omitempty"`  // Minutes between runs; 0 runs once.
+	Next   int64  `json:"next"`             // Unix milliseconds of the next run.
+	Paused bool   `json:"paused,omitempty"` // The user turned it off; it keeps its schedule.
 }
 
 const botRoutinesPrompt = "You can write to the user later on your own. When the user asks for a reminder, a check, a summary or anything else at a later time or repeatedly, use the schedule tool instead of asking them to come back; list_schedules and cancel_schedule manage what you scheduled. When a scheduled task runs, its message starts with [Scheduled task]: the user did not just write it."
@@ -61,7 +62,7 @@ func (b *Bot) runDueRoutine(now time.Time) bool {
 	}
 	due := -1
 	for i, r := range b.data.Routines {
-		if r.Next <= now.UnixMilli() && (due < 0 || r.Next < b.data.Routines[due].Next) {
+		if !r.Paused && r.Next <= now.UnixMilli() && (due < 0 || r.Next < b.data.Routines[due].Next) {
 			due = i
 		}
 	}
@@ -143,6 +144,25 @@ func (b *Bot) schedule(now time.Time, in scheduleInput) (BotRoutine, error) {
 	return r, nil
 }
 
+// SetRoutinePaused turns a scheduled task off or back on. A repeating task turned back on
+// waits for its next run instead of making up the ones it skipped.
+func (b *Bot) SetRoutinePaused(id string, paused bool) (BotState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.data.Routines, func(r BotRoutine) bool { return r.ID == id })
+	if i < 0 {
+		return BotState{}, errors.New("This scheduled task no longer exists.")
+	}
+	r := &b.data.Routines[i]
+	r.Paused = paused
+	if now := time.Now(); !paused && r.Every > 0 && r.Next < now.UnixMilli() {
+		every := time.Duration(r.Every) * time.Minute
+		missed := now.Sub(time.UnixMilli(r.Next))/every + 1
+		r.Next = time.UnixMilli(r.Next).Add(missed * every).UnixMilli()
+	}
+	return b.changedLocked()
+}
+
 // CancelRoutine removes a scheduled task, for the user or the bot.
 func (b *Bot) CancelRoutine(id string) (BotState, error) {
 	b.mu.Lock()
@@ -157,6 +177,9 @@ func (b *Bot) CancelRoutine(id string) (BotState, error) {
 
 func describeRoutine(r BotRoutine) string {
 	when := time.UnixMilli(r.Next).Format("Mon Jan 2 15:04")
+	if r.Paused {
+		when += " (turned off by the user)"
+	}
 	if r.Every > 0 {
 		return fmt.Sprintf("%s: %q every %d minutes, next %s. Task: %s", r.ID, r.Title, r.Every, when, r.Prompt)
 	}

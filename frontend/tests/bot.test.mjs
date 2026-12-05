@@ -7,6 +7,7 @@ import {
   botStatus,
   botGroupGap,
   computerLabel,
+  routineProgress,
   routineSchedule,
   stepStatus,
 } from '../src/shared/bot.js'
@@ -90,8 +91,17 @@ test('scheduled replies show only once they have something to say', () => {
 
 test('scheduled tasks describe when they run', () => {
   const now = new Date(2026, 2, 4, 10, 0).getTime()
-  assert.match(routineSchedule({ every: 5, next: now + 5 * 60_000 }, now), /^Every 5 minutes · next at /)
-  assert.match(routineSchedule({ every: 1440, next: now }, now), /^Every day/)
-  assert.match(routineSchedule({ every: 120, next: now }, now), /^Every 2 hours/)
-  assert.match(routineSchedule({ next: now + 86_400_000 }, now), /^Once at \S+ Mar 5 /)
+  assert.match(routineSchedule({ every: 5, next: now + 5 * 60_000 }, now), /^Every 5 min · next /)
+  assert.match(routineSchedule({ every: 1440, next: now }, now), /^Daily/)
+  assert.match(routineSchedule({ every: 120, next: now }, now), /^Every 2 h/)
+  assert.match(routineSchedule({ next: now + 86_400_000 }, now), /^Once · \S+ Mar 5, /)
+})
+
+test('scheduled tasks show when they are off and how close they are to running', () => {
+  const now = new Date(2026, 2, 4, 10, 0).getTime()
+  assert.match(routineSchedule({ every: 30, next: now, paused: true }, now), /^Every 30 min · Off$/)
+  assert.equal(routineProgress({ every: 30, next: now + 15 * 60_000 }, now), 0.5)
+  assert.equal(routineProgress({ every: 30, next: now + 15 * 60_000, paused: true }, now), 0)
+  assert.equal(routineProgress({ next: now + 3 * 3_600_000 }, now), 0)
+  assert.equal(routineProgress({ next: now - 1 }, now), 1)
 })

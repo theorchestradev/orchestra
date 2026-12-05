@@ -635,6 +635,11 @@ export const backend = {
     bot.connectors = [...names].sort()
     return botChanged()
   },
+  SetBotRoutinePaused: (id, paused) => {
+    const routine = bot.routines.find((r) => r.id === id)
+    if (routine) routine.paused = paused
+    return botChanged()
+  },
   CancelBotRoutine: (id) => {
     bot.routines = bot.routines.filter((r) => r.id !== id)
     return botChanged()

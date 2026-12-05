@@ -117,3 +117,33 @@ func TestBotSchedulesThroughItsTools(t *testing.T) {
 		t.Fatalf("list = %q", text)
 	}
 }
+
+func TestBotPausedRoutinesWait(t *testing.T) {
+	b, _ := testBot(t, func(_ context.Context, _ string, _ []string, _ string, out io.Writer) error {
+		io.WriteString(out, streamDelta("Done."))
+		return nil
+	})
+	now := time.Now()
+	r, err := b.schedule(now.Add(-time.Hour), scheduleInput{Title: "Check", Prompt: "Check.", Every: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SetRoutinePaused(r.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if b.runDueRoutine(now) {
+		t.Fatal("ran a paused routine")
+	}
+	// Turned back on, it waits for its next run on the same schedule.
+	s, err := b.SetRoutinePaused(r.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := time.UnixMilli(s.Routines[0].Next)
+	if s.Routines[0].Paused || !next.After(now) || next.After(now.Add(25*time.Minute)) {
+		t.Fatalf("routine = %+v", s.Routines[0])
+	}
+	if b.runDueRoutine(now) {
+		t.Fatal("made up a skipped run")
+	}
+}

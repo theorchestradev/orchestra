@@ -1622,7 +1622,7 @@ onBeforeUnmount(() => {
           @session="select($event.workspace, $event.id)"
           @state="apply"
         />
-        <Bot v-else-if="globalView === 'bot'" />
+        <Bot v-else-if="globalView === 'bot'" @settings="openSettings('Bot')" />
         <Board
           v-else-if="globalView === 'board' || currentDestination === 'board'"
           :workspaces="appState.workspaces"

@@ -958,6 +958,12 @@ func (a *App) SetBotConnectors(names []string) (core.BotState, error) {
 	}
 	return a.bot.SetConnectors(names)
 }
+func (a *App) SetBotRoutinePaused(id string, paused bool) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetRoutinePaused(id, paused)
+}
 func (a *App) CancelBotRoutine(id string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err

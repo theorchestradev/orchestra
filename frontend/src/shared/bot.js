@@ -108,11 +108,10 @@ export function botMessageVisible(m, replying) {
   return text !== '' && !(m.id === replying && botSilent.startsWith(text)) && text !== botSilent
 }
 
-const minutes = (n) => (n === 1 ? '1 minute' : `${n} minutes`)
 function every(n) {
-  if (n % 1440 === 0) return n === 1440 ? 'Every day' : `Every ${n / 1440} days`
-  if (n % 60 === 0) return n === 60 ? 'Every hour' : `Every ${n / 60} hours`
-  return `Every ${minutes(n)}`
+  if (n % 1440 === 0) return n === 1440 ? 'Daily' : `Every ${n / 1440} days`
+  if (n % 60 === 0) return n === 60 ? 'Hourly' : `Every ${n / 60} h`
+  return `Every ${n} min`
 }
 
 export function routineSchedule(r, now = Date.now()) {
@@ -120,7 +119,16 @@ export function routineSchedule(r, now = Date.now()) {
   const day =
     next.toDateString() === new Date(now).toDateString()
       ? ''
-      : next.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' '
+      : next.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ', '
   const at = day + next.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  return r.every ? `${every(r.every)} · next at ${at}` : `Once at ${at}`
+  if (r.paused) return r.every ? `${every(r.every)} · Off` : 'Once · Off'
+  return r.every ? `${every(r.every)} · next ${at}` : `Once · ${at}`
+}
+
+// How far a scheduled task is toward its next run, from 0 to 1. A one-time task counts down
+// its last hour.
+export function routineProgress(r, now = Date.now()) {
+  if (r.paused) return 0
+  const span = (r.every || 60) * 60_000
+  return Math.min(1, Math.max(0, 1 - (r.next - now) / span))
 }
