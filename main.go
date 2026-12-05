@@ -90,16 +90,26 @@ func main() {
 		// never reach the terminal. The page handles shortcuts and Settings shows build info.
 		appMenu = nil
 	}
+	// Wails turns an unset max size into the monitor size and, on Wayland, adds a decoration
+	// offset measured before the window has its real size. That offset is negative, so the
+	// window could not grow again after being restored (#91). A huge cap keeps every size open.
+	maxWidth, maxHeight := 0, 0
+	if goruntime.GOOS == "linux" {
+		maxWidth, maxHeight = linuxMaxWindowSize, linuxMaxWindowSize
+	}
 	// The webview draws no background of its own, so Settings can turn on the native vibrancy at
 	// runtime; the page paints the opaque theme colors otherwise. Autoplay lets the attention sound
 	// play while the user is in another app. File drops resolve to paths that terminals type.
-	err = wails.Run(&options.App{Title: "Orchestra", Width: 1200, Height: 800, MinWidth: 700, MinHeight: 450, WindowStartState: options.Maximised, AssetServer: &assetserver.Options{Assets: dist}, BackgroundColour: &options.RGBA{R: 36, G: 36, B: 36, A: 255}, OnStartup: app.startup, OnDomReady: app.domReady, OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, Menu: appMenu, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Mac: &mac.Options{TitleBar: mac.TitleBarHiddenInset(), WebviewIsTransparent: true, Preferences: &mac.Preferences{EnableAutoplayWithoutUserAction: mac.Enabled}, WindowIsTranslucent: false, About: &mac.AboutInfo{Title: "Orchestra", Message: aboutMessage()}}, Linux: &linux.Options{ProgramName: "Orchestra", Icon: icon}})
+	err = wails.Run(&options.App{Title: "Orchestra", Width: 1200, Height: 800, MinWidth: 700, MinHeight: 450, MaxWidth: maxWidth, MaxHeight: maxHeight, WindowStartState: options.Maximised, AssetServer: &assetserver.Options{Assets: dist}, BackgroundColour: &options.RGBA{R: 36, G: 36, B: 36, A: 255}, OnStartup: app.startup, OnDomReady: app.domReady, OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, Menu: appMenu, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Mac: &mac.Options{TitleBar: mac.TitleBarHiddenInset(), WebviewIsTransparent: true, Preferences: &mac.Preferences{EnableAutoplayWithoutUserAction: mac.Enabled}, WindowIsTranslucent: false, About: &mac.AboutInfo{Title: "Orchestra", Message: aboutMessage()}}, Linux: &linux.Options{ProgramName: "Orchestra", Icon: icon}})
 	if err != nil {
 		logger.Error("window failed", "error", err)
 		log.Fatal(err)
 	}
 	logger.Info("shutdown")
 }
+
+// linuxMaxWindowSize is larger than any monitor layout plus the stale Wayland decoration offset.
+const linuxMaxWindowSize = 1 << 15
 
 // runSessionHost serves sessions that keep running after the app quits. Its log lines go
 // to the app's log, beside the workspace that owns dir.
