@@ -187,6 +187,8 @@ func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any 
 	switch params.Name {
 	case "schedule", "list_schedules", "cancel_schedule":
 		return b.callRoutineTool(params.Name, params.Arguments)
+	case "remember", "update_memory", "forget":
+		return b.callMemoryTool(params.Name, params.Arguments)
 	case botApproveTool:
 		return b.approve(params.Arguments)
 	case botToolName:

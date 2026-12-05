@@ -203,6 +203,32 @@ const clock = setInterval(() => (now.value = Date.now()), 20_000)
 const routines = computed(() => [...(bot.value?.routines || [])].sort((a, b) => a.next - b.next))
 const toggleRoutine = (r) => run(() => call('SetBotRoutinePaused', r.id, !r.paused))
 const cancelRoutine = (r) => run(() => call('CancelBotRoutine', r.id))
+// What the bot remembers about the user. A memory edits in place; Enter or leaving the field
+// saves it, Escape keeps it as it was.
+const memory = computed(() => bot.value?.memory || [])
+const editing = ref('')
+const memoryDraft = ref('')
+const newMemory = ref('')
+function editMemory(m) {
+  editing.value = m.id
+  memoryDraft.value = m.text
+  nextTick(() => document.querySelector('.bot-memory-input')?.focus())
+}
+async function saveMemory(m) {
+  if (editing.value !== m.id) return
+  editing.value = ''
+  const text = memoryDraft.value.trim()
+  if (text && text !== m.text) await run(() => call('SetBotMemory', m.id, text))
+}
+async function addMemory() {
+  const text = newMemory.value.trim()
+  if (!text) return
+  await run(() => call('SetBotMemory', '', text))
+  if (!error.value) newMemory.value = ''
+}
+const forgetMemory = (m) => run(() => call('ForgetBotMemory', m.id))
+const memoryTitle = (m) =>
+  `${m.source === 'bot' ? `Remembered by ${bot.value.name}` : 'Added by you'}, ${time(m.updatedAt)}`
 const connectors = computed(() => (bot.value?.connectors || []).map((name) => name.replace(/^claude\.ai /, '')))
 
 // The panel shows a small, slow-refreshing view of the desktop while it runs.
@@ -526,6 +552,48 @@ onBeforeUnmount(() => {
           <Icon name="plus" :size="14" />
           <span>Ask {{ bot.name }} to check something for you on a schedule.</span>
         </button>
+      </section>
+
+      <section class="bot-section" aria-labelledby="bot-memory-title">
+        <h2 id="bot-memory-title">
+          Memory<span v-if="memory.length" class="bot-count">{{ memory.length }}</span>
+        </h2>
+        <div class="bot-card bot-memory">
+          <ul v-if="memory.length" class="bot-memory-list">
+            <li v-for="m in memory" :key="m.id" :class="{ mine: m.source === 'user' }">
+              <textarea
+                v-if="editing === m.id"
+                v-model="memoryDraft"
+                class="bot-memory-input"
+                :rows="Math.max(1, Math.ceil(memoryDraft.length / 36))"
+                aria-label="Edit Memory"
+                maxlength="300"
+                @keydown.enter.prevent="saveMemory(m)"
+                @keydown.esc.prevent="editing = ''"
+                @blur="saveMemory(m)"
+              ></textarea>
+              <button v-else class="bot-memory-text" :title="memoryTitle(m)" :disabled="busy" @click="editMemory(m)">
+                {{ m.text }}
+              </button>
+              <button
+                class="icon-button bot-memory-forget"
+                :aria-label="`Forget “${m.text}”`"
+                title="Forget"
+                :disabled="busy"
+                @click="forgetMemory(m)"
+              >
+                <Icon name="xmark" :size="11" />
+              </button>
+            </li>
+          </ul>
+          <p v-else class="caption muted">
+            {{ bot.name }} keeps what it learns about you here, in every conversation and with any model.
+          </p>
+          <form class="bot-memory-add" @submit.prevent="addMemory">
+            <Icon name="plus" :size="12" />
+            <input v-model="newMemory" placeholder="Add a memory" aria-label="Add a Memory" maxlength="300" />
+          </form>
+        </div>
       </section>
 
       <section class="bot-section" aria-labelledby="bot-computer-title">
@@ -1200,6 +1268,117 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: 0.9em;
   text-align: left;
+}
+/* Memories read as a short list of notes; each edits in place. */
+.bot-memory {
+  gap: 6px;
+  padding: 6px;
+}
+.bot-memory > .caption {
+  margin: 4px 6px;
+}
+.bot-memory-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bot-memory-list li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  border-radius: 8px;
+}
+.bot-memory-list li:hover {
+  background: var(--selection);
+}
+.bot-memory-text {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px 5px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+/* A dot marks each memory; the user's own are hollow. */
+.bot-memory-text::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--bot-color, var(--accent));
+}
+.mine .bot-memory-text::before {
+  border: 1px solid var(--bot-color, var(--accent));
+  background: transparent;
+}
+.bot-memory-text:focus-visible,
+.bot-memory-input:focus-visible,
+.bot-memory-add input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bot-memory-input {
+  flex: 1;
+  min-width: 0;
+  margin: 1px 0;
+  padding: 4px 6px 4px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--canvas);
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  resize: none;
+}
+.bot-memory-forget {
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0;
+}
+.bot-memory-list li:hover .bot-memory-forget,
+.bot-memory-forget:focus-visible {
+  opacity: 1;
+}
+.bot-memory-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+}
+.bot-memory > .caption + .bot-memory-add {
+  border-top: 0;
+}
+.bot-memory-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+}
+.bot-memory-add input::placeholder {
+  color: var(--muted);
 }
 .bot-card-empty:hover {
   color: var(--text);

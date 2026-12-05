@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -63,6 +62,7 @@ type BotState struct {
 	Unread        bool         `json:"unread"`             // A reply finished since the user last read the bot.
 	Connectors    []string     `json:"connectors"`         // The claude.ai connectors the bot may read.
 	Routines      []BotRoutine `json:"routines"`           // Tasks the bot scheduled.
+	Memory        []BotMemory  `json:"memory"`             // What the bot remembers about the user.
 	Messages      []BotMessage `json:"messages"`
 	Computer      vm.State     `json:"computer"`
 	Desktop       vm.State     `json:"desktop"`
@@ -95,18 +95,18 @@ type botFile struct {
 	// System identifies the system prompt Conversation started with. Claude Code keeps a
 	// session's first system prompt when it resumes, so a different one needs a new session.
 	System string `json:"system,omitempty"`
+	// MemoryKnown is the memory, by id, as the bot last saw it in Conversation.
+	MemoryKnown map[string]string `json:"memoryKnown,omitempty"`
 }
-
-// botRun runs one Claude Code turn and writes its stream-json output; tests replace it.
-type botRun func(ctx context.Context, directory string, args []string, prompt string, output io.Writer) error
 
 type Bot struct {
 	mu       sync.Mutex
 	path     string
 	dir      string // Claude Code keys conversations by working directory.
 	data     botFile
+	memories []BotMemory // Bot/Memory, read again before every turn.
 	emit     func(string, any)
-	run      botRun
+	engine   botEngine
 	ctx      context.Context
 	replying string
 	cancel   context.CancelFunc
@@ -121,7 +121,7 @@ type Bot struct {
 }
 
 func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, error) {
-	b := &Bot{path: path, dir: filepath.Join(filepath.Dir(path), "Bot"), emit: emit, ctx: ctx, run: runClaude}
+	b := &Bot{path: path, dir: filepath.Join(filepath.Dir(path), "Bot"), emit: emit, ctx: ctx, engine: claudeEngine{run: runClaude}}
 	b.computerState, b.desktopState = vm.State{Status: vm.Off}, vm.State{Status: vm.Off}
 	b.computer = vm.New(filepath.Join(b.dir, "Computer"), b.computerChanged)
 	raw, err := os.ReadFile(path)
@@ -145,6 +145,7 @@ func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, er
 			}
 		}
 	}
+	b.memories = loadMemories(b.memoryDir())
 	go b.runRoutines(ctx)
 	return b, nil
 }
@@ -168,6 +169,7 @@ func (b *Bot) snapshotLocked() BotState {
 		Unread:        b.data.Unread,
 		Connectors:    append([]string{}, b.data.Connectors...),
 		Routines:      append([]BotRoutine{}, b.data.Routines...),
+		Memory:        append([]BotMemory{}, b.memories...),
 		Messages:      b.messagesLocked(),
 		Computer:      b.computerState,
 		Desktop:       b.desktopState,
@@ -255,7 +257,7 @@ func (b *Bot) systemPromptLocked() string {
 	if prompt == "" {
 		prompt = BotDefaultPrompt
 	}
-	system := "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + botRoutinesPrompt
+	system := "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + botRoutinesPrompt + "\n\n" + botMemoryPrompt
 	if len(b.data.Connectors) > 0 {
 		names := make([]string, len(b.data.Connectors))
 		for i, name := range b.data.Connectors {
@@ -342,6 +344,11 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 	if !b.data.Started {
 		prompt, b.data.System = fresh, systemID
 	}
+	// The memory leads a new conversation, and a continuing one when the user changed it,
+	// here or by editing its files.
+	b.memories = loadMemories(b.memoryDir())
+	prompt = b.withMemoryLocked(prompt, !b.data.Started)
+	fresh = b.withMemoryLocked(fresh, true)
 	now := time.Now().UnixMilli()
 	if text != "" {
 		b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now})
@@ -368,53 +375,6 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, system: system, prompt: prompt, fresh: fresh, tools: tools, connectors: slices.Clone(b.data.Connectors), known: slices.Clone(b.data.KnownConnectors)}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
-}
-
-type botTurn struct {
-	conversation string
-	resume       bool
-	model        string
-	system       string // The system prompt, sent with every turn so changes apply right away.
-	prompt       string
-	fresh        string   // The prompt with earlier messages, for when the session is lost.
-	tools        string   // MCP config for the computer; "" leaves the bot without tools.
-	connectors   []string // claude.ai connectors the bot may read.
-	known        []string // Every claude.ai connector Claude Code listed.
-}
-
-func (t botTurn) args() []string {
-	args := []string{
-		"--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		// No built-in tools, hooks or project settings, and only the computer's MCP server.
-		"--tools", "", "--setting-sources=", "--settings", `{"disableAllHooks":true}`,
-		"--system-prompt", t.system,
-	}
-	if t.tools == "" || len(t.connectors) == 0 {
-		args = append(args, "--strict-mcp-config")
-	} else {
-		// Claude Code loads the claude.ai connectors only without --strict-mcp-config. The
-		// ones the user did not turn on stay hidden, and Orchestra checks every other call.
-		args = append(args, "--permission-prompt-tool", "mcp__computer__"+botApproveTool)
-		for _, name := range t.known {
-			if !slices.Contains(t.connectors, name) {
-				args = append(args, "--disallowedTools", strings.TrimSuffix(connectorToolPrefix(name), "__"))
-			}
-		}
-	}
-	if t.tools != "" {
-		args = append(args, "--mcp-config", t.tools, "--allowedTools", "mcp__computer")
-	} else {
-		args = append(args, "--mcp-config", `{"mcpServers":{}}`)
-	}
-	if t.resume {
-		args = append(args, "--resume", t.conversation)
-	} else {
-		args = append(args, "--session-id", t.conversation)
-	}
-	if t.model != "" {
-		args = append(args, "--model", t.model)
-	}
-	return args
 }
 
 func botSystemID(system string) string {
@@ -462,6 +422,14 @@ func botHistoryPrompt(messages []BotMessage, text string) string {
 	return "Earlier messages in this conversation, for context:\n\n<history>\n" + strings.Join(parts, "\n\n") + "\n</history>\n\n" + text
 }
 
+// turn runs one engine turn in the bot's folder.
+func (b *Bot) turn(ctx context.Context, turn botTurn, delta func(string)) (string, error) {
+	if err := os.MkdirAll(b.dir, 0700); err != nil {
+		return "", errors.New("Could not prepare the bot's folder.")
+	}
+	return b.engine.Turn(ctx, b.dir, turn, delta)
+}
+
 func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan struct{}) {
 	defer close(done)
 	var text strings.Builder
@@ -479,8 +447,8 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 		}
 	}
 	result, err := b.turn(ctx, turn, write)
-	// Claude Code may have lost the conversation; start a new one rather than fail every turn.
-	if err != nil && turn.resume && text.Len() == 0 && claudeAgent.ResumeFailed.MatchString(err.Error()) {
+	// The engine may have lost the conversation; start a new one rather than fail every turn.
+	if errors.Is(err, errBotSessionLost) {
 		turn.conversation, turn.resume, turn.prompt = uuid.NewString(), false, turn.fresh
 		result, err = b.turn(ctx, turn, write)
 	}
@@ -521,95 +489,6 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 		b.data.Unread = true
 	}
 	_, _ = b.changedLocked()
-}
-
-// turn runs Claude Code once, streaming text deltas, and returns the final result text.
-func (b *Bot) turn(ctx context.Context, turn botTurn, delta func(string)) (string, error) {
-	if err := os.MkdirAll(b.dir, 0700); err != nil {
-		return "", errors.New("Could not prepare the bot's folder.")
-	}
-	reader, writer := io.Pipe()
-	runErr := make(chan error, 1)
-	go func() {
-		err := b.run(ctx, b.dir, turn.args(), turn.prompt, writer)
-		writer.CloseWithError(err)
-		runErr <- err
-	}()
-	result, failed := "", ""
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for scanner.Scan() {
-		var line struct {
-			Type  string `json:"type"`
-			Event struct {
-				Type  string `json:"type"`
-				Delta struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"delta"`
-			} `json:"event"`
-			IsError bool   `json:"is_error"`
-			Result  string `json:"result"`
-		}
-		if json.Unmarshal(scanner.Bytes(), &line) != nil {
-			continue
-		}
-		switch {
-		case line.Type == "stream_event" && line.Event.Type == "content_block_delta" && line.Event.Delta.Type == "text_delta":
-			delta(line.Event.Delta.Text)
-		case line.Type == "result" && line.IsError:
-			failed = strings.TrimSpace(line.Result)
-		case line.Type == "result":
-			result = line.Result
-		}
-	}
-	_, _ = io.Copy(io.Discard, reader)
-	err := <-runErr
-	switch {
-	case ctx.Err() != nil:
-		return result, ctx.Err()
-	case failed != "":
-		return result, errors.New(failed)
-	case err != nil:
-		return result, err
-	}
-	return result, nil
-}
-
-// runClaude finds the signed-in Claude Code CLI and runs one print-mode turn.
-func runClaude(ctx context.Context, directory string, args []string, prompt string, output io.Writer) error {
-	env := environmentMap()
-	executable := agentExecutable(env, "claude")
-	if executable == "" {
-		return errors.New("Install Claude Code and sign in to talk to the bot.")
-	}
-	delete(env, "CLAUDECODE")
-	env["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
-	if slices.Contains(args, "--strict-mcp-config") {
-		env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
-	} else {
-		// Connector tools load up front: the bot has no tool search to find deferred ones.
-		// Claude Code connects connectors in the background by default, so the first turn
-		// would start without them.
-		env["ENABLE_TOOL_SEARCH"] = "false"
-		env["MCP_CONNECTION_NONBLOCKING"] = "false"
-		delete(env, "ENABLE_CLAUDEAI_MCP_SERVERS")
-	}
-	env["CLAUDE_CODE_AUTO_CONNECT_IDE"] = "0"
-	env["CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL"] = "1"
-	env["DISABLE_AUTOUPDATER"] = "1"
-	cmd := exec.CommandContext(ctx, executable, args...)
-	cmd.Dir, cmd.Env = directory, environmentList(env)
-	cmd.Stdin, cmd.Stdout = strings.NewReader(prompt), output
-	var stderr strings.Builder
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 4 << 10}
-	if err := cmd.Run(); err != nil {
-		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return errors.New(message)
-		}
-		return errors.New("Claude Code could not answer. Check that you are signed in.")
-	}
-	return nil
 }
 
 type limitedWriter struct {

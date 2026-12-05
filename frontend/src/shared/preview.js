@@ -450,6 +450,29 @@ const bot = {
       next: previewNow + 3 * 3_600_000,
     },
   ],
+  memory: [
+    {
+      id: 'm1',
+      text: 'Works on Orchestra, a desktop app for coding agents.',
+      source: 'bot',
+      createdAt: previewNow - 9 * 86400e3,
+      updatedAt: previewNow - 9 * 86400e3,
+    },
+    {
+      id: 'm2',
+      text: 'Prefers short replies in Brazilian Portuguese.',
+      source: 'user',
+      createdAt: previewNow - 5 * 86400e3,
+      updatedAt: previewNow - 5 * 86400e3,
+    },
+    {
+      id: 'm3',
+      text: 'Reviews pull requests every morning before the stand-up at 10:00.',
+      source: 'bot',
+      createdAt: previewNow - 86400e3,
+      updatedAt: previewNow - 86400e3,
+    },
+  ],
   computer: { status: 'running' },
   desktop: { status: 'off' },
   messages: [
@@ -638,6 +661,23 @@ export const backend = {
   SetBotRoutinePaused: (id, paused) => {
     const routine = bot.routines.find((r) => r.id === id)
     if (routine) routine.paused = paused
+    return botChanged()
+  },
+  SetBotMemory: (id, text) => {
+    const memory = bot.memory.find((m) => m.id === id)
+    if (memory) Object.assign(memory, { text, updatedAt: Date.now() })
+    else
+      bot.memory.push({
+        id: id || String(Math.random()).slice(2, 10),
+        text,
+        source: 'user',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+    return botChanged()
+  },
+  ForgetBotMemory: (id) => {
+    bot.memory = bot.memory.filter((m) => m.id !== id)
     return botChanged()
   },
   CancelBotRoutine: (id) => {

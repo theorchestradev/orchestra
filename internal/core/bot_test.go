@@ -46,7 +46,7 @@ func testBot(t *testing.T, run botRun) (*Bot, *botEvents) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.run = run
+	b.engine = claudeEngine{run: run}
 	b.computer = &fakeComputer{}
 	t.Cleanup(b.Close)
 	return b, events

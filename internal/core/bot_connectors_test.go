@@ -71,11 +71,11 @@ func TestBotApprovesOnlyReadsWhileReplying(t *testing.T) {
 	}
 	var answers []decision
 	b, _ := testBot(t, nil)
-	b.run = func(_ context.Context, _ string, _ []string, _ string, out io.Writer) error {
+	b.engine = claudeEngine{run: func(_ context.Context, _ string, _ []string, _ string, out io.Writer) error {
 		answers = append(answers, ask(b, "mcp__claude_ai_Gmail__search_threads"), ask(b, "mcp__claude_ai_Gmail__send_message"), ask(b, "mcp__claude_ai_Slack__slack_read_channel"))
 		io.WriteString(out, streamDelta("Done"))
 		return nil
-	}
+	}}
 	if _, err := b.SetConnectors([]string{"claude.ai Gmail", "plugin:other"}); err != nil {
 		t.Fatal(err)
 	}

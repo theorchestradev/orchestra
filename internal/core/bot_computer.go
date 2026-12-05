@@ -170,7 +170,7 @@ func (b *Bot) serveTools(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = map[string]any{"tools": append(botToolList(), routineToolList()...)}
+		result = map[string]any{"tools": append(append(botToolList(), routineToolList()...), memoryToolList()...)}
 	case "tools/call":
 		result = b.callTool(r.Context(), req.Params)
 	default:
