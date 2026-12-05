@@ -36,7 +36,7 @@ const (
 	// BotDefaultPrompt is the bot's personality until the user writes their own in Settings.
 	BotDefaultPrompt = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
 	// botComputerPrompt always follows the user's prompt, so the bot keeps knowing its tools.
-	botComputerPrompt = "You have your own Linux computer: an Alpine Linux virtual machine where you are root, with internet access. Use the run_command tool to run shell commands on it whenever doing something beats describing it, and install software with apk add. It starts when you first use it and keeps its disk between uses, so software you install stays. It cannot reach the user's Mac or files."
+	botComputerPrompt = "You have your own Linux computer: an Alpine Linux virtual machine where you are root, with internet access. Use the run_command tool to run shell commands on it whenever doing something beats describing it, and install software with apk add. It starts when you first use it and keeps its disk between uses, so software you install stays. It cannot reach the user's own computer or files."
 )
 
 type BotMessage struct {

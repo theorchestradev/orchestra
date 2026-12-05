@@ -27,7 +27,7 @@ func botToolList() []any {
 	return []any{
 		map[string]any{
 			"name":        botToolName,
-			"description": "Run a shell command as root on your own Linux computer (Alpine Linux with internet access) and return its combined output and exit code. Install software with apk add. Graphical programs you start appear on the desktop; open a web page there with `orchestra-desktop open URL`. The computer cannot reach the user's Mac files.",
+			"description": "Run a shell command as root on your own Linux computer (Alpine Linux with internet access) and return its combined output and exit code. Install software with apk add. Graphical programs you start appear on the desktop; open a web page there with `orchestra-desktop open URL`. The computer cannot reach the user's own files.",
 			"inputSchema": schema([]string{"command"}, map[string]any{
 				"command": map[string]string{"type": "string", "description": "The shell command to run with /bin/sh."},
 				"timeout": map[string]any{"type": "integer", "description": "Seconds to wait before stopping the command, up to 600. Defaults to 120.", "minimum": 1, "maximum": 600},

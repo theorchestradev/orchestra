@@ -19,7 +19,7 @@ import (
 
 // The bot's computer is a Linux virtual machine. Claude Code reaches it only through the
 // run_command tool of a local MCP server that Bot serves on loopback with a per-launch
-// token, and only while a reply is in progress. Nothing runs on the Mac itself.
+// token, and only while a reply is in progress. Nothing runs on the user's computer itself.
 
 const (
 	botToolName       = "run_command"

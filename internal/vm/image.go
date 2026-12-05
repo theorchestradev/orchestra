@@ -26,7 +26,7 @@ import (
 
 // The bot's computer boots Alpine Linux's virt kernel with a RAM root file system built
 // from the Alpine mini root file system, the kernel modules the devices need, and the guest
-// agent. Everything is assembled on the Mac, so no disk image tools are needed.
+// agent. Everything is assembled by the app, so no disk image tools are needed.
 
 const (
 	alpineMirror = "https://dl-cdn.alpinelinux.org/alpine/"
@@ -35,7 +35,7 @@ const (
 	CommandLine = "console=hvc0 rdinit=/init"
 )
 
-// alpineArch is Alpine Linux's name for the Mac's architecture: the computer runs natively.
+// alpineArch is Alpine Linux's name for the host's architecture: the computer runs natively.
 var alpineArch = map[string]string{"arm64": "aarch64", "amd64": "x86_64"}[runtime.GOARCH]
 
 // guestModules are loaded at boot; their dependencies come from modules.dep.

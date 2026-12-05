@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin || linux
 
 package vm
 
@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-// TestBootComputer boots a real virtual machine. It downloads Alpine Linux and needs a test
-// binary signed with com.apple.security.virtualization, so it only runs when
-// ORCHESTRA_VM_TEST names a folder to keep the computer's files in.
+// TestBootComputer boots a real virtual machine. It downloads Alpine Linux and, on macOS,
+// needs a test binary signed with com.apple.security.virtualization; on Linux it needs QEMU,
+// KVM and vhost_vsock. It only runs when ORCHESTRA_VM_TEST names a folder to keep the
+// computer's files in.
 func TestBootComputer(t *testing.T) {
 	dir := os.Getenv("ORCHESTRA_VM_TEST")
 	if dir == "" {

@@ -54,11 +54,9 @@ endif
 # The bot's computer runs this agent inside its Linux virtual machine. The app embeds the
 # build for its own architecture, so both slices of the universal app have theirs.
 guest:
-ifeq ($(shell uname -s),Darwin)
 	for arch in arm64 amd64; do \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o internal/vm/guestbin/$$arch/orchestra-guest ./cmd/orchestra-guest || exit 1; \
 	done
-endif
 
 # Keep release telemetry and updates disabled even if VERSION/RELEASE_TELEMETRY were inherited.
 # DEMO_LAUNCH=0 packages the app without opening it.
