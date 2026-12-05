@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { botColorStyle, botGroups, botStatus, botGroupGap, computerLabel, stepStatus } from '../src/shared/bot.js'
+import {
+  botColorStyle,
+  botGroups,
+  botMessageVisible,
+  botStatus,
+  botGroupGap,
+  computerLabel,
+  routineSchedule,
+  stepStatus,
+} from '../src/shared/bot.js'
 
 test('bot messages share a timestamp until a long pause', () => {
   const at = 1_000_000
@@ -23,6 +32,7 @@ test('bot status names the current state', () => {
   assert.equal(botStatus({ paused: true, replying: 'x' }), 'Paused')
   assert.equal(botStatus({ replying: 'x' }), 'Replying…')
   assert.equal(botStatus({}), 'Ready')
+  assert.equal(botStatus({ replying: 'x', messages: [{ id: 'x', routine: 'Check' }] }), 'Working on a scheduled task…')
 })
 
 test('computer and command labels', () => {
@@ -66,4 +76,22 @@ test('botColorStyle picks readable text for the bot color', () => {
   assert.equal(botColorStyle('#1e3a8a')['--on-bot-color'], '#ffffff')
   assert.equal(botColorStyle('#eab308')['--on-bot-color'], '#111111')
   assert.equal(botColorStyle('#3b82f6')['--bot-color'], '#3b82f6')
+})
+
+test('scheduled replies show only once they have something to say', () => {
+  const routine = (text, extra = {}) => ({ id: 'r', routine: 'Email check', text, ...extra })
+  assert.equal(botMessageVisible({ id: 'u', text: 'hi' }, ''), true)
+  assert.equal(botMessageVisible(routine(''), 'r'), false)
+  assert.equal(botMessageVisible(routine('[sil'), 'r'), false)
+  assert.equal(botMessageVisible(routine('[silent]'), ''), false)
+  assert.equal(botMessageVisible(routine('Two new emails'), 'r'), true)
+  assert.equal(botMessageVisible(routine('', { error: 'Failed.' }), ''), true)
+})
+
+test('scheduled tasks describe when they run', () => {
+  const now = new Date(2026, 2, 4, 10, 0).getTime()
+  assert.match(routineSchedule({ every: 5, next: now + 5 * 60_000 }, now), /^Every 5 minutes · next at /)
+  assert.match(routineSchedule({ every: 1440, next: now }, now), /^Every day/)
+  assert.match(routineSchedule({ every: 120, next: now }, now), /^Every 2 hours/)
+  assert.match(routineSchedule({ next: now + 86_400_000 }, now), /^Once at \S+ Mar 5 /)
 })

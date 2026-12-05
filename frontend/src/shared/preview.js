@@ -433,6 +433,23 @@ const bot = {
   ],
   paused: false,
   replying: '',
+  unread: false,
+  connectors: [],
+  routines: [
+    {
+      id: 'preview1',
+      title: 'Email check',
+      prompt: 'Tell me about important new email.',
+      every: 30,
+      next: previewNow + 12 * 60_000,
+    },
+    {
+      id: 'preview2',
+      title: 'Stand-up reminder',
+      prompt: 'Remind me about the stand-up.',
+      next: previewNow + 3 * 3_600_000,
+    },
+  ],
   computer: { status: 'running' },
   desktop: { status: 'off' },
   messages: [
@@ -555,6 +572,7 @@ export const backend = {
           emitPreview('bot-delta', { id: reply.id, delta })
           if (i === words.length - 1) {
             bot.replying = ''
+            bot.unread = true
             botChanged()
           }
         },
@@ -608,7 +626,25 @@ export const backend = {
     bot.model = model
     return botChanged()
   },
+  BotConnectors: () => [
+    { name: 'claude.ai Gmail', status: 'connected' },
+    { name: 'claude.ai Google Calendar', status: 'connected' },
+    { name: 'claude.ai Slack', status: 'needs-auth' },
+  ],
+  SetBotConnectors: (names) => {
+    bot.connectors = [...names].sort()
+    return botChanged()
+  },
+  CancelBotRoutine: (id) => {
+    bot.routines = bot.routines.filter((r) => r.id !== id)
+    return botChanged()
+  },
+  MarkBotRead: () => {
+    bot.unread = false
+    return botChanged()
+  },
   ClearBot: () => {
+    bot.unread = false
     bot.messages = []
     bot.replying = ''
     return botChanged()

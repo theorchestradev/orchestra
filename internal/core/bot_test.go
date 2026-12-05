@@ -199,8 +199,43 @@ func TestBotStopKeepsPartialReply(t *testing.T) {
 	}
 	b.Stop()
 	s := b.Snapshot()
-	if s.Replying != "" || s.Messages[1].Text != "Partial" || s.Messages[1].Error != "" {
+	if s.Replying != "" || s.Messages[1].Text != "Partial" || s.Messages[1].Error != "" || s.Unread {
 		t.Fatalf("state = %+v", s)
+	}
+}
+
+func TestBotCountsUnreadReplies(t *testing.T) {
+	fail := false
+	b, _ := testBot(t, func(_ context.Context, _ string, _ []string, _ string, out io.Writer) error {
+		if fail {
+			return errors.New("offline")
+		}
+		io.WriteString(out, streamDelta("Hello"))
+		return nil
+	})
+	for _, failing := range []bool{false, true} {
+		fail = failing
+		if _, err := b.Send("Hi"); err != nil {
+			t.Fatal(err)
+		}
+		if !waitReply(t, b).Unread {
+			t.Fatalf("a reply (failing: %v) must be unread", failing)
+		}
+		if s, err := b.MarkRead(); err != nil || s.Unread {
+			t.Fatalf("mark read: %v %v", s.Unread, err)
+		}
+	}
+	if _, err := b.Send("Hi"); err != nil {
+		t.Fatal(err)
+	}
+	waitReply(t, b)
+	// The mark survives a restart until the user reads the reply.
+	reopened, err := OpenBot(t.Context(), b.path, nil)
+	if err != nil || !reopened.Snapshot().Unread {
+		t.Fatalf("reopened unread = %v, %v", reopened.Snapshot().Unread, err)
+	}
+	if s, err := b.Clear(); err != nil || s.Unread {
+		t.Fatalf("clear: %v %v", s.Unread, err)
 	}
 }
 

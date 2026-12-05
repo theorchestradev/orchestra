@@ -51,6 +51,7 @@ import CommandBar from './components/CommandBar.vue'
 import Scratchpad from './components/Scratchpad.vue'
 import Board from './components/Board.vue'
 import Bot from './components/Bot.vue'
+import { botColorStyle } from './shared/bot'
 import TerminalView from './components/Terminal.vue'
 import WorkItems from './components/WorkItems.vue'
 import Messages from './components/Messages.vue'
@@ -444,9 +445,19 @@ function openAutomations() {
   menu.value = null
   nextTick(() => document.querySelector('.automations-page h1')?.focus())
 }
-// The sidebar shows the bot by the name and color chosen in Settings.
-const botProfile = ref({ name: 'Bot', color: '' })
-const applyBotProfile = (bot) => bot && (botProfile.value = { name: bot.name || 'Bot', color: bot.color || '' })
+// The sidebar shows the bot by the name and color chosen in Settings, with its unread replies.
+const botProfile = ref({ name: 'Bot', color: '', unread: false })
+function applyBotProfile(bot) {
+  if (!bot) return
+  botProfile.value = { name: bot.name || 'Bot', color: bot.color || '', unread: Boolean(bot.unread) }
+  readBot()
+}
+// Replies count as read once the bot is on screen in the focused window.
+function readBot() {
+  if (botProfile.value.unread && globalView.value === 'bot' && !modal.value && document.hasFocus())
+    call('MarkBotRead').catch(() => {})
+}
+watch([globalView, modal], readBot)
 function openBot() {
   closeModal()
   globalView.value = 'bot'
@@ -1251,6 +1262,7 @@ onMounted(async () => {
     on('bot', applyBotProfile),
   ]
   addEventListener('keydown', keys)
+  addEventListener('focus', readBot)
   addEventListener('focus', loadCustomThemes)
   addEventListener('focus', applyTranslucency)
   addEventListener('focus', loadOpenInApps)
@@ -1284,6 +1296,7 @@ onBeforeUnmount(() => {
   unsubs.forEach((fn) => fn?.())
   removeEventListener('keydown', keys)
   removeEventListener('focus', loadCustomThemes)
+  removeEventListener('focus', readBot)
   removeEventListener('focus', applyTranslucency)
   removeEventListener('focus', loadOpenInApps)
   removeEventListener('focus', loadWorkspaceIcons)
@@ -1360,13 +1373,15 @@ onBeforeUnmount(() => {
           class="sidebar-row"
           :class="{ selected: globalView === 'bot' }"
           :aria-current="globalView === 'bot' ? 'page' : undefined"
+          :aria-label="botProfile.unread ? `${botProfile.name}, unread reply` : undefined"
           @click="openBot"
         >
           <Icon
             name="bot.message"
             :size="15"
             :style="botProfile.color ? { color: botProfile.color } : undefined"
-          /><span class="truncate">{{ botProfile.name }}</span>
+          /><span class="truncate">{{ botProfile.name }}</span
+          ><i v-if="botProfile.unread" class="bot-unread" :style="botColorStyle(botProfile.color)" aria-hidden="true" />
         </button>
       </nav>
       <div v-if="!preferences.arcMode" class="sidebar-heading">

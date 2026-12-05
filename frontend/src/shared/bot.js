@@ -16,7 +16,8 @@ export function botGroups(messages, gap = botGroupGap) {
 export function botStatus(bot) {
   if (!bot) return ''
   if (bot.paused) return 'Paused'
-  return bot.replying ? 'Replying…' : 'Ready'
+  if (!bot.replying) return 'Ready'
+  return bot.messages?.find((m) => m.id === bot.replying)?.routine ? 'Working on a scheduled task…' : 'Replying…'
 }
 
 const computerLabels = {
@@ -95,4 +96,31 @@ export function botColorStyle(color) {
   })
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return { '--bot-color': color, '--on-bot-color': luminance > 0.4 ? '#111111' : '#ffffff' }
+}
+
+// A scheduled task's reply shows once it has something to say: it stays hidden while it
+// works, and one that answers the silent marker disappears when it finishes.
+export const botSilent = '[silent]'
+export function botMessageVisible(m, replying) {
+  if (!m.routine) return true
+  if (m.error) return true
+  const text = m.text.trim()
+  return text !== '' && !(m.id === replying && botSilent.startsWith(text)) && text !== botSilent
+}
+
+const minutes = (n) => (n === 1 ? '1 minute' : `${n} minutes`)
+function every(n) {
+  if (n % 1440 === 0) return n === 1440 ? 'Every day' : `Every ${n / 1440} days`
+  if (n % 60 === 0) return n === 60 ? 'Every hour' : `Every ${n / 60} hours`
+  return `Every ${minutes(n)}`
+}
+
+export function routineSchedule(r, now = Date.now()) {
+  const next = new Date(r.next)
+  const day =
+    next.toDateString() === new Date(now).toDateString()
+      ? ''
+      : next.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' '
+  const at = day + next.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return r.every ? `${every(r.every)} · next at ${at}` : `Once at ${at}`
 }

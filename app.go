@@ -84,9 +84,16 @@ func (a *App) startup(ctx context.Context) {
 		})
 		go a.updater.Run(ctx)
 		go store.RunAutomations(ctx)
-		emit := func(event string, data any) { runtime.EventsEmit(ctx, event, data) }
+		emit := func(event string, data any) {
+			if state, ok := data.(core.BotState); ok && event == "bot" {
+				dockBadge(state)
+			}
+			runtime.EventsEmit(ctx, event, data)
+		}
 		if a.bot, err = core.OpenBot(ctx, filepath.Join(filepath.Dir(path), "bot.json"), emit); err != nil {
 			a.log.Error("bot open failed", "error", err)
+		} else {
+			dockBadge(a.bot.Snapshot())
 		}
 	}
 	// A custom state file keeps worktrees beside it so QA runs stay isolated.
@@ -939,6 +946,30 @@ func (a *App) SetBotProfile(profile core.BotProfile) (core.BotState, error) {
 	}
 	return a.bot.SetProfile(profile)
 }
+func (a *App) BotConnectors() ([]core.BotConnector, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return a.bot.ListConnectors(a.ctx)
+}
+func (a *App) SetBotConnectors(names []string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetConnectors(names)
+}
+func (a *App) CancelBotRoutine(id string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.CancelRoutine(id)
+}
+func (a *App) MarkBotRead() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.MarkRead()
+}
 func (a *App) ClearBot() (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
@@ -980,4 +1011,18 @@ func (a *App) BotScreenInput(name string, input core.BotInput) error {
 		return err
 	}
 	return a.bot.ScreenInput(a.ctx, name, input)
+}
+
+// botBadge is whether the Dock icon shows the bot's unread mark: 0 unknown, 1 off, 2 on.
+var botBadge atomic.Int32
+
+// dockBadge marks the Dock icon while the bot has a reply the user has not read.
+func dockBadge(bot core.BotState) {
+	want, label := int32(1), ""
+	if bot.Unread {
+		want, label = 2, "•"
+	}
+	if botBadge.Swap(want) != want {
+		appearance.SetDockBadge(label)
+	}
 }

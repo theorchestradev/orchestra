@@ -1,0 +1,119 @@
+package core
+
+import (
+	"context"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNextRoutineRun(t *testing.T) {
+	now := time.Date(2026, 3, 4, 10, 0, 0, 0, time.Local)
+	for _, tc := range []struct {
+		in   scheduleInput
+		want time.Time
+	}{
+		{scheduleInput{Every: 5}, now.Add(5 * time.Minute)},
+		{scheduleInput{Every: 60, After: 1}, now.Add(time.Minute)},
+		{scheduleInput{At: "08:30", Every: 1440}, time.Date(2026, 3, 5, 8, 30, 0, 0, time.Local)},
+		{scheduleInput{At: "18:00"}, time.Date(2026, 3, 4, 18, 0, 0, 0, time.Local)},
+	} {
+		if got, err := nextRoutineRun(now, tc.in); err != nil || !got.Equal(tc.want) {
+			t.Errorf("%+v: got %v, %v; want %v", tc.in, got, err, tc.want)
+		}
+	}
+	for _, in := range []scheduleInput{{}, {At: "8pm"}} {
+		if _, err := nextRoutineRun(now, in); err == nil {
+			t.Errorf("%+v: no error", in)
+		}
+	}
+}
+
+func TestBotRunsDueRoutines(t *testing.T) {
+	var prompts []string
+	reply := "Two new emails."
+	b, _ := testBot(t, func(_ context.Context, _ string, _ []string, prompt string, out io.Writer) error {
+		prompts = append(prompts, prompt)
+		io.WriteString(out, streamDelta(reply))
+		return nil
+	})
+	now := time.Now()
+	if _, err := b.schedule(now, scheduleInput{Title: "Email check", Prompt: "Check my email.", Every: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.schedule(now, scheduleInput{Prompt: "Say hi.", After: 60}); err != nil {
+		t.Fatal(err)
+	}
+	if b.runDueRoutine(now) {
+		t.Fatal("ran a routine before it was due")
+	}
+
+	// A repeating routine runs once however many runs it missed, then waits a full interval.
+	later := now.Add(30 * time.Minute)
+	if !b.runDueRoutine(later) {
+		t.Fatal("did not run the due routine")
+	}
+	s := waitReply(t, b)
+	if len(s.Messages) != 1 || s.Messages[0].Role != "assistant" || s.Messages[0].Routine != "Email check" || s.Messages[0].Text != reply || !s.Unread {
+		t.Fatalf("messages = %+v, unread %v", s.Messages, s.Unread)
+	}
+	if !strings.Contains(prompts[0], "[Scheduled task]") || !strings.Contains(prompts[0], "Check my email.") {
+		t.Fatalf("prompt = %q", prompts[0])
+	}
+	if len(s.Routines) != 2 || s.Routines[0].Next != later.Add(5*time.Minute).UnixMilli() {
+		t.Fatalf("routines = %+v", s.Routines)
+	}
+	if b.runDueRoutine(later) {
+		t.Fatal("ran the routine again before its interval")
+	}
+
+	// A reply with nothing to report disappears, and a one-time routine runs once.
+	reply = botSilent
+	b.MarkRead()
+	for range 2 { // The overdue email check first, then the one-time routine.
+		if !b.runDueRoutine(now.Add(61 * time.Minute)) {
+			t.Fatal("did not run the due routines")
+		}
+		s = waitReply(t, b)
+	}
+	if len(s.Messages) != 1 || s.Unread || len(s.Routines) != 1 {
+		t.Fatalf("messages = %+v, unread %v, routines %+v", s.Messages, s.Unread, s.Routines)
+	}
+
+	// A paused bot waits; canceled routines never run.
+	b.SetPaused(true)
+	if b.runDueRoutine(now.Add(time.Hour * 24)) {
+		t.Fatal("ran a routine while paused")
+	}
+	b.SetPaused(false)
+	if _, err := b.CancelRoutine(s.Routines[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if b.runDueRoutine(now.Add(time.Hour*24)) || len(prompts) != 3 {
+		t.Fatalf("ran a canceled routine: %d prompts", len(prompts))
+	}
+}
+
+func TestBotSchedulesThroughItsTools(t *testing.T) {
+	b, _ := testBot(t, nil)
+	if result := b.callRoutineTool("schedule", []byte(`{"title":"Hi","prompt":"Say hi.","every":5}`)); result["isError"] != true {
+		t.Fatalf("scheduled outside a reply: %v", result)
+	}
+	if _, err := b.schedule(time.Now(), scheduleInput{Prompt: "x", Every: 0}); err == nil {
+		t.Fatal("scheduled without a time")
+	}
+	for range maxBotRoutines {
+		if _, err := b.schedule(time.Now(), scheduleInput{Prompt: "x", Every: 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.schedule(time.Now(), scheduleInput{Prompt: "x", Every: 5}); err == nil {
+		t.Fatal("scheduled past the limit")
+	}
+	list := b.callRoutineTool("list_schedules", nil)
+	text := list["content"].([]any)[0].(map[string]string)["text"]
+	if strings.Count(text, "\n") != maxBotRoutines-1 {
+		t.Fatalf("list = %q", text)
+	}
+}

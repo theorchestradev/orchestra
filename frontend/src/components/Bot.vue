@@ -2,7 +2,16 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, on, openURL } from '../shared/api'
 import { renderMarkdown } from '../shared/markdown'
-import { botColorStyle, botGroups, botStatus, computerLabel, screenKey, screenPoint, stepStatus } from '../shared/bot'
+import {
+  botColorStyle,
+  botGroups,
+  botMessageVisible,
+  botStatus,
+  computerLabel,
+  screenKey,
+  screenPoint,
+  stepStatus,
+} from '../shared/bot'
 import Icon from './Icon.vue'
 import { Renderer } from '@openuidev/vue-lang'
 import { actionMessage, botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
@@ -21,7 +30,9 @@ const composer = ref(null)
 let stick = true
 
 const status = computed(() => botStatus(bot.value))
-const groups = computed(() => botGroups(bot.value?.messages || []))
+const groups = computed(() =>
+  botGroups((bot.value?.messages || []).filter((m) => botMessageVisible(m, bot.value.replying))),
+)
 const modelName = computed(() => bot.value?.models.find((m) => m.id === bot.value.model)?.name || 'Claude')
 
 function apply(state) {
@@ -223,6 +234,7 @@ onBeforeUnmount(() => {
               :class="[m.role, { failed: m.error, rich: rich(m) }]"
               :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
+              <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="12" />{{ m.routine }}</p>
               <div v-if="m.steps?.length" class="bot-steps">
                 <details v-for="(step, i) in m.steps" :key="i" class="bot-step">
                   <summary>
@@ -488,6 +500,14 @@ onBeforeUnmount(() => {
 .bot-message.user {
   align-self: flex-end;
   background: var(--selection);
+}
+.bot-routine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 0.85em;
 }
 .bot-error {
   margin: 4px 0 0;

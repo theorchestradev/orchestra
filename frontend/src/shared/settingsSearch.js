@@ -18,6 +18,8 @@ export const settingsSearchItems = [
   ['Bot', 'Bot Name', 'bot-name'],
   ['Bot', 'Bot Color', 'bot-color'],
   ['Bot', 'Bot System Prompt', 'bot-prompt'],
+  ['Bot', 'Bot Connectors: Gmail, Calendar, Drive', 'bot-connectors'],
+  ['Bot', 'Bot Scheduled Tasks, Reminders and Routines', 'bot-routines'],
   ['Source Control', 'Keep Local Main Up to Date', 'keepLocalMainUpdated'],
   ['Appearance', 'Theme', 'theme'],
   ['Appearance', 'Full Width Pages', 'full-width-pages'],

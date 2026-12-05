@@ -68,6 +68,14 @@ func botToolList() []any {
 				"amount":    map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "Wheel steps. Defaults to 5."},
 			}),
 		},
+		map[string]any{
+			"name":        botApproveTool,
+			"description": "Used by Orchestra to check connector permissions. Never call it yourself.",
+			"inputSchema": schema([]string{"tool_name"}, map[string]any{
+				"tool_name": map[string]string{"type": "string"},
+				"input":     map[string]string{"type": "object"},
+			}),
+		},
 	}
 }
 
@@ -169,14 +177,18 @@ func truncateLabel(s string) string {
 
 func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any {
 	var params struct {
-		Name      string   `json:"name"`
-		Arguments BotInput `json:"arguments"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
 	}
-	if json.Unmarshal(raw, &params) != nil {
+	var a BotInput
+	if json.Unmarshal(raw, &params) != nil || (len(params.Arguments) > 0 && json.Unmarshal(params.Arguments, &a) != nil) {
 		return toolText("Unreadable tool call.", true)
 	}
-	a := params.Arguments
 	switch params.Name {
+	case "schedule", "list_schedules", "cancel_schedule":
+		return b.callRoutineTool(params.Name, params.Arguments)
+	case botApproveTool:
+		return b.approve(params.Arguments)
 	case botToolName:
 		command := strings.TrimSpace(a.Command)
 		if command == "" || len(command) > maxBotMessageSize {

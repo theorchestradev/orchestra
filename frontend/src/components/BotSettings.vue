@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import { call, on } from '../shared/api'
-import { botColors, botColorStyle } from '../shared/bot'
+import { botColors, botColorStyle, routineSchedule } from '../shared/bot'
 
 // The bot's name, color and system prompt. Each change is saved as soon as it is made, and
 // the next reply uses it.
@@ -52,6 +52,40 @@ async function savePrompt() {
   await save({ prompt: prompt.value }, 'System prompt saved. The next reply uses it.')
   if (!error.value) prompt.value = bot.value.prompt || bot.value.defaultPrompt
 }
+// Connectors come from the signed-in Claude Code, which takes a few seconds to check them.
+const connectors = ref(null)
+const connectorError = ref('')
+async function loadConnectors() {
+  connectors.value = null
+  connectorError.value = ''
+  try {
+    connectors.value = await call('BotConnectors')
+  } catch (e) {
+    connectorError.value = String(e?.message || e)
+  }
+}
+const connectorLabel = (name) => name.replace(/^claude\.ai /, '')
+const connectorStatus = { 'needs-auth': 'Needs sign-in on claude.ai', failed: 'Not responding' }
+async function toggleConnector(name) {
+  const enabled = bot.value.connectors || []
+  const next = enabled.includes(name) ? enabled.filter((n) => n !== name) : [...enabled, name]
+  error.value = saved.value = ''
+  try {
+    bot.value = await call('SetBotConnectors', next)
+    saved.value = 'Connectors saved. The next reply uses them.'
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
+}
+async function cancelRoutine(r) {
+  error.value = saved.value = ''
+  try {
+    bot.value = await call('CancelBotRoutine', r.id)
+    saved.value = `Canceled ${r.title}.`
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
+}
 async function restorePrompt() {
   prompt.value = bot.value.defaultPrompt
   await savePrompt()
@@ -64,6 +98,7 @@ onMounted(async () => {
   } catch (e) {
     error.value = String(e?.message || e)
   }
+  loadConnectors()
 })
 onBeforeUnmount(() => stop?.())
 </script>
@@ -164,6 +199,58 @@ onBeforeUnmount(() => stop?.())
           </div>
         </div>
       </section>
+      <section class="settings-group" aria-label="Connectors">
+        <h3 id="bot-connectors" class="settings-group-title" tabindex="-1">Connectors</h3>
+        <div class="settings-card">
+          <p class="muted caption bot-connectors-intro">
+            Let the bot read the connectors you use with Claude, such as Gmail or Google Calendar. It can only search,
+            list and read: tools that send, create, change or delete are refused. Each one it uses appears in its reply.
+          </p>
+          <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
+          <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
+          <p v-else-if="!connectors.length" class="muted caption">
+            No claude.ai connectors found. Connect them on claude.ai, then check again.
+          </p>
+          <div v-for="c in connectors || []" :key="c.name" class="setting-row">
+            <div>
+              <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
+              <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
+            </div>
+            <button
+              :id="`connector-${c.name}`"
+              class="switch"
+              :class="{ on: bot.connectors?.includes(c.name) }"
+              role="switch"
+              :aria-checked="!!bot.connectors?.includes(c.name)"
+              :aria-label="`Let the bot read ${connectorLabel(c.name)}`"
+              :disabled="c.status !== 'connected' && !bot.connectors?.includes(c.name)"
+              @click="toggleConnector(c.name)"
+            >
+              <span />
+            </button>
+          </div>
+          <div v-if="connectors || connectorError" class="bot-prompt-actions">
+            <button class="standard-button" @click="loadConnectors">Check Again</button>
+          </div>
+        </div>
+      </section>
+      <section class="settings-group" aria-label="Scheduled Tasks">
+        <h3 id="bot-routines" class="settings-group-title" tabindex="-1">Scheduled Tasks</h3>
+        <div class="settings-card">
+          <p class="muted caption bot-connectors-intro">
+            Ask the bot to remind you, check something or write to you later, once or on a schedule. Tasks run while
+            Orchestra is open; one missed while it was closed runs when it opens.
+          </p>
+          <p v-if="!bot.routines?.length" class="muted caption">Nothing is scheduled.</p>
+          <div v-for="r in bot.routines || []" :key="r.id" class="setting-row">
+            <div>
+              <span>{{ r.title }}</span>
+              <p class="muted caption">{{ routineSchedule(r) }}</p>
+            </div>
+            <button class="standard-button" :aria-label="`Cancel ${r.title}`" @click="cancelRoutine(r)">Cancel</button>
+          </div>
+        </div>
+      </section>
     </template>
     <p v-if="error" class="caption error" role="alert">{{ error }}</p>
     <p v-else class="muted caption" role="status">{{ saved }}</p>
@@ -228,6 +315,9 @@ onBeforeUnmount(() => stop?.())
   margin-top: 12px;
   resize: vertical;
   line-height: 1.5;
+}
+.bot-connectors-intro {
+  margin: 0 0 4px;
 }
 .bot-prompt-actions {
   display: flex;
