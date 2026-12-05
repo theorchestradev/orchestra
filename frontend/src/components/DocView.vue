@@ -22,7 +22,9 @@ const editor = ref(null),
   message = ref(''),
   loaded = ref(false),
   blocks = ref([]),
-  outlineOpen = ref(false),
+  scroller = ref(null),
+  // The block index of the heading the reader is in, marked in the outline.
+  currentHeading = ref(-1),
   // Maximized, the document fills the row and the conversation beside it is hidden.
   maximized = ref(false),
   // Saving, Saved or empty, for the header's status.
@@ -326,6 +328,18 @@ function shortcut(event) {
 function jump(index) {
   editor.value.children[index]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
+// The current heading is the last one above the top of the view, or the first heading.
+function trackHeading() {
+  const top = (scroller.value?.getBoundingClientRect().top || 0) + 48
+  let current = outline.value[0]?.index ?? -1
+  for (const heading of outline.value) {
+    const block = editor.value?.children[heading.index]
+    if (!block || block.getBoundingClientRect().top > top) break
+    current = heading.index
+  }
+  currentHeading.value = current
+}
+watch(outline, () => nextTick(trackHeading))
 
 // The divider sets the terminal's share of the row.
 let dragCleanup
@@ -419,39 +433,32 @@ onBeforeUnmount(() => {
       <p>{{ message }}</p>
     </div>
     <div v-show="!error && !message" class="doc-body">
-      <nav v-if="outlineOpen && outline.length" class="float-rail doc-outline" aria-label="Outline">
-        <header class="float-rail-header">
-          <span class="muted caption">Outline</span>
+      <!-- A mark per heading along the left edge; pointing at the marks or focusing the outline
+           opens the headings beside them. -->
+      <nav v-if="outline.length" class="doc-outline" aria-label="Outline">
+        <div class="doc-outline-marks" aria-hidden="true">
+          <span
+            v-for="heading in outline"
+            :key="heading.index"
+            :class="['depth-' + Math.min(heading.depth, 3), { current: heading.index === currentHeading }]"
+          />
+        </div>
+        <div class="doc-outline-menu">
           <button
-            class="icon-button float-button"
-            aria-label="Hide Outline"
-            title="Hide the outline"
-            @click="outlineOpen = false"
+            v-for="heading in outline"
+            :key="heading.index"
+            class="truncate"
+            :class="{ current: heading.index === currentHeading }"
+            :aria-current="heading.index === currentHeading ? 'location' : undefined"
+            :style="{ paddingLeft: 14 + (Math.min(heading.depth, 3) - 1) * 14 + 'px' }"
+            :title="heading.text"
+            @click="jump(heading.index)"
           >
-            <Icon name="sidebar.left" :size="14" />
+            {{ heading.text }}
           </button>
-        </header>
-        <button
-          v-for="heading in outline"
-          :key="heading.index"
-          class="truncate"
-          :style="{ paddingLeft: 8 + (heading.depth - 1) * 12 + 'px' }"
-          :title="heading.text"
-          @click="jump(heading.index)"
-        >
-          {{ heading.text }}
-        </button>
+        </div>
       </nav>
-      <button
-        v-else-if="outline.length"
-        class="icon-button float-button float-rail-show"
-        aria-label="Show Outline"
-        title="Show the outline"
-        @click="outlineOpen = true"
-      >
-        <Icon name="list.outline" :size="14" />
-      </button>
-      <div class="doc-scroll">
+      <div ref="scroller" class="doc-scroll" :class="{ 'has-outline': outline.length }" @scroll="trackHeading">
         <span v-if="!loaded" class="spinner" />
         <div
           ref="editor"
