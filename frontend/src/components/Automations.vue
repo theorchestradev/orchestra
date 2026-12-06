@@ -768,6 +768,7 @@ function schedule(item) {
 <style scoped>
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V3 · existing Orchestra tokens. */
 .automations-page {
+  --page-inline: 24px;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -836,10 +837,11 @@ function schedule(item) {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-top: 1px solid var(--rule);
+  /* The rule spans the rows, not the padding that reaches the window's edge. */
+  background: linear-gradient(var(--rule), var(--rule)) top / 100% 1px no-repeat content-box;
 }
 .automation-list.is-empty {
-  border-top: 0;
+  background: none;
 }
 .automation-templates {
   display: grid;
@@ -1351,6 +1353,13 @@ function schedule(item) {
   min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+/* Lists scroll at the window's edge, where the scrollbar belongs, and keep the page's
+   margins inside. */
+.automations-page > :is(.automation-list, .automation-editor, .automation-history) {
+  width: auto;
+  margin-inline: calc(-1 * var(--page-inline));
+  padding-inline: var(--page-inline);
 }
 .automation-editor form {
   max-width: var(--page-content-width);

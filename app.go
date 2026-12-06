@@ -37,6 +37,7 @@ type App struct {
 	openRouterMu      sync.Mutex
 	openRouterCache   core.OpenRouterAccount
 	openRouterChecked time.Time
+	bot               *core.Bot
 }
 
 // statePath returns the workspace file, which ORCHESTRA_STATE_FILE overrides for QA.
@@ -86,6 +87,17 @@ func (a *App) startup(ctx context.Context) {
 		})
 		go a.updater.Run(ctx)
 		go store.RunAutomations(ctx)
+		emit := func(event string, data any) {
+			if state, ok := data.(core.BotState); ok && event == "bot" {
+				dockBadge(state)
+			}
+			runtime.EventsEmit(ctx, event, data)
+		}
+		if a.bot, err = core.OpenBot(ctx, filepath.Join(filepath.Dir(path), "bot.json"), emit); err != nil {
+			a.log.Error("bot open failed", "error", err)
+		} else {
+			dockBadge(a.bot.Snapshot())
+		}
 		a.startBrowsers()
 	}
 	// A custom state file keeps worktrees beside it so QA runs stay isolated.
@@ -102,6 +114,9 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 func (a *App) shutdown(context.Context) {
+	if a.bot != nil {
+		a.bot.Close()
+	}
 	if a.store != nil {
 		a.store.Shutdown()
 	}
@@ -1004,6 +1019,167 @@ func (a *App) SessionBranch(id string) (string, error) {
 		return "", err
 	}
 	return a.store.SessionBranch(id)
+}
+
+func (a *App) readyBot() error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	if a.bot == nil {
+		return fmt.Errorf("The bot could not start. Check %s.", filepath.Join(filepath.Dir(statePath()), "bot.json"))
+	}
+	return nil
+}
+func (a *App) BotState() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Snapshot(), nil
+}
+func (a *App) SendBotMessage(text string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Send(text)
+}
+func (a *App) StopBotReply() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	a.bot.Stop()
+	return a.bot.Snapshot(), nil
+}
+func (a *App) SetBotPaused(paused bool) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetPaused(paused)
+}
+func (a *App) SetBotModel(model string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetModel(model)
+}
+func (a *App) SetBotProfile(profile core.BotProfile) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetProfile(profile)
+}
+func (a *App) BotConnectors() ([]core.BotConnector, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return a.bot.ListConnectors(a.ctx)
+}
+func (a *App) SetBotConnectors(names []string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetConnectors(names)
+}
+func (a *App) SetBotRoutinePaused(id string, paused bool) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetRoutinePaused(id, paused)
+}
+func (a *App) CancelBotRoutine(id string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.CancelRoutine(id)
+}
+
+// SetBotMemory adds a memory when id is "", or changes one.
+func (a *App) SetBotMemory(id, text string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetMemory(id, text)
+}
+func (a *App) ForgetBotMemory(id string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.ForgetMemory(id)
+}
+
+// BotJournal returns a page of the bot's journal before day, or its latest days.
+func (a *App) BotJournal(before string) ([]core.BotJournalDay, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return a.bot.Journal(before), nil
+}
+func (a *App) ForgetBotJournalEntry(day string, index int, text string) error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	return a.bot.ForgetJournalEntry(day, index, text)
+}
+func (a *App) MarkBotRead() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.MarkRead()
+}
+func (a *App) ClearBot() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.Clear()
+}
+func (a *App) StartBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StartComputer(), nil
+}
+func (a *App) StopBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StopComputer(), nil
+}
+func (a *App) EraseBotComputer() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.EraseComputer()
+}
+func (a *App) StartBotDesktop() (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.StartDesktop(), nil
+}
+func (a *App) BotScreen() (string, error) {
+	if err := a.readyBot(); err != nil {
+		return "", err
+	}
+	return a.bot.Screen(a.ctx)
+}
+func (a *App) BotScreenInput(name string, input core.BotInput) error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	return a.bot.ScreenInput(a.ctx, name, input)
+}
+
+// botBadge is whether the Dock icon shows the bot's unread mark: 0 unknown, 1 off, 2 on.
+var botBadge atomic.Int32
+
+// dockBadge marks the Dock icon while the bot has a reply the user has not read.
+func dockBadge(bot core.BotState) {
+	want, label := int32(1), ""
+	if bot.Unread {
+		want, label = 2, "•"
+	}
+	if botBadge.Swap(want) != want {
+		appearance.SetDockBadge(label)
+	}
 }
 
 // CreateDeck starts an agent session that builds a slide deck in the repository.

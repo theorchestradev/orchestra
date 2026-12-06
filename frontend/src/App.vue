@@ -53,6 +53,8 @@ import { track } from './shared/telemetry'
 import CommandBar from './components/CommandBar.vue'
 import Scratchpad from './components/Scratchpad.vue'
 import Board from './components/Board.vue'
+import Bot from './components/Bot.vue'
+import { botColorStyle } from './shared/bot'
 import TerminalView from './components/Terminal.vue'
 import ChatView from './components/Chat.vue'
 import InterfaceChoice from './components/InterfaceChoice.vue'
@@ -105,6 +107,7 @@ const appState = ref({
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
+    hideBot: false,
     defaultAgent: 'claude',
     startupView: 'last',
     confirmQuit: true,
@@ -567,8 +570,28 @@ function openAutomations() {
   menu.value = null
   nextTick(() => document.querySelector('.automations-page h1')?.focus())
 }
+// The sidebar shows the bot by the name and color chosen in Settings, with its unread replies.
+const botProfile = ref({ name: 'Bot', color: '', unread: false })
+function applyBotProfile(bot) {
+  if (!bot) return
+  botProfile.value = { name: bot.name || 'Bot', color: bot.color || '', unread: Boolean(bot.unread) }
+  readBot()
+}
+// Replies count as read once the bot is on screen in the focused window.
+function readBot() {
+  if (botProfile.value.unread && globalView.value === 'bot' && !modal.value && document.hasFocus())
+    call('MarkBotRead').catch(() => {})
+}
+watch([globalView, modal], readBot)
+function openBot() {
+  closeModal()
+  globalView.value = 'bot'
+  activeFileID.value = ''
+  menu.value = null
+}
 function command(kind) {
   if (kind === 'automations') return openAutomations()
+  if (kind === 'bot') return openBot()
   if (kind === 'previous' || kind === 'next') {
     navigate(kind === 'next' ? 1 : -1)
     return
@@ -1478,8 +1501,10 @@ onMounted(async () => {
     on('quit-request', requestQuit),
     on('update', (status) => (updateStatus.value = status)),
     on('local-main-behind', (notice) => (localMainNotice.value = notice)),
+    on('bot', applyBotProfile),
   ]
   addEventListener('keydown', keys)
+  addEventListener('focus', readBot)
   addEventListener('focus', loadCustomThemes)
   addEventListener('focus', applyTranslucency)
   addEventListener('focus', loadOpenInApps)
@@ -1492,6 +1517,9 @@ onMounted(async () => {
     setSystemPalettes(await call('SystemPalettes'))
     await loadCustomThemes()
     apply(await call('State'))
+    call('BotState')
+      .then(applyBotProfile)
+      .catch(() => {})
     call('UpdateStatus')
       .then((status) => (updateStatus.value = status))
       .catch(() => {})
@@ -1513,6 +1541,7 @@ onBeforeUnmount(() => {
   unsubs.forEach((fn) => fn?.())
   removeEventListener('keydown', keys)
   removeEventListener('focus', loadCustomThemes)
+  removeEventListener('focus', readBot)
   removeEventListener('focus', applyTranslucency)
   removeEventListener('focus', loadOpenInApps)
   removeEventListener('focus', loadWorkspaceIcons)
@@ -1583,6 +1612,21 @@ onBeforeUnmount(() => {
           @click="openBoard"
         >
           <Icon name="board" :size="15" /><span>Board</span>
+        </button>
+        <button
+          v-if="!preferences.hideBot"
+          class="sidebar-row"
+          :class="{ selected: globalView === 'bot' }"
+          :aria-current="globalView === 'bot' ? 'page' : undefined"
+          :aria-label="botProfile.unread ? `${botProfile.name}, unread reply` : undefined"
+          @click="openBot"
+        >
+          <Icon
+            name="bot.message"
+            :size="15"
+            :style="botProfile.color ? { color: botProfile.color } : undefined"
+          /><span class="truncate">{{ botProfile.name }}</span
+          ><i v-if="botProfile.unread" class="bot-unread" :style="botColorStyle(botProfile.color)" aria-hidden="true" />
         </button>
       </nav>
       <div v-if="!preferences.arcMode" class="sidebar-heading">
@@ -1892,6 +1936,7 @@ onBeforeUnmount(() => {
           @session="select($event.workspace, $event.id)"
           @state="apply"
         />
+        <Bot v-else-if="globalView === 'bot'" @settings="openSettings('Bot')" />
         <Board
           v-else-if="globalView === 'board' || currentDestination === 'board'"
           :workspaces="appState.workspaces"

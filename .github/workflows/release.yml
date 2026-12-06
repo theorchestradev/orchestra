@@ -20,6 +20,10 @@ on:
 permissions:
   contents: write
 
+# @openuidev/lang-core reports installs to its vendor unless this is set.
+env:
+  OPENUI_TELEMETRY_DISABLED: "1"
+
 jobs:
   macos:
     runs-on: macos-15

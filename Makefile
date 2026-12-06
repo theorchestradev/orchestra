@@ -1,3 +1,5 @@
+# @openuidev/lang-core reports installs to its vendor unless this is set; wails runs npm ci.
+export OPENUI_TELEMETRY_DISABLED := 1
 WAILS ?= $(shell command -v wails 2>/dev/null || echo $(shell go env GOPATH)/bin/wails)
 # The Wails CLI must be at least the runtime version in go.mod. Older CLIs bundle
 # golang.org/x/tools versions that cannot load standard library types with newer Go.
@@ -33,9 +35,9 @@ else
 TAGS := -tags webkit2_41
 endif
 
-.PHONY: build demo check-wails
+.PHONY: build demo check-wails guest
 
-build: check-wails
+build: check-wails guest
 	$(WAILS) build -skipbindings $(TAGS) $(if $(PLATFORM),-platform $(PLATFORM)) -o orchestra -ldflags "$(LDFLAGS)"
 ifeq ($(shell uname -s),Darwin)
 ifneq ($(VERSION),dev)
@@ -44,7 +46,17 @@ ifneq ($(VERSION),dev)
 	plutil -replace CFBundleShortVersionString -string $(VERSION) build/bin/Orchestra.app/Contents/Info.plist
 	plutil -replace CFBundleVersion -string $(firstword $(subst -, ,$(VERSION))) build/bin/Orchestra.app/Contents/Info.plist
 endif
+# The bot's computer needs the virtualization entitlement even in local builds. Release
+# packaging signs the app again with the same entitlements.
+	codesign --force --sign - --entitlements build/darwin/entitlements.plist build/bin/Orchestra.app
 endif
+
+# The bot's computer runs this agent inside its Linux virtual machine. The app embeds the
+# build for its own architecture, so both slices of the universal app have theirs.
+guest:
+	for arch in arm64 amd64; do \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o internal/vm/guestbin/$$arch/orchestra-guest ./cmd/orchestra-guest || exit 1; \
+	done
 
 # Keep release telemetry and updates disabled even if VERSION/RELEASE_TELEMETRY were inherited.
 # DEMO_LAUNCH=0 packages the app without opening it.

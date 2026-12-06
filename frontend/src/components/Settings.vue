@@ -16,6 +16,7 @@ import Modal from './Modal.vue'
 import AgentUsage from './AgentUsage.vue'
 import AgentSkill from './AgentSkill.vue'
 import Profiles from './Profiles.vue'
+import BotSettings from './BotSettings.vue'
 import BranchNaming from './BranchNaming.vue'
 import { call, openURL } from '../shared/api'
 import { privacyURL } from '../shared/telemetry'
@@ -78,6 +79,7 @@ watch(
 const sections = {
   General: 'gearshape',
   Agents: 'person.2',
+  Bot: 'bot.message',
   'Source Control': 'arrow.triangle.branch',
   Profiles: 'person.crop.circle',
   Appearance: 'paintpalette',
@@ -549,6 +551,7 @@ if (!mac)
             <div class="settings-card"><AgentSkill :appearance="shownAppearance" /></div>
           </section>
         </div>
+        <BotSettings v-else-if="section === 'Bot'" />
         <div v-else-if="section === 'Source Control'" class="settings-groups general-settings">
           <section class="settings-group" aria-label="Worktrees">
             <h3 class="settings-group-title">Worktrees</h3>
@@ -872,6 +875,24 @@ if (!mac)
                   :aria-checked="!preferences.hideBoard"
                   aria-label="Show Board in Sidebar"
                   @click="choose('hideBoard', !preferences.hideBoard)"
+                >
+                  <span />
+                </button>
+              </div>
+              <hr />
+              <div class="setting-row">
+                <div>
+                  <label for="show-bot">Show Bot in Sidebar</label>
+                  <p class="muted caption">Show the Bot entry below Board.</p>
+                </div>
+                <button
+                  id="show-bot"
+                  class="switch"
+                  :class="{ on: !preferences.hideBot }"
+                  role="switch"
+                  :aria-checked="!preferences.hideBot"
+                  aria-label="Show Bot in Sidebar"
+                  @click="choose('hideBot', !preferences.hideBot)"
                 >
                   <span />
                 </button>

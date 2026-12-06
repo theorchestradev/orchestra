@@ -56,6 +56,7 @@ let state = {
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
+    hideBot: false,
     defaultAgent: 'claude',
     startupView: 'last',
     confirmQuit: true,
@@ -449,6 +450,160 @@ const gitHubReference = (repositoryID, number, url) => ({
   number,
   review: true,
 })
+// The bot preview streams a canned reply; it never contacts a model.
+const previewNow = Date.now()
+const previewDay = (ago) => {
+  const d = new Date(previewNow - ago * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const previewJournal = [
+  {
+    day: previewDay(0),
+    entries: [
+      {
+        index: 0,
+        time: '09:00',
+        title: 'Scheduled task “Email check”',
+        text: 'Two new emails. One is from the bank about raising the card limit; the other is a newsletter.',
+      },
+      { index: 1, time: '14:32', title: 'Note', text: 'User chose the TAP flight to Lisbon on Jan 12, window seat.' },
+    ],
+  },
+  {
+    day: previewDay(1),
+    entries: [
+      { index: 0, time: '09:00', title: 'Scheduled task “Email check”', text: 'Nothing to report.' },
+      { index: 1, time: '18:10', title: 'Note', text: 'Set up a Python 3.12 environment with pandas on the computer.' },
+    ],
+  },
+]
+const botDefaultPrompt =
+  "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
+const bot = {
+  name: 'Bot',
+  color: '',
+  prompt: '',
+  defaultPrompt: botDefaultPrompt,
+  model: '',
+  models: [
+    { id: 'fable', name: 'Fable', efforts: [] },
+    { id: 'opus', name: 'Opus', efforts: [] },
+    { id: 'sonnet', name: 'Sonnet', efforts: [] },
+    { id: 'haiku', name: 'Haiku', efforts: [] },
+  ],
+  paused: false,
+  replying: '',
+  unread: false,
+  connectors: [],
+  routines: [
+    {
+      id: 'preview1',
+      title: 'Email check',
+      prompt: 'Tell me about important new email.',
+      every: 30,
+      next: previewNow + 12 * 60_000,
+    },
+    {
+      id: 'preview2',
+      title: 'Stand-up reminder',
+      prompt: 'Remind me about the stand-up.',
+      next: previewNow + 3 * 3_600_000,
+    },
+  ],
+  memory: [
+    {
+      id: 'm1',
+      text: 'Works on Orchestra, a desktop app for coding agents.',
+      source: 'bot',
+      createdAt: previewNow - 9 * 86400e3,
+      updatedAt: previewNow - 9 * 86400e3,
+    },
+    {
+      id: 'm2',
+      text: 'Prefers short replies in Brazilian Portuguese.',
+      source: 'user',
+      createdAt: previewNow - 5 * 86400e3,
+      updatedAt: previewNow - 5 * 86400e3,
+    },
+    {
+      id: 'm3',
+      text: 'Reviews pull requests every morning before the stand-up at 10:00.',
+      source: 'bot',
+      createdAt: previewNow - 86400e3,
+      updatedAt: previewNow - 86400e3,
+    },
+  ],
+  computer: { status: 'running' },
+  desktop: { status: 'off' },
+  messages: [
+    {
+      id: id(),
+      role: 'user',
+      text: 'Which pull requests are waiting for my review?',
+      createdAt: previewNow - 3 * 3600e3,
+    },
+    {
+      id: id(),
+      role: 'assistant',
+      steps: [
+        {
+          command: 'gh pr list --search "review-requested:@me"',
+          output: '#128\tSort Work Items by column\n#131\tRead Linear issue comments\n',
+          exit: 0,
+        },
+        { command: 'apk add github-cli', output: 'ERROR: unable to select packages', exit: 1 },
+      ],
+      text: 'Two are waiting on you:\n\n- **#128 Sort Work Items by column**, opened yesterday.\n- **#131 Read Linear issue comments**, with checks passing.\n\nThe second one is small. [Open it on GitHub](https://github.com).',
+      createdAt: previewNow - 3 * 3600e3 + 4000,
+    },
+    {
+      id: 'preview-bot-3',
+      role: 'user',
+      text: 'Any news about Vue today?',
+      createdAt: previewNow - 3600e3,
+    },
+    {
+      id: 'preview-bot-4',
+      role: 'assistant',
+      text: [
+        'Here are the main stories:',
+        '',
+        '```openui',
+        'root = Stack([a, b, c], "grid")',
+        'a = NewsCard("Vue 3.6 ships Vapor mode as stable", "Components can now compile without the virtual DOM for faster updates.", "Vue Blog", "https://blog.vuejs.org", null, "Nov 29", [Button("Summarize", Action([@ToAssistant("Summarize the Vapor mode story")])), Button("Open", Action([@OpenUrl("https://blog.vuejs.org")]))])',
+        'b = NewsCard("Vite 7 released", "A new major with faster cold starts and Rolldown by default.", "Vite", "https://vite.dev/blog", null, "Nov 28")',
+        'c = NewsCard("Nuxt 5 enters beta", "Built on Vue 3.6 with smaller server bundles.", "Nuxt", "https://nuxt.com/blog", null, "Nov 27")',
+        '```',
+        '',
+        '```openui',
+        'root = Stack([s1, s2, t, n], "list")',
+        's1 = Stat("npm downloads this week", "6.2M", "+3.1%", "up")',
+        's2 = Stat("Open issues", "412", "-12", "down")',
+        't = Table(["Release", "Date"], [["Vue 3.6", "Nov 29"], ["Vite 7", "Nov 28"]])',
+        'n = Callout("Vapor mode is opt-in per component.", "info")',
+        '```',
+        '',
+        'Want me to open any of them on my computer?',
+        '',
+        '```openui',
+        'root = Stack([trip, quick])',
+        'trip = Form("trip", Button("Plan My Trip"), [city, days, pace, museums])',
+        'city = FormControl("City", Input("city", "Lisbon", "text", {required: true}))',
+        'days = FormControl("Days", Input("days", "3", "number", {required: true, min: 1}))',
+        'pace = FormControl("Pace", Select("pace", [SelectItem("relaxed", "Relaxed"), SelectItem("packed", "Packed")]))',
+        'museums = FormControl("Extras", Checkbox("museums", "Include museums"))',
+        'quick = Buttons([Button("Yes"), Button("No"), Button("More details")])',
+        '```',
+      ].join('\n'),
+      createdAt: previewNow - 3600e3 + 9000,
+    },
+  ],
+}
+const botState = () => structuredClone(bot)
+const botChanged = () => {
+  emitPreview('bot', botState())
+  return botState()
+}
 // A simplified NormalizeBrowserURL from internal/core/browsers.go.
 function previewAddress(input) {
   const value = String(input || '').trim()
@@ -514,6 +669,128 @@ export const backend = {
     state.preferences.telemetryEnabled = enabled
     state.preferences.telemetryChoiceMade = true
     return changed()
+  },
+  BotState: () => botState(),
+  SendBotMessage: (text) => {
+    if (bot.paused) throw Error('The bot is paused. Resume it to send messages.')
+    const reply = { id: id(), role: 'assistant', text: '', createdAt: Date.now() }
+    bot.messages.push({ id: id(), role: 'user', text, createdAt: Date.now() }, reply)
+    bot.replying = reply.id
+    const words = 'This is a synthetic preview reply. The real bot streams its answer from the model you choose.'.split(
+      ' ',
+    )
+    words.forEach((word, i) =>
+      setTimeout(
+        () => {
+          if (bot.replying !== reply.id) return
+          const delta = (i ? ' ' : '') + word
+          reply.text += delta
+          emitPreview('bot-delta', { id: reply.id, delta })
+          if (i === words.length - 1) {
+            bot.replying = ''
+            bot.unread = true
+            botChanged()
+          }
+        },
+        80 * (i + 1),
+      ),
+    )
+    return botState()
+  },
+  StopBotReply: () => {
+    bot.replying = ''
+    return botChanged()
+  },
+  SetBotPaused: (paused) => {
+    bot.paused = paused
+    bot.replying = ''
+    return botChanged()
+  },
+  StartBotComputer: () => {
+    bot.computer = { status: 'running' }
+    return botChanged()
+  },
+  EraseBotComputer: () => {
+    bot.computer = { status: 'off' }
+    return botChanged()
+  },
+  StartBotDesktop: () => {
+    bot.desktop = { status: 'running' }
+    return botChanged()
+  },
+  // A synthetic desktop: an SVG stands in for the guest's screenshot.
+  BotScreen: () =>
+    bot.desktop.status === 'running'
+      ? 'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="1280" height="800" fill="#2e3440"/><rect x="80" y="60" width="1120" height="680" rx="8" fill="#eceff4"/><rect x="80" y="60" width="1120" height="44" rx="8" fill="#d8dee9"/><text x="640" y="420" font-family="sans-serif" font-size="32" text-anchor="middle" fill="#2e3440">Synthetic desktop preview</text></svg>',
+        )
+      : '',
+  BotScreenInput: () => {},
+  StopBotComputer: () => {
+    bot.desktop = { status: 'off' }
+    bot.computer = { status: 'off' }
+    return botChanged()
+  },
+  SetBotProfile: ({ name, color, prompt }) => {
+    bot.name = name.trim().replace(/\s+/g, ' ') || 'Bot'
+    bot.color = color.toLowerCase()
+    bot.prompt = prompt.trim() === botDefaultPrompt ? '' : prompt.trim()
+    return botChanged()
+  },
+  SetBotModel: (model) => {
+    bot.model = model
+    return botChanged()
+  },
+  BotConnectors: () => [
+    { name: 'claude.ai Gmail', status: 'connected' },
+    { name: 'claude.ai Google Calendar', status: 'connected' },
+    { name: 'claude.ai Slack', status: 'needs-auth' },
+  ],
+  SetBotConnectors: (names) => {
+    bot.connectors = [...names].sort()
+    return botChanged()
+  },
+  SetBotRoutinePaused: (id, paused) => {
+    const routine = bot.routines.find((r) => r.id === id)
+    if (routine) routine.paused = paused
+    return botChanged()
+  },
+  SetBotMemory: (id, text) => {
+    const memory = bot.memory.find((m) => m.id === id)
+    if (memory) Object.assign(memory, { text, updatedAt: Date.now() })
+    else
+      bot.memory.push({
+        id: id || String(Math.random()).slice(2, 10),
+        text,
+        source: 'user',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+    return botChanged()
+  },
+  BotJournal: (before) => (before ? [] : structuredClone(previewJournal)),
+  ForgetBotJournalEntry: (day, index) => {
+    const d = previewJournal.find((d) => d.day === day)
+    if (d) d.entries = d.entries.filter((e) => e.index !== index)
+  },
+  ForgetBotMemory: (id) => {
+    bot.memory = bot.memory.filter((m) => m.id !== id)
+    return botChanged()
+  },
+  CancelBotRoutine: (id) => {
+    bot.routines = bot.routines.filter((r) => r.id !== id)
+    return botChanged()
+  },
+  MarkBotRead: () => {
+    bot.unread = false
+    return botChanged()
+  },
+  ClearBot: () => {
+    bot.unread = false
+    bot.messages = []
+    bot.replying = ''
+    return botChanged()
   },
   OpenRouterUsage: () => openRouterAccount(),
   SetOpenRouterKey: (key) => {

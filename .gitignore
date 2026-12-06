@@ -10,3 +10,4 @@
 /frontend/package.json.md5
 /orchestra
 /dist/
+/internal/vm/guestbin/*/orchestra-guest
