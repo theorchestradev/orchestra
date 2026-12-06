@@ -738,6 +738,7 @@ func (s *Store) RemoveWorkspace(id string) (State, error) {
 			terminal.terminate()
 			delete(s.terminals, sess.ID)
 		}
+		s.removePastedImagesLocked(sess.ID)
 	}
 	// Only app metadata and private session resources are removed; never a repository folder.
 	s.changedLocked()
@@ -1514,6 +1515,7 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 			p.SelectedSessionID = p.Sessions[0].ID
 		}
 	}
+	s.removePastedImagesLocked(id)
 	err = s.saveLocked()
 	s.changedLocked()
 	return s.snapshotLocked(), err

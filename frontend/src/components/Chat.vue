@@ -9,7 +9,7 @@ import ChatMarkdown from './ChatMarkdown.vue'
 import ChatModelPicker from './ChatModelPicker.vue'
 import Icon from './Icon.vue'
 import { agentIcon, agents } from '../shared/appearance'
-import { applyChatUpdate, fileName, withAttachments } from '../shared/chat'
+import { applyChatUpdate, base64, fileName, maxPastedImage, pastedImages, withAttachments } from '../shared/chat'
 const props = defineProps({
   session: Object,
   appearance: String,
@@ -152,6 +152,23 @@ async function chooseFiles() {
   } catch (error) {
     emit('error', String(error))
   }
+}
+async function pasteImages(event) {
+  const images = pastedImages(event.clipboardData)
+  if (!images.length) return
+  event.preventDefault()
+  if (images.some((image) => image.size > maxPastedImage)) {
+    emit('error', 'The clipboard image is larger than 20 MB.')
+    return
+  }
+  // Images saved before a failure stay attached, so a partial paste is not lost.
+  const paths = []
+  try {
+    for (const image of images) paths.push(await call('SavePastedImage', props.session.id, await base64(image)))
+  } catch (error) {
+    emit('error', String(error))
+  }
+  if (paths.length) attach(paths)
 }
 function detach(path) {
   attachments.value = attachments.value.filter((item) => item !== path)
@@ -355,13 +372,14 @@ function link(event) {
           maxlength="1048576"
           :placeholder="'Message ' + session.name + '… Enter to send, Shift+Enter for a new line'"
           @keydown="keys"
+          @paste="pasteImages"
         />
         <div class="chat-input-bar">
           <button
             type="button"
             class="chat-round chat-attach"
             aria-label="Attach Files"
-            title="Attach files. You can also drop files here."
+            title="Attach files. You can also drop or paste files here."
             @click="chooseFiles"
           >
             <Icon name="plus" :size="14" />

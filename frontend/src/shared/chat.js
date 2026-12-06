@@ -21,5 +21,16 @@ export function withAttachments(text, paths = []) {
   const list = 'Attached files:\n' + paths.map((path) => '- ' + path).join('\n')
   return text.trim() ? text + '\n\n' + list : list
 }
+// Pasted screenshots arrive as image files; anything else in the clipboard pastes as usual.
+export const pastedImages = (clipboard) =>
+  Array.from(clipboard?.files || []).filter((file) => file.type.startsWith('image/'))
+export const maxPastedImage = 20 * 1024 * 1024
+// The bridge carries strings, so images cross it as base64.
+export async function base64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
 export const fileName = (path) => path.split('/').filter(Boolean).pop() || path
 export const supportsChat = (id) => agents.some((agent) => agent.id === id && agent.chat)

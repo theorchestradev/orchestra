@@ -60,3 +60,15 @@ test('chat lists attached files after the message', async () => {
   assert.equal(withAttachments('  ', ['/a/b.png']), 'Attached files:\n- /a/b.png')
   assert.equal(fileName('/a/b.png'), 'b.png')
 })
+
+test('chat pastes clipboard images as attachments and leaves text alone', async () => {
+  const { pastedImages, base64 } = await import('../src/shared/chat.js')
+  const png = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' })
+  const text = new Blob(['hello'], { type: 'text/plain' })
+  assert.deepEqual(pastedImages({ files: [text, png] }), [png])
+  assert.deepEqual(pastedImages({ files: [] }), [])
+  assert.deepEqual(pastedImages(null), [])
+  assert.equal(await base64(png), 'iVBORw==')
+  const large = new Uint8Array(0x8000 * 2 + 3).map((_, i) => i % 256)
+  assert.equal(await base64(new Blob([large])), Buffer.from(large).toString('base64'))
+})
