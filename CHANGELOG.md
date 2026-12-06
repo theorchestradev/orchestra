@@ -4,6 +4,31 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.42.0 — 2026-12-05
+
+### New
+
+- **Bot** is a personal assistant that chats through Claude Code. Open it from the
+  sidebar or with **Open Bot** in the command palette, and give it a name, color, system
+  prompt and model in **Bot Settings**. Replies stream in with rich cards, buttons and
+  forms.
+- The bot has its own Linux computer: a virtual machine with a persistent disk and a
+  desktop you can watch and control. It runs on Apple Silicon and Intel Macs, and on
+  Linux with QEMU and KVM, with a clear message when something it needs is missing.
+- The bot keeps a **Memory** of one Markdown file per fact and a daily **Journal**, both
+  in `~/.orchestra/Bot` and editable from its panel. The journal keeps 90 days.
+- The bot can schedule reminders and checks that run while Orchestra is open, and can
+  read your claude.ai connectors when you allow it. Unread replies show a badge on the
+  Dock icon.
+- **Show Bot in Sidebar** in Settings hides or shows the bot.
+- Work Items, Reviews, the Scratchpad, sessions and folders can be dragged into any
+  order in the workspace sidebar.
+
+### Changed
+
+- Automations lists scroll at the window's edge.
+- Updated dependencies.
+
 ## 0.41.0 — 2026-12-05
 
 ### New
