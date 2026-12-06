@@ -4,6 +4,34 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.43.0 — 2026-12-06
+
+### New
+
+- **Remote sessions over SSH.** New Session has a **Run On** menu with the hosts in
+  your `~/.ssh/config` (including `Include` files). Pick a host and a **Remote Folder**
+  to run Claude Code, Codex or a shell there. Orchestra uses your own `ssh`, so keys,
+  the agent, `known_hosts` and jump hosts just work and no credentials are stored.
+  The agent runs in tmux on the host, so it keeps going when the connection drops or
+  Orchestra quits; Orchestra reconnects automatically and offers **Reconnect** when
+  you reopen it. New Session checks that tmux, the folder and the agent's CLI exist on
+  the host first. Worktrees, Changes, Files, profiles, chat and agent status are not
+  available for remote sessions yet.
+- **Windows.** Orchestra now builds for Windows x64. Sessions run in a ConPTY through
+  Git Bash from Git for Windows, plain terminals open PowerShell, keys are kept in
+  Windows Credential Manager, **Keep Sessions Running After Quitting** works, and the
+  app updates itself. The Windows build is not code-signed yet; see
+  [docs/windows.md](docs/windows.md).
+- Paste screenshots and other images straight into the chat composer with
+  **Command+V**. Pasted images are saved outside the worktree and removed when the
+  session closes.
+
+### Fixed
+
+- Closing a session with **Remove the worktree** no longer fails when the worktree
+  folder was already deleted. Orchestra prunes the stale worktree and deletes the
+  branch only if it is merged.
+
 ## 0.42.1 — 2026-12-06
 
 ### Changed
