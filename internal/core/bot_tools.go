@@ -189,8 +189,8 @@ func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any 
 		return b.callRoutineTool(params.Name, params.Arguments)
 	case "remember", "update_memory", "forget":
 		return b.callMemoryTool(params.Name, params.Arguments)
-	case "journal":
-		return b.callJournalTool(params.Arguments)
+	case "journal", "read_journal", "search_journal":
+		return b.callJournalTool(params.Name, params.Arguments)
 	case botApproveTool:
 		return b.approve(params.Arguments)
 	case botToolName:

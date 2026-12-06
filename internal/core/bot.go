@@ -341,7 +341,10 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 	}
 	// A new session starts with the earlier messages, so the bot keeps the conversation's
 	// context after its name or prompt changes, or after Claude Code loses the session.
-	fresh := botHistoryPrompt(b.data.Messages, prompt)
+	// It also starts with the journal's latest entries, so the bot knows what it did lately
+	// after the conversation is cleared.
+	now := time.Now()
+	fresh := b.withJournal(botHistoryPrompt(b.data.Messages, prompt), now)
 	if !b.data.Started {
 		prompt, b.data.System = fresh, systemID
 	}
@@ -350,11 +353,10 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 	b.memories = loadMemories(b.memoryDir())
 	prompt = b.withMemoryLocked(prompt, !b.data.Started)
 	fresh = b.withMemoryLocked(fresh, true)
-	now := time.Now().UnixMilli()
 	if text != "" {
-		b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now})
+		b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now.UnixMilli()})
 	}
-	b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "assistant", CreatedAt: now, Routine: routine})
+	b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "assistant", CreatedAt: now.UnixMilli(), Routine: routine})
 	if over := len(b.data.Messages) - maxBotMessages; over > 0 {
 		b.data.Messages = slices.Delete(b.data.Messages, 0, over)
 	}
