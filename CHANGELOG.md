@@ -4,6 +4,16 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.42.1 — 2026-12-05
+
+### Changed
+
+- The bot panel has a compact identity header and shows its computer above routines,
+  without an outer divider. Computer and conversation controls are grouped under
+  **Controls**.
+- **Memory**, **Journal** and **Access** now live in **Bot Settings**. Access brings
+  together the model selector and connectors; Settings search finds the new sections.
+
 ## 0.42.0 — 2026-12-05
 
 ### New

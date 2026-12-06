@@ -1,8 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { call, on } from '../shared/api'
-import { botColors, botColorStyle, routineSchedule } from '../shared/bot'
+import { botColors, botColorStyle, routineSchedule, journalDayLabel } from '../shared/bot'
 
 // The bot's name, color and system prompt. Each change is saved as soon as it is made, and
 // the next reply uses it.
@@ -91,6 +91,73 @@ async function restorePrompt() {
   await savePrompt()
 }
 
+const busy = ref(false)
+async function run(fn) {
+  error.value = saved.value = ''
+  busy.value = true
+  try {
+    const state = await fn()
+    if (state) load(state)
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    busy.value = false
+  }
+}
+function time(ms) {
+  return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+// What the bot remembers about the user. A memory edits in place; Enter or leaving the field
+// saves it, Escape keeps it as it was.
+const memory = computed(() => bot.value?.memory || [])
+const editing = ref('')
+const memoryDraft = ref('')
+const newMemory = ref('')
+function editMemory(m) {
+  editing.value = m.id
+  memoryDraft.value = m.text
+  nextTick(() => document.querySelector('.bot-memory-input')?.focus())
+}
+async function saveMemory(m) {
+  if (editing.value !== m.id) return
+  editing.value = ''
+  const text = memoryDraft.value.trim()
+  if (text && text !== m.text) await run(() => call('SetBotMemory', m.id, text))
+}
+async function addMemory() {
+  const text = newMemory.value.trim()
+  if (!text) return
+  await run(() => call('SetBotMemory', '', text))
+  if (!error.value) newMemory.value = ''
+}
+const forgetMemory = (m) => run(() => call('ForgetBotMemory', m.id))
+const memoryTitle = (m) =>
+  `${m.source === 'bot' ? `Remembered by ${bot.value.name}` : 'Added by you'}, ${time(m.updatedAt)}`
+// The journal loads a page of days at a time, and again after each reply, which may have
+// added to it.
+const journal = ref([])
+const journalMore = ref(false)
+async function loadJournal(more = false) {
+  try {
+    const days = (await call('BotJournal', more ? journal.value.at(-1)?.day || '' : '')) || []
+    journal.value = more ? [...journal.value, ...days] : days
+    journalMore.value = days.length === journalPage
+  } catch {
+    // The journal is optional.
+  }
+}
+const journalPage = 7
+const forgetEntry = (day, e) =>
+  run(async () => {
+    await call('ForgetBotJournalEntry', day, e.index, e.text)
+    await loadJournal()
+  })
+
+watch(
+  () => bot.value?.replying,
+  (replying, before) => before && !replying && loadJournal(),
+)
+
 onMounted(async () => {
   stop = on('bot', load)
   try {
@@ -99,12 +166,13 @@ onMounted(async () => {
     error.value = String(e?.message || e)
   }
   loadConnectors()
+  loadJournal()
 })
 onBeforeUnmount(() => stop?.())
 </script>
 
 <template>
-  <div class="settings-groups general-settings bot-settings">
+  <div class="settings-groups general-settings bot-settings" :style="botColorStyle(bot?.color)">
     <p v-if="!bot && !error" class="muted caption">Loading…</p>
     <template v-if="bot">
       <section class="settings-group" aria-label="Identity">
@@ -199,9 +267,92 @@ onBeforeUnmount(() => stop?.())
           </div>
         </div>
       </section>
-      <section class="settings-group" aria-label="Connectors">
-        <h3 id="bot-connectors" class="settings-group-title" tabindex="-1">Connectors</h3>
+      <section class="settings-group" aria-labelledby="bot-memory-title" tabindex="0">
+        <h3 class="settings-group-title" id="bot-memory-title" tabindex="-1">
+          Memory<span v-if="memory.length" class="bot-count">{{ memory.length }}</span>
+        </h3>
+        <div class="settings-card bot-memory">
+          <ul v-if="memory.length" class="bot-memory-list">
+            <li v-for="m in memory" :key="m.id" :class="{ mine: m.source === 'user' }">
+              <textarea
+                v-if="editing === m.id"
+                v-model="memoryDraft"
+                class="bot-memory-input"
+                :rows="Math.max(1, Math.ceil(memoryDraft.length / 36))"
+                aria-label="Edit Memory"
+                maxlength="300"
+                @keydown.enter.prevent="saveMemory(m)"
+                @keydown.esc.prevent="editing = ''"
+                @blur="saveMemory(m)"
+              ></textarea>
+              <button v-else class="bot-memory-text" :title="memoryTitle(m)" :disabled="busy" @click="editMemory(m)">
+                {{ m.text }}
+              </button>
+              <button
+                class="icon-button bot-memory-forget"
+                :aria-label="`Forget “${m.text}”`"
+                title="Forget"
+                :disabled="busy"
+                @click="forgetMemory(m)"
+              >
+                <Icon name="xmark" :size="11" />
+              </button>
+            </li>
+          </ul>
+          <p v-else class="caption muted">
+            {{ bot.name }} keeps what it learns about you here, in every conversation and with any model.
+          </p>
+          <form class="bot-memory-add" @submit.prevent="addMemory">
+            <Icon name="plus" :size="12" />
+            <input v-model="newMemory" placeholder="Add a memory" aria-label="Add a Memory" maxlength="300" />
+          </form>
+        </div>
+      </section>
+
+      <section class="settings-group" aria-labelledby="bot-journal-title" tabindex="0">
+        <h3 class="settings-group-title" id="bot-journal-title" tabindex="-1">Journal</h3>
+        <div class="settings-card bot-journal">
+          <div v-if="journal.length" class="bot-journal-list">
+            <section v-for="d in journal" :key="d.day" :aria-label="journalDayLabel(d.day)">
+              <h3>{{ journalDayLabel(d.day) }}</h3>
+              <ul>
+                <li v-for="e in [...d.entries].reverse()" :key="e.index">
+                  <time class="muted">{{ e.time }}</time>
+                  <div class="bot-journal-entry">
+                    <span v-if="e.title !== 'Note'" class="bot-journal-title truncate">{{ e.title }}</span>
+                    <p :title="e.text">{{ e.text }}</p>
+                  </div>
+                  <button
+                    class="icon-button bot-memory-forget"
+                    :aria-label="`Delete the entry at ${e.time}`"
+                    title="Delete"
+                    :disabled="busy"
+                    @click="forgetEntry(d.day, e)"
+                  >
+                    <Icon name="xmark" :size="11" />
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <button v-if="journalMore" class="bot-journal-more" @click="loadJournal(true)">Show Earlier</button>
+          </div>
+          <p v-else class="caption muted">
+            {{ bot.name }} notes here what it does for you, and every scheduled task it runs.
+          </p>
+        </div>
+      </section>
+      <section class="settings-group" aria-label="Access">
+        <h3 id="bot-connectors" class="settings-group-title" tabindex="-1">Access</h3>
         <div class="settings-card">
+          <label class="bot-model">
+            <span>Model</span>
+            <div class="theme-select general-select">
+              <select :value="bot.model" :disabled="busy" @change="run(() => call('SetBotModel', $event.target.value))">
+                <option value="">Default</option>
+                <option v-for="m in bot.models" :key="m.id" :value="m.id">{{ m.name }}</option></select
+              ><Icon name="chevron.up.chevron.down" :size="10" />
+            </div>
+          </label>
           <p class="muted caption bot-connectors-intro">
             Let the bot read the connectors you use with Claude, such as Gmail or Google Calendar. It can only search,
             list and read: tools that send, create, change or delete are refused. Each one it uses appears in its reply.
@@ -324,5 +475,212 @@ onBeforeUnmount(() => stop?.())
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
+}
+/* Memories read as a short list of notes; each edits in place. */
+.bot-memory {
+  gap: 6px;
+  padding: 6px;
+}
+.bot-memory > .caption {
+  margin: 4px 6px;
+}
+.bot-memory-list {
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bot-memory-list li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  border-radius: 8px;
+}
+.bot-memory-list li:hover {
+  background: var(--selection);
+}
+.bot-memory-text {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px 5px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+/* A dot marks each memory; the user's own are hollow. */
+.bot-memory-text::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--bot-color, var(--accent));
+}
+.mine .bot-memory-text::before {
+  border: 1px solid var(--bot-color, var(--accent));
+  background: transparent;
+}
+.bot-memory-text:focus-visible,
+.bot-memory-input:focus-visible,
+.bot-memory-add input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bot-memory-input {
+  flex: 1;
+  min-width: 0;
+  margin: 1px 0;
+  padding: 4px 6px 4px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--canvas);
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.35;
+  resize: none;
+}
+.bot-memory-forget {
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0;
+}
+.bot-memory-list li:hover .bot-memory-forget,
+.bot-memory-forget:focus-visible {
+  opacity: 1;
+}
+/* The journal reads as a timeline: each day, then its entries newest first. */
+.bot-journal {
+  padding: 6px;
+}
+.bot-journal > .caption {
+  margin: 4px 6px;
+}
+.bot-journal-list {
+  max-height: none;
+  overflow-y: auto;
+}
+.bot-journal-list h3 {
+  margin: 6px 6px 2px;
+  color: var(--muted);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.bot-journal-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-journal-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 2px 4px 6px;
+  border-radius: 8px;
+}
+.bot-journal-list li:hover {
+  background: var(--selection);
+}
+.bot-journal-list li:hover .bot-memory-forget {
+  opacity: 1;
+}
+.bot-journal-list time {
+  flex-shrink: 0;
+  padding-top: 1px;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+}
+.bot-journal-entry {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.9em;
+  line-height: 1.35;
+}
+.bot-journal-title {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.bot-journal-entry p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.bot-journal-more {
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-size: 0.85em;
+}
+.bot-journal-more:hover {
+  color: var(--text);
+  background: var(--selection);
+}
+.bot-journal-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bot-memory-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+}
+.bot-memory > .caption + .bot-memory-add {
+  border-top: 0;
+}
+.bot-memory-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 0.9em;
+}
+.bot-memory-add input::placeholder {
+  color: var(--muted);
+}
+.bot-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bot-model > span {
+  font-size: 0.9em;
+}
+.bot-count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--rule);
+  font-size: 0.9em;
 }
 </style>
