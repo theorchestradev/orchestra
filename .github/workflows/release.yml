@@ -1,5 +1,6 @@
 # Pushing a SemVer tag such as v0.2.0 (or v0.2.0-beta.1 for a pre-release) builds
-# both platforms and publishes a GitHub Release.
+# macOS, Linux and Windows and publishes a GitHub Release. The Windows build is not
+# code-signed yet; see docs/windows.md.
 #
 # Signing and notarization use these repository secrets:
 #   MACOS_CERTIFICATE           Developer ID Application certificate and key (.p12, base64)
@@ -136,8 +137,46 @@ jobs:
           path: dist/Orchestra-*.tar.gz
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+        run: |
+          choco install make --no-progress
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
+          make build VERSION="$VERSION" BUILD_BRANCH= RELEASE_TELEMETRY=1
+      - name: Package
+        run: |
+          # The in-app updater reads orchestra.exe from this folder inside the zip.
+          name="Orchestra-$VERSION-windows-x86_64"
+          mkdir -p "dist/$name"
+          cp build/bin/orchestra.exe LICENSE "dist/$name/"
+          test "$("dist/$name/orchestra.exe" --version)" = "Orchestra $VERSION"
+          cd dist && 7z a -tzip "$name.zip" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/Orchestra-*.zip
+          if-no-files-found: error
+
   release:
-    needs: [macos, linux]
+    needs: [macos, linux, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -152,8 +191,10 @@ jobs:
         run: |
           cd dist
           # The in-app updater downloads assets by name and verifies SHA256SUMS, and the website
-          # links to releases/latest/download/Orchestra-macos-universal.dmg. Keep both stable.
+          # links to releases/latest/download/Orchestra-macos-universal.dmg and
+          # Orchestra-windows-x86_64.zip. Keep them stable.
           cp Orchestra-*-macos-universal.dmg Orchestra-macos-universal.dmg
+          cp Orchestra-*-windows-x86_64.zip Orchestra-windows-x86_64.zip
           sha256sum Orchestra-* > SHA256SUMS
           cat SHA256SUMS
           prerelease=
@@ -171,6 +212,7 @@ jobs:
             prerelease=--prerelease
             printf '\n%s\n' 'The macOS app in this release is not signed or notarized. After copying it to Applications, run `xattr -dr com.apple.quarantine /Applications/Orchestra.app` before opening it.' >> "$notes_file"
           fi
+          printf '\n%s\n' 'The Windows build is not code-signed yet, so SmartScreen may warn the first time you open it: choose More info, then Run anyway. It needs Git for Windows.' >> "$notes_file"
           gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file "$notes_file" --title "Orchestra ${GITHUB_REF_NAME#v}" $prerelease Orchestra-* SHA256SUMS
 
   # Stable releases with a signed and notarized macOS app update the Homebrew cask.

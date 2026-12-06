@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -270,7 +271,8 @@ func TestBotRules(t *testing.T) {
 		t.Fatalf("default model: %v %+v", err, s)
 	}
 	info, err := os.Stat(b.path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	// Windows has no permission bits; the profile folder's ACL keeps the file private.
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 		t.Fatalf("conversation file must be private: %v %v", err, info)
 	}
 }

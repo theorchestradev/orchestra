@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
@@ -35,7 +34,7 @@ func startChatProcess(cmd *exec.Cmd, log *slog.Logger, diagnostic func([]byte)) 
 	defer childOutput.Close()
 	cmd.WaitDelay = time.Second
 	cmd.Stderr = chatDiagnosticWriter{diagnostic}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcessGroup(cmd)
 	if err = cmd.Start(); err != nil {
 		input.Close()
 		output.Close()

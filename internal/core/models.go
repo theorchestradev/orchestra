@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -114,10 +113,14 @@ func agentModelsForProfile(ctx context.Context, agent string, profile *Profile) 
 	if agent == "cursor" {
 		invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, true)
 	}
-	cmd := exec.CommandContext(ctx, loginShell(), "-l", "-i", "-c", script+invocation+" </dev/null")
+	argv, err := loginShellArgs(script + invocation + " </dev/null")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = directory
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error { return killProcessGroup(cmd) }
 	output, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, errors.New("Listing models timed out.")

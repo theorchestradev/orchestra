@@ -57,6 +57,13 @@ Download the latest release:
   (`libgtk-3-0 libwebkit2gtk-4.1-0` on Ubuntu 22.04 or later).
   The optional attention sound also needs GStreamer's good plugins (`gstreamer1.0-plugins-good`).
 
+- **Windows 10 (1803+) or 11, x64:** `Orchestra-…-windows-x86_64.zip`, or
+  [Orchestra-windows-x86_64.zip](https://github.com/theorchestradev/orchestra/releases/latest/download/Orchestra-windows-x86_64.zip).
+  Unzip it anywhere you can write and run `orchestra.exe`. Needs
+  [Git for Windows](https://git-scm.com/download/win), whose Git Bash runs sessions.
+  The build is not code-signed yet, so SmartScreen may warn the first time.
+  [Windows support](docs/windows.md) lists what is verified.
+
 Orchestra updates itself from GitHub Releases when you ask it to.
 
 Install the CLI of each agent you want to use and make sure it is on your shell's `PATH`.
