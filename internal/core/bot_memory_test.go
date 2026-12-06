@@ -25,7 +25,9 @@ func TestBotMemoryFiles(t *testing.T) {
 		t.Fatalf("file = %q, %v", raw, err)
 	}
 
-	// A file the user writes by hand is a memory too, and edits keep when it was made.
+	// A file the user writes by hand is a memory too, and edits keep when it was made. It is
+	// written later, so it sorts after the first memory.
+	time.Sleep(2 * time.Millisecond)
 	if err := os.WriteFile(filepath.Join(b.memoryDir(), "dog.md"), []byte("Has a dog\ncalled Rex.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
