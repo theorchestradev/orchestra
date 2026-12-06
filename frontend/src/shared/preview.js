@@ -1074,6 +1074,10 @@ export const backend = {
       target,
       index,
     ),
+  SetSidebarOrder: (pid, ids) => {
+    workspace(pid).sidebarOrder = [...new Set(ids)]
+    return changed()
+  },
   MoveScratchpad: (pid, index) => moveRow(workspace(pid), 'scratchpad', index),
   ToggleWorkspace: (pid) => {
     const p = workspace(pid)

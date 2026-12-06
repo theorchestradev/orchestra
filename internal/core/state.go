@@ -115,10 +115,14 @@ type Repository struct {
 // Workspace is a workspace: its repositories, sessions and Scratchpad. The UI calls it a workspace;
 // the saved state and the CLI keep the workspace name.
 type Workspace struct {
-	Folders     []*SessionFolder `json:"folders,omitempty"`
-	ID          string           `json:"id"`
-	Name        string           `json:"name"`
-	Description string           `json:"description,omitempty"`
+	Folders []*SessionFolder `json:"folders,omitempty"`
+	// SidebarOrder is the user's order of the workspace's top-level sidebar items: "github"
+	// (Work Items), "reviews", "scratchpad", folder IDs and IDs of sessions outside a folder.
+	// Items missing from it keep their default place; sessions inside a folder follow Sessions.
+	SidebarOrder []string `json:"sidebarOrder,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
 	// Emoji is one optional grapheme cluster shown before the name and as the Arc Mode space icon.
 	Emoji string `json:"emoji,omitempty"`
 	// Repositories is never empty; the first one provides the workspace icon.
@@ -505,6 +509,7 @@ func (s *Store) restoreLocked() {
 			p.LastRepositoryID = ""
 		}
 		p.ScratchpadIndex = max(0, min(p.ScratchpadIndex, len(p.Sessions)))
+		p.SidebarOrder = sidebarOrder(p, p.SidebarOrder)
 		if p.ScratchpadMode != "read" {
 			p.ScratchpadMode = ""
 		}

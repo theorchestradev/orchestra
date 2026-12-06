@@ -145,3 +145,41 @@ func (s *Store) DeleteSessionFolder(id string) (State, error) {
 	s.changedLocked()
 	return s.snapshotLocked(), nil
 }
+
+// SetSidebarOrder saves the order of a workspace's top-level sidebar items. Unknown IDs and
+// duplicates are dropped, so a stale view cannot store items that no longer exist.
+func (s *Store) SetSidebarOrder(workspaceID string, ids []string) (State, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, err := s.workspaceLocked(workspaceID)
+	if err != nil {
+		return State{}, err
+	}
+	previous := p.SidebarOrder
+	p.SidebarOrder = sidebarOrder(p, ids)
+	if err := s.saveLocked(); err != nil {
+		p.SidebarOrder = previous
+		return State{}, err
+	}
+	s.changedLocked()
+	return s.snapshotLocked(), nil
+}
+
+// sidebarOrder keeps the IDs that name one of the workspace's sidebar items, once each.
+func sidebarOrder(p *Workspace, ids []string) []string {
+	known := map[string]bool{"github": true, "reviews": true, "scratchpad": p.HasScratchpad}
+	for _, folder := range p.Folders {
+		known[folder.ID] = true
+	}
+	for _, sess := range p.Sessions {
+		known[sess.ID] = true
+	}
+	var order []string
+	for _, id := range ids {
+		if known[id] {
+			order = append(order, id)
+			known[id] = false
+		}
+	}
+	return order
+}

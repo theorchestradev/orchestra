@@ -39,6 +39,7 @@ import {
   visibleSidebarWorkspaces,
   isTerminal,
   workspaceRows,
+  workspaceSidebarOrder,
   workspaceSidebarRows,
 } from './shared/appearance'
 import Icon from './components/Icon.vue'
@@ -79,10 +80,10 @@ import { sessionsNeedingYou, attentionSound } from './shared/attention'
 // Work Items lists issues and Reviews lists pull requests, from the workspace's shown sources.
 const gitHubCounts = ref({})
 const gitHubViews = ['github', 'reviews']
-const gitHubViewRows = [
-  { id: 'github', name: 'Work Items', icon: 'list.bullet.rectangle' },
-  { id: 'reviews', name: 'Reviews', icon: 'arrow.triangle.pull' },
-]
+const gitHubView = (id) =>
+  id === 'reviews'
+    ? { name: 'Reviews', icon: 'arrow.triangle.pull' }
+    : { name: 'Work Items', icon: 'list.bullet.rectangle' }
 const appState = ref({
   workspaces: [],
   profiles: [],
@@ -159,28 +160,35 @@ function folderMenu(event, workspace, folder) {
     y: Math.min(event.clientY || rect.bottom, innerHeight - 150),
   }
 }
+// Dropping onto a folder or one of its sessions files a session there; anything else places the
+// dragged item among the workspace's top-level items, which the Store saves as its sidebar order.
 async function moveSidebarRow(p, id, index) {
-  const target = workspaceSidebarRows(p)[index]
-  if (!target || target.id === id) return
-  if (id === 'scratchpad') {
-    if (!target.folderHeader && !target.folderID)
-      await action(
-        'MoveScratchpad',
-        p.id,
-        workspaceRows(p).findIndex((row) => row.id === target.id),
-      )
-    return
+  const rows = workspaceSidebarRows(p),
+    from = rows.findIndex((row) => row.id === id),
+    target = rows[index],
+    dragged = rows[from]
+  if (!target || !dragged || target.id === id) return
+  if (dragged.folderID || (!dragged.folderHeader && !dragged.view && !dragged.scratchpad)) {
+    const folderID = target.folderHeader ? target.id : target.folderID || ''
+    if ((dragged.folderID || '') !== folderID && !(await action('SetSessionFolder', id, folderID))) return
+    if (folderID) {
+      if (!target.folderHeader)
+        await action(
+          'MoveSession',
+          id,
+          workspaceRows(p).findIndex((row) => row.id === target.id),
+        )
+      return
+    }
   }
-  const folderID = target.folderHeader ? target.id : target.folderID || ''
-  if ((p.sessions.find((session) => session.id === id)?.folderID || '') !== folderID) {
-    if (!(await action('SetSessionFolder', id, folderID))) return
-  }
-  if (!target.folderHeader)
-    await action(
-      'MoveSession',
-      id,
-      workspaceRows(p).findIndex((row) => row.id === target.id),
-    )
+  // Leaving a folder replaced the state, so read the order from the current workspace.
+  const current = appState.value.workspaces.find((w) => w.id === p.id)
+  const order = current ? workspaceSidebarOrder(current).map((row) => row.id) : [],
+    goal = target.folderID || target.id
+  if (goal === id || !order.includes(id) || !order.includes(goal)) return
+  order.splice(order.indexOf(id), 1)
+  order.splice(order.indexOf(goal) + (index > from ? 1 : 0), 0, id)
+  await action('SetSidebarOrder', p.id, order)
 }
 const workspaceName = ref(''),
   workspaceDescription = ref(''),
@@ -1431,14 +1439,13 @@ let unsubs = [],
 // Store owns persisted sidebar order; pointer dragging only previews it.
 function orderOf(kind, group) {
   const p = appState.value.workspaces.find((p) => p.id === group)
-  return (kind === 'workspace' ? appState.value.workspaces : p ? workspaceRows(p) : []).map((item) => item.id)
+  return (kind === 'workspace' ? appState.value.workspaces : p ? workspaceSidebarOrder(p) : []).map((item) => item.id)
 }
 function move(kind, id, index, group) {
-  return kind === 'workspace'
-    ? action('MoveWorkspace', id, index)
-    : id === 'scratchpad'
-      ? action('MoveScratchpad', group, index)
-      : action('MoveSession', id, index)
+  if (kind === 'workspace') return action('MoveWorkspace', id, index)
+  const order = orderOf(kind, group).filter((item) => item !== id)
+  order.splice(index, 0, id)
+  return action('SetSidebarOrder', group, order)
 }
 function moveBy(kind, group, id, step) {
   menu.value = null
@@ -1696,29 +1703,28 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div v-if="preferences.arcMode || p.isExpanded" class="workspace-children">
-                <template v-if="hasWorkItems(p) || hasReviews(p)"
-                  ><button
-                    v-for="view in gitHubViewRows.filter((v) => (v.id === 'reviews' ? hasReviews(p) : hasWorkItems(p)))"
-                    :key="view.id"
-                    class="sidebar-row"
-                    :class="{ selected: workspace?.id === p.id && currentDestination === view.id }"
-                    @click="select(p, view.id)"
-                  >
-                    <Icon :name="view.icon" :size="15" /><span class="truncate">{{ view.name }}</span>
-                    <span
-                      v-if="preferences.showWorkItemCounts && gitHubCounts[p.id + ':' + view.id] != null"
-                      class="sidebar-item-count"
-                      >{{ gitHubCounts[p.id + ':' + view.id] }}</span
-                    >
-                  </button></template
-                ><SidebarList
+                <SidebarList
                   :items="workspaceSidebarRows(p)"
-                  handle=".session-row,.scratchpad-row"
+                  handle=".session-row,.scratchpad-row,.session-folder-row,.github-view-row"
                   kind="session-sort-list"
                   :reorder="(id, index) => moveSidebarRow(p, id, index)"
                   ><template #default="{ item: sess }"
                     ><button
-                      v-if="sess.folderHeader"
+                      v-if="sess.view"
+                      class="sidebar-row github-view-row"
+                      :class="{ selected: workspace?.id === p.id && currentDestination === sess.id }"
+                      @click="select(p, sess.id)"
+                    >
+                      <Icon :name="gitHubView(sess.id).icon" :size="15" /><span class="truncate">{{
+                        gitHubView(sess.id).name
+                      }}</span>
+                      <span
+                        v-if="preferences.showWorkItemCounts && gitHubCounts[p.id + ':' + sess.id] != null"
+                        class="sidebar-item-count"
+                        >{{ gitHubCounts[p.id + ':' + sess.id] }}</span
+                      ></button
+                    ><button
+                      v-else-if="sess.folderHeader"
                       class="sidebar-row session-folder-row"
                       :aria-expanded="!sess.collapsed"
                       :title="sess.name"

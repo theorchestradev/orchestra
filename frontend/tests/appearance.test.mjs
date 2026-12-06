@@ -16,6 +16,7 @@ import {
   startupDestination,
   sidebarItems,
   workspaceRows,
+  workspaceSidebarOrder,
   workspaceSidebarRows,
   adjacentItem,
   dropIndex,
@@ -63,6 +64,37 @@ test('session folders group visible rows and keyboard navigation follows their o
   assert.deepEqual(
     workspaceSidebarRows(p).map((r) => r.id),
     ['a', 'scratchpad', 'b', 'c', 'd'],
+  )
+})
+test('saved sidebar order places views, folders and sessions, and new items keep their place', () => {
+  const p = {
+    id: 'w',
+    isExpanded: true,
+    hasScratchpad: true,
+    scratchpadIndex: 0,
+    sources: [
+      { kind: 'workItems', id: 'issues' },
+      { kind: 'reviews', id: 'prs' },
+    ],
+    folders: [{ id: 'f', name: 'Research' }],
+    sessions: [{ id: 'a' }, { id: 'b', folderID: 'f' }, { id: 'c' }],
+  }
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((r) => r.id),
+    ['github', 'reviews', 'scratchpad', 'a', 'c', 'f', 'b'],
+  )
+  p.sidebarOrder = ['f', 'a', 'reviews', 'scratchpad', 'github', 'gone']
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((r) => r.id),
+    ['f', 'b', 'a', 'c', 'reviews', 'scratchpad', 'github'],
+  )
+  assert.deepEqual(
+    workspaceSidebarOrder(p).map((r) => r.id),
+    ['f', 'a', 'c', 'reviews', 'scratchpad', 'github'],
+  )
+  assert.deepEqual(
+    sidebarItems([p], 'w', true).map((r) => r.destination),
+    ['b', 'a', 'c', 'reviews', 'scratchpad', 'github'],
   )
 })
 test('every built-in theme is named from themes.json and drives the terminal', () => {
