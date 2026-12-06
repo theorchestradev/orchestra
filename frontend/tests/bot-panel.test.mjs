@@ -59,3 +59,65 @@ test('bot settings contains memory, journal and access and saves memories', asyn
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('bot panel toggles between the pill and expanded identity, including during screen viewing', async () => {
+  const dom = new JSDOM('<div id="root"></div>')
+  for (const key of ['window', 'document', 'Document', 'Element', 'HTMLElement', 'SVGElement'])
+    globalThis[key] = dom.window[key]
+  globalThis.botSettingsCalls = []
+  const { descriptor } = parse(readFileSync(new URL('../src/components/Bot.vue', import.meta.url), 'utf8'))
+  const script = compileScript(descriptor, { id: 'bot-panel-test', inlineTemplate: true })
+  const dir = mkdtempSync(new URL('../node_modules/.bot-panel-test-', import.meta.url))
+  writeFileSync(
+    dir + '/component.mjs',
+    script.content
+      .replace(
+        /import \{ call, on, openURL \} from ['"]\.\.\/shared\/api['"]/,
+        `
+        const on = () => () => {}
+        const openURL = () => {}
+        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return method === 'BotState' ? {
+          name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
+          computer: { status: 'off' }, desktop: { status: 'off' }
+        } : method === 'SetBotMemory' ? null : [] }`,
+      )
+      .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
+      .replace(/import \{ Renderer \} from ['"]@openuidev\/vue-lang['"]/, 'const Renderer = { render: () => null }')
+      .replace(
+        /import \{ actionMessage, botLibrary, setBotLinkOpener, splitReply \} from ['"]\.\.\/shared\/botUI['"]/,
+        'const actionMessage = () => {}; const botLibrary = {}; const setBotLinkOpener = () => {}; const splitReply = () => []',
+      )
+      .replaceAll("'../shared/bot'", JSON.stringify(new URL('../src/shared/bot.js', import.meta.url).href))
+      .replaceAll("'../shared/markdown'", JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href)),
+  )
+  let app
+  try {
+    const { default: Bot } = await import(pathToFileURL(dir + '/component.mjs').href)
+    const { createApp } = await import('vue')
+    app = createApp(Bot)
+    const instance = app.mount('#root')
+    const flush = () => new Promise((resolve) => setImmediate(resolve))
+    await flush()
+    assert.ok(document.querySelector('.bot-panel .bot-orb'))
+    assert.equal(document.querySelector('.bot-header').style.display, 'none')
+    instance.togglePanel()
+    await flush()
+    assert.equal(document.querySelector('.bot-panel'), null)
+    assert.equal(document.querySelector('.bot-header').style.display, '')
+    assert.equal(document.activeElement, document.querySelector('.bot-title'))
+    instance.togglePanel()
+    await flush()
+    assert.ok(document.querySelector('.bot-panel'))
+    document.querySelector('.bot-computer-open').click()
+    await flush()
+    assert.ok(document.querySelector('.bot-screen'))
+    instance.togglePanel()
+    await flush()
+    assert.equal(document.querySelector('.bot-screen'), null)
+    assert.equal(document.querySelector('.bot-panel'), null)
+  } finally {
+    app?.unmount()
+    dom.window.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

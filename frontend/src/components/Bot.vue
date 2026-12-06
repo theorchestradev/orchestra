@@ -187,15 +187,32 @@ try {
 } catch {
   // Storage is optional.
 }
+let panelTransition
 function setPanel(open) {
-  panelOpen.value = open
+  panelTransition?.skipTransition()
+  const update = async () => {
+    panelOpen.value = open
+    await nextTick()
+    document.querySelector(open ? '.bot-panel-close' : '.bot-title')?.focus()
+  }
+  if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    panelTransition = document.startViewTransition(update)
+    panelTransition.finished.catch(() => {})
+  } else update()
   try {
     localStorage.setItem(panelKey, open ? 'shown' : 'hidden')
   } catch {
     // Storage is optional.
   }
-  nextTick(() => document.querySelector(open ? '.bot-panel-close' : '.bot-title')?.focus())
 }
+
+defineExpose({
+  togglePanel: () => {
+    if (!bot.value) return
+    if (screenOpen.value) toggleScreen(false)
+    setPanel(!panelOpen.value)
+  },
+})
 
 // Scheduled tasks count down to their next run.
 const now = ref(Date.now())
@@ -250,6 +267,7 @@ onMounted(async () => {
   nextTick(() => document.querySelector('.bot-page h1')?.focus())
 })
 onBeforeUnmount(() => {
+  panelTransition?.skipTransition()
   stops.forEach((stop) => stop())
   clearInterval(screenTimer)
   clearInterval(thumbTimer)
@@ -265,7 +283,7 @@ onBeforeUnmount(() => {
     :aria-label="bot?.name || 'Bot'"
   >
     <div class="bot-main">
-      <h1 class="bot-header" tabindex="-1">
+      <h1 v-show="!bot || !panelOpen || screenOpen" class="bot-header" tabindex="-1">
         <button
           class="bot-title"
           :aria-expanded="bot && !screenOpen ? panelOpen : undefined"
@@ -274,7 +292,7 @@ onBeforeUnmount(() => {
           @click="setPanel(!panelOpen)"
         >
           <span class="bot-avatar tiny" :class="{ busy: bot?.replying }"><Icon name="bot.message" :size="12" /></span
-          >{{ bot?.name || 'Bot' }}
+          ><span class="bot-identity-name">{{ bot?.name || 'Bot' }}</span>
         </button>
       </h1>
       <div v-if="!bot" class="bot-empty">
@@ -473,7 +491,7 @@ onBeforeUnmount(() => {
         <span class="bot-orb" :class="{ busy: bot.replying, paused: bot.paused }"
           ><Icon name="bot.message" :size="30"
         /></span>
-        <strong class="truncate">{{ bot.name }}</strong>
+        <strong class="truncate bot-identity-name">{{ bot.name }}</strong>
         <span class="bot-status" :class="{ busy: bot.replying, paused: bot.paused }" role="status">{{ status }}</span>
       </header>
 
@@ -1345,30 +1363,25 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
   }
 }
-.bot-identity {
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin: 0;
-  gap: 8px;
-}
+/* The pill and expanded identity share snapshots so the avatar and name travel together. */
+.bot-title .bot-avatar,
 .bot-identity .bot-orb {
-  width: 30px;
-  height: 30px;
-  box-shadow: none;
+  view-transition-name: bot-avatar;
 }
-.bot-identity .bot-orb .symbol {
-  width: 16px !important;
-  height: 16px !important;
+.bot-identity-name {
+  view-transition-name: bot-name;
 }
-.bot-identity strong {
-  margin: 0;
-  font-size: 1em;
-  max-width: calc(100% - 46px);
+:global(::view-transition-group(bot-avatar)),
+:global(::view-transition-group(bot-name)) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
-.bot-identity .bot-status {
-  width: 100%;
-  justify-content: center;
+@media (prefers-reduced-motion: reduce) {
+  .bot-title .bot-avatar,
+  .bot-identity .bot-orb,
+  .bot-identity-name {
+    view-transition-name: none;
+  }
 }
 .bot-panel-content {
   display: flex;

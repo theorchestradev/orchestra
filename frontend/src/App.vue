@@ -265,6 +265,7 @@ const activeFile = computed(() =>
   ),
 )
 const globalView = ref('')
+const botView = ref(null)
 // Live state of each Browser view's native page, from "browser" events, keyed by view ID.
 const browserStates = ref({}),
   browserSupported = ref(false)
@@ -629,6 +630,7 @@ function command(kind) {
     return
   }
   if (kind === 'diff') {
+    if (globalView.value === 'bot' && !modal.value) return botView.value?.togglePanel()
     toggleDiff()
     return
   }
@@ -1942,7 +1944,7 @@ onBeforeUnmount(() => {
           @session="select($event.workspace, $event.id)"
           @state="apply"
         />
-        <Bot v-else-if="globalView === 'bot'" @settings="openSettings('Bot')" />
+        <Bot ref="botView" v-else-if="globalView === 'bot'" @settings="openSettings('Bot')" />
         <Board
           v-else-if="globalView === 'board' || currentDestination === 'board'"
           :workspaces="appState.workspaces"

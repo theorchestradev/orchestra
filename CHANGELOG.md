@@ -4,13 +4,15 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
-## 0.42.1 — 2026-12-05
+## 0.42.1 — 2026-12-06
 
 ### Changed
 
 - The bot panel has a compact identity header and shows its computer above routines,
   without an outer divider. Computer and conversation controls are grouped under
-  **Controls**.
+  **Controls**. The conversation pill animates into the expanded avatar and name
+  when opening the panel, and back when closing it. **Command+Shift+B** toggles the
+  bot panel while viewing the bot.
 - **Memory**, **Journal** and **Access** now live in **Bot Settings**. Access brings
   together the model selector and connectors; Settings search finds the new sections.
 
