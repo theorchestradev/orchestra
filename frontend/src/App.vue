@@ -2950,7 +2950,7 @@ onBeforeUnmount(() => {
           ><button
             type="submit"
             class="standard-button primary"
-            :disabled="busy || !sessionAgent || (sessionHost && !remoteDirectory.trim())"
+            :disabled="busy || !sessionAgent || (!!sessionHost && !remoteDirectory.trim())"
           >
             Create Session
           </button>
