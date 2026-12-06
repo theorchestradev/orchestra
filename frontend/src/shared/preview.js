@@ -417,6 +417,31 @@ const gitHubReference = (repositoryID, number, url) => ({
 })
 // The bot preview streams a canned reply; it never contacts a model.
 const previewNow = Date.now()
+const previewDay = (ago) => {
+  const d = new Date(previewNow - ago * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const previewJournal = [
+  {
+    day: previewDay(0),
+    entries: [
+      {
+        index: 0,
+        time: '09:00',
+        title: 'Scheduled task “Email check”',
+        text: 'Two new emails. One is from the bank about raising the card limit; the other is a newsletter.',
+      },
+      { index: 1, time: '14:32', title: 'Note', text: 'User chose the TAP flight to Lisbon on Jan 12, window seat.' },
+    ],
+  },
+  {
+    day: previewDay(1),
+    entries: [
+      { index: 0, time: '09:00', title: 'Scheduled task “Email check”', text: 'Nothing to report.' },
+      { index: 1, time: '18:10', title: 'Note', text: 'Set up a Python 3.12 environment with pandas on the computer.' },
+    ],
+  },
+]
 const botDefaultPrompt =
   "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
 const bot = {
@@ -675,6 +700,11 @@ export const backend = {
         updatedAt: Date.now(),
       })
     return botChanged()
+  },
+  BotJournal: (before) => (before ? [] : structuredClone(previewJournal)),
+  ForgetBotJournalEntry: (day, index) => {
+    const d = previewJournal.find((d) => d.day === day)
+    if (d) d.entries = d.entries.filter((e) => e.index !== index)
   },
   ForgetBotMemory: (id) => {
     bot.memory = bot.memory.filter((m) => m.id !== id)

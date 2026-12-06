@@ -39,7 +39,16 @@ type BotJournalEntry struct {
 	Time  string `json:"time"` // 15:04.
 	Title string `json:"title"`
 	Text  string `json:"text"`
+	Index int    `json:"index"` // Its place in the day's file.
 }
+
+// BotJournalDay is one day of the journal, its entries in the order they happened.
+type BotJournalDay struct {
+	Day     string            `json:"day"`
+	Entries []BotJournalEntry `json:"entries"`
+}
+
+const botJournalPage = 7 // Days the panel loads at a time.
 
 func (b *Bot) journalDir() string { return filepath.Join(b.dir, "Journal") }
 
@@ -76,14 +85,70 @@ func loadJournal(dir, day string) []BotJournalEntry {
 		return nil
 	}
 	var entries []BotJournalEntry
-	for _, part := range strings.Split("\n"+strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n## ")[1:] {
+	for i, part := range journalParts(string(raw))[1:] {
 		heading, body, _ := strings.Cut(part, "\n")
-		e := BotJournalEntry{Day: day, Text: strings.Join(strings.Fields(body), " ")}
+		e := BotJournalEntry{Day: day, Text: strings.Join(strings.Fields(body), " "), Index: i}
 		e.Time, e.Title, _ = strings.Cut(heading, " · ")
 		e.Time, e.Title = strings.TrimSpace(e.Time), strings.TrimSpace(e.Title)
 		entries = append(entries, e)
 	}
 	return entries
+}
+
+// journalParts splits a day's file into the text before the first entry and the entries.
+func journalParts(raw string) []string {
+	return strings.Split("\n"+strings.ReplaceAll(raw, "\r\n", "\n"), "\n## ")
+}
+
+// Journal returns up to a page of days before the given one, or the latest days, newest
+// first.
+func (b *Bot) Journal(before string) []BotJournalDay {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var days []BotJournalDay
+	for _, day := range journalDays(b.journalDir()) {
+		if before != "" && day >= before {
+			continue
+		}
+		if entries := loadJournal(b.journalDir(), day); len(entries) > 0 {
+			days = append(days, BotJournalDay{Day: day, Entries: entries})
+		}
+		if len(days) == botJournalPage {
+			break
+		}
+	}
+	return days
+}
+
+// ForgetJournalEntry removes one entry, given as the panel showed it so a file that changed
+// meanwhile loses nothing else. A day left without entries goes.
+func (b *Bot) ForgetJournalEntry(day string, index int, text string) error {
+	if _, err := time.Parse(botJournalDay, day); err != nil {
+		return errors.New("This journal entry no longer exists.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	path := filepath.Join(b.journalDir(), day+".md")
+	entries := loadJournal(b.journalDir(), day)
+	if index < 0 || index >= len(entries) || entries[index].Text != text {
+		return errors.New("This journal entry no longer exists.")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return errors.New("This journal entry no longer exists.")
+	}
+	parts := journalParts(string(raw))
+	parts = slices.Delete(parts, index+1, index+2)
+	rest := strings.TrimPrefix(strings.Join(parts, "\n## "), "\n")
+	if len(parts) == 1 && strings.TrimSpace(rest) == "" {
+		err = os.Remove(path)
+	} else {
+		err = atomicWrite(path, []byte(rest), 0600)
+	}
+	if err != nil {
+		return errors.New("Could not change the journal.")
+	}
+	return nil
 }
 
 // pruneJournal removes the days older than botJournalDays.

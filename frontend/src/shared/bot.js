@@ -132,3 +132,20 @@ export function routineProgress(r, now = Date.now()) {
   const span = (r.every || 60) * 60_000
   return Math.min(1, Math.max(0, 1 - (r.next - now) / span))
 }
+
+// A journal day, given as YYYY-MM-DD in local time, as the panel names it.
+export function journalDayLabel(day, now = Date.now()) {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(y, m - 1, d)
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const days = Math.round((today - date) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return date.toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+  })
+}

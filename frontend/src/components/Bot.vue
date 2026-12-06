@@ -8,6 +8,7 @@ import {
   botMessageVisible,
   botStatus,
   computerLabel,
+  journalDayLabel,
   routineProgress,
   routineSchedule,
   screenKey,
@@ -229,6 +230,29 @@ async function addMemory() {
 const forgetMemory = (m) => run(() => call('ForgetBotMemory', m.id))
 const memoryTitle = (m) =>
   `${m.source === 'bot' ? `Remembered by ${bot.value.name}` : 'Added by you'}, ${time(m.updatedAt)}`
+// The journal loads a page of days at a time, and again after each reply, which may have
+// added to it.
+const journal = ref([])
+const journalMore = ref(false)
+async function loadJournal(more = false) {
+  try {
+    const days = (await call('BotJournal', more ? journal.value.at(-1)?.day || '' : '')) || []
+    journal.value = more ? [...journal.value, ...days] : days
+    journalMore.value = days.length === journalPage
+  } catch {
+    // The journal is optional.
+  }
+}
+const journalPage = 7
+const forgetEntry = (day, e) =>
+  run(async () => {
+    await call('ForgetBotJournalEntry', day, e.index, e.text)
+    await loadJournal()
+  })
+watch(
+  () => bot.value?.replying,
+  (replying, before) => before && !replying && loadJournal(),
+)
 const connectors = computed(() => (bot.value?.connectors || []).map((name) => name.replace(/^claude\.ai /, '')))
 
 // The panel shows a small, slow-refreshing view of the desktop while it runs.
@@ -275,6 +299,7 @@ onMounted(async () => {
   )
   await run(() => call('BotState'))
   follow(true)
+  loadJournal()
   nextTick(() => document.querySelector('.bot-page h1')?.focus())
 })
 onBeforeUnmount(() => {
@@ -593,6 +618,39 @@ onBeforeUnmount(() => {
             <Icon name="plus" :size="12" />
             <input v-model="newMemory" placeholder="Add a memory" aria-label="Add a Memory" maxlength="300" />
           </form>
+        </div>
+      </section>
+
+      <section class="bot-section" aria-labelledby="bot-journal-title">
+        <h2 id="bot-journal-title">Journal</h2>
+        <div class="bot-card bot-journal">
+          <div v-if="journal.length" class="bot-journal-list">
+            <section v-for="d in journal" :key="d.day" :aria-label="journalDayLabel(d.day)">
+              <h3>{{ journalDayLabel(d.day) }}</h3>
+              <ul>
+                <li v-for="e in [...d.entries].reverse()" :key="e.index">
+                  <time class="muted">{{ e.time }}</time>
+                  <div class="bot-journal-entry">
+                    <span v-if="e.title !== 'Note'" class="bot-journal-title truncate">{{ e.title }}</span>
+                    <p :title="e.text">{{ e.text }}</p>
+                  </div>
+                  <button
+                    class="icon-button bot-memory-forget"
+                    :aria-label="`Delete the entry at ${e.time}`"
+                    title="Delete"
+                    :disabled="busy"
+                    @click="forgetEntry(d.day, e)"
+                  >
+                    <Icon name="xmark" :size="11" />
+                  </button>
+                </li>
+              </ul>
+            </section>
+            <button v-if="journalMore" class="bot-journal-more" @click="loadJournal(true)">Show Earlier</button>
+          </div>
+          <p v-else class="caption muted">
+            {{ bot.name }} notes here what it does for you, and every scheduled task it runs.
+          </p>
         </div>
       </section>
 
@@ -1354,6 +1412,86 @@ onBeforeUnmount(() => {
 .bot-memory-list li:hover .bot-memory-forget,
 .bot-memory-forget:focus-visible {
   opacity: 1;
+}
+/* The journal reads as a timeline: each day, then its entries newest first. */
+.bot-journal {
+  padding: 6px;
+}
+.bot-journal > .caption {
+  margin: 4px 6px;
+}
+.bot-journal-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.bot-journal-list h3 {
+  margin: 6px 6px 2px;
+  color: var(--muted);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.bot-journal-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-journal-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 2px 4px 6px;
+  border-radius: 8px;
+}
+.bot-journal-list li:hover {
+  background: var(--selection);
+}
+.bot-journal-list li:hover .bot-memory-forget {
+  opacity: 1;
+}
+.bot-journal-list time {
+  flex-shrink: 0;
+  padding-top: 1px;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+}
+.bot-journal-entry {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.9em;
+  line-height: 1.35;
+}
+.bot-journal-title {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.bot-journal-entry p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.bot-journal-more {
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-size: 0.85em;
+}
+.bot-journal-more:hover {
+  color: var(--text);
+  background: var(--selection);
+}
+.bot-journal-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .bot-memory-add {
   display: flex;

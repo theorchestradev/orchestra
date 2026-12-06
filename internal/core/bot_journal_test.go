@@ -235,3 +235,50 @@ func TestBotJournalReadAndSearch(t *testing.T) {
 		t.Fatalf("steps = %+v", steps)
 	}
 }
+
+func TestBotJournalPages(t *testing.T) {
+	b, _ := testBot(t, nil)
+	dir := b.journalDir()
+	start := time.Date(2026, 3, 1, 9, 0, 0, 0, time.Local)
+	for i := range botJournalPage + 2 {
+		at := start.AddDate(0, 0, i)
+		for j := range 2 {
+			if err := appendJournal(dir, at.Add(time.Duration(j)*time.Hour), "Note", fmt.Sprintf("Day %d, entry %d.", i, j)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	page := b.Journal("")
+	if len(page) != botJournalPage || page[0].Day != "2026-03-09" || page[0].Entries[1].Text != "Day 8, entry 1." || page[0].Entries[1].Index != 1 {
+		t.Fatalf("first page = %+v", page)
+	}
+	if rest := b.Journal(page[len(page)-1].Day); len(rest) != 2 || rest[0].Day != "2026-03-02" || rest[1].Day != "2026-03-01" {
+		t.Fatalf("next page = %+v", rest)
+	}
+
+	// Forgetting checks the entry is still the one shown, and keeps the rest of the file.
+	if err := os.WriteFile(filepath.Join(dir, "2026-03-01.md"), []byte("# Notes\n\n## 09:00 · Note\nFirst.\n\n## 10:00 · Note\nSecond.\n\n## 11:00 · Note\nThird.\n\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ForgetJournalEntry("2026-03-01", 1, "Third."); err == nil {
+		t.Fatal("forgot an entry that changed")
+	}
+	if err := b.ForgetJournalEntry("../bot", 0, "First."); err == nil {
+		t.Fatal("forgot outside the journal")
+	}
+	if err := b.ForgetJournalEntry("2026-03-01", 1, "Second."); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "2026-03-01.md"))
+	if string(raw) != "# Notes\n\n## 09:00 · Note\nFirst.\n\n## 11:00 · Note\nThird.\n\n" {
+		t.Fatalf("file = %q", raw)
+	}
+	for _, text := range []string{"Day 1, entry 1.", "Day 1, entry 0."} {
+		if err := b.ForgetJournalEntry("2026-03-02", len(loadJournal(dir, "2026-03-02"))-1, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "2026-03-02.md")); !os.IsNotExist(err) {
+		t.Fatalf("empty day kept: %v", err)
+	}
+}

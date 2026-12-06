@@ -7,6 +7,7 @@ import {
   botStatus,
   botGroupGap,
   computerLabel,
+  journalDayLabel,
   routineProgress,
   routineSchedule,
   stepStatus,
@@ -104,4 +105,12 @@ test('scheduled tasks show when they are off and how close they are to running',
   assert.equal(routineProgress({ every: 30, next: now + 15 * 60_000, paused: true }, now), 0)
   assert.equal(routineProgress({ next: now + 3 * 3_600_000 }, now), 0)
   assert.equal(routineProgress({ next: now - 1 }, now), 1)
+})
+
+test('journal days read as today, yesterday or a date', () => {
+  const now = new Date(2026, 2, 4, 0, 30).getTime()
+  assert.equal(journalDayLabel('2026-03-04', now), 'Today')
+  assert.equal(journalDayLabel('2026-03-03', now), 'Yesterday')
+  assert.match(journalDayLabel('2026-03-01', now), /^\S+ Mar 1$/)
+  assert.match(journalDayLabel('2025-12-30', now), /Dec 30, 2025$/)
 })

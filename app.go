@@ -984,6 +984,20 @@ func (a *App) ForgetBotMemory(id string) (core.BotState, error) {
 	}
 	return a.bot.ForgetMemory(id)
 }
+
+// BotJournal returns a page of the bot's journal before day, or its latest days.
+func (a *App) BotJournal(before string) ([]core.BotJournalDay, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return a.bot.Journal(before), nil
+}
+func (a *App) ForgetBotJournalEntry(day string, index int, text string) error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	return a.bot.ForgetJournalEntry(day, index, text)
+}
 func (a *App) MarkBotRead() (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
