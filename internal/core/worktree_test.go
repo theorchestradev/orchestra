@@ -376,6 +376,35 @@ func TestCloseSessionWithMissingWorktree(t *testing.T) {
 	gitWorktreeFixture(t, root, "show-ref", "--verify", "refs/heads/"+unmerged.WorktreeBranch)
 }
 
+// A missing workspace subfolder must not skip the uncommitted-changes check of its checkout.
+func TestCloseSessionKeepsCheckoutWhenSubfolderIsMissing(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	root := p.Repositories[0].Directory
+	gitWorktreeFixture(t, root, "init", "-b", "main")
+	gitWorktreeFixture(t, root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Fixture")
+	state, err := s.CreateSession(p.ID, "", "claude", "", "", true, nil, "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := state.Workspaces[0].Sessions[0]
+	dirty := filepath.Join(sess.WorktreeDirectory, "dirty.txt")
+	if err = os.WriteFile(dirty, []byte("unsaved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.state.Workspaces[0].Sessions[0].WorktreeDirectory = filepath.Join(sess.WorktreeDirectory, "gone")
+	s.mu.Unlock()
+	if _, err = s.CloseSession(sess.ID, true); err == nil {
+		t.Fatal("closing a checkout with uncommitted changes succeeded")
+	}
+	if _, statErr := os.Stat(dirty); statErr != nil {
+		t.Fatalf("uncommitted file was removed: %v", statErr)
+	}
+}
+
 // Removing a worktree runs without the Store lock, so the stopped agent is reaped and other
 // sessions keep working while Git removes it.
 func TestCloseSessionReleasesLockDuringWorktreeRemoval(t *testing.T) {

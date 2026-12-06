@@ -1439,11 +1439,17 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 		if len(otherDirectorySessions(directorySessions(s.state.Workspaces)[directoryIdentity(sess.WorktreeDirectory)], id)) > 0 {
 			return State{}, errors.New("The owned checkout is shared. Close the session without deleting the checkout.")
 		}
-		// A checkout deleted outside Orchestra has nothing left to protect, so only Git's
-		// metadata needs cleaning up.
-		if _, statErr := os.Stat(sess.WorktreeDirectory); errors.Is(statErr, fs.ErrNotExist) {
+		checkout := sess.WorktreeDirectory
+		if _, statErr := os.Stat(checkout); errors.Is(statErr, fs.ErrNotExist) {
+			// Only the workspace subfolder may be gone while its checkout still has changes, so
+			// check the checkout Git registered before deciding nothing is left to protect.
+			checkout = registeredCheckoutRoot(directory, checkout)
+		}
+		if _, statErr := os.Stat(checkout); checkout == "" || errors.Is(statErr, fs.ErrNotExist) {
+			// A checkout deleted outside Orchestra has nothing left to protect, so only Git's
+			// metadata needs cleaning up.
 			missingWorktree = true
-		} else if worktreeRoot, err = cleanSessionWorktree(sess.WorktreeDirectory); err != nil {
+		} else if worktreeRoot, err = cleanSessionWorktree(checkout); err != nil {
 			s.log.Info("worktree kept", "session", id, "error", err)
 			return State{}, err
 		}
