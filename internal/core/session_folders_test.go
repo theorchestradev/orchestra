@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -122,5 +123,36 @@ func TestSessionFolderValidationAndFailedSave(t *testing.T) {
 	after := s.Snapshot().Workspaces[0]
 	if len(after.Folders) != 1 || after.Folders[0].Name != "Folder" || after.Folders[0].Collapsed || after.Sessions[0].FolderID != folderID {
 		t.Fatal("failed persistence changed folder metadata")
+	}
+}
+
+func TestSidebarOrderKeepsKnownItemsAndPersists(t *testing.T) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	first := sessionFixture(t, s, p, "claude")
+	state, err := s.CreateSessionFolder(p.ID, "Research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folderID := state.Workspaces[0].Folders[0].ID
+	// The fixture has no Scratchpad, so its ID is dropped like unknown IDs and duplicates.
+	state, err = s.SetSidebarOrder(p.ID, []string{folderID, "reviews", "missing", first.ID, "scratchpad", folderID, "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{folderID, "reviews", first.ID, "github"}
+	if !slices.Equal(state.Workspaces[0].SidebarOrder, want) {
+		t.Fatalf("order = %v, want %v", state.Workspaces[0].SidebarOrder, want)
+	}
+	restored, err := NewStore(s.path, s.executable, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Shutdown()
+	if got := restored.Snapshot().Workspaces[0].SidebarOrder; !slices.Equal(got, want) {
+		t.Fatalf("restored order = %v, want %v", got, want)
+	}
+	if _, err := s.SetSidebarOrder("missing", nil); err == nil {
+		t.Fatal("ordered a missing workspace")
 	}
 }

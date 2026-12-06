@@ -412,6 +412,12 @@ func (a *App) DeleteSessionFolder(id string) (core.State, error) {
 	}
 	return a.store.DeleteSessionFolder(id)
 }
+func (a *App) SetSidebarOrder(workspaceID string, ids []string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSidebarOrder(workspaceID, ids)
+}
 func (a *App) MoveScratchpad(workspaceID string, index int) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err

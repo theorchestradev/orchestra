@@ -173,32 +173,45 @@ export function workspaceRows(p) {
     rows.splice(Math.max(0, Math.min(p.scratchpadIndex || 0, rows.length)), 0, { id: 'scratchpad', scratchpad: true })
   return rows
 }
-// Folders are workspace metadata; sessions keep their original order within each group.
-export function workspaceSidebarRows(p) {
+// Top-level sidebar items of a workspace: Work Items, Reviews, the Scratchpad, sessions outside a
+// folder and folders, in the user's saved order. An item not saved yet keeps its default place
+// right after the item before it, so new sessions join the others.
+export function workspaceSidebarOrder(p) {
   const folders = p.folders || []
   const ids = new Set(folders.map((folder) => folder.id))
-  return [
+  const items = [
+    ...(listsWorkItems(p) ? [{ id: 'github', view: true }] : []),
+    ...(listsReviews(p) ? [{ id: 'reviews', view: true }] : []),
     ...workspaceRows(p).filter((row) => !ids.has(row.folderID)),
-    ...folders.flatMap((folder) => [
-      { ...folder, folderHeader: true },
-      ...(folder.collapsed ? [] : (p.sessions || []).filter((session) => session.folderID === folder.id)),
-    ]),
+    ...folders.map((folder) => ({ ...folder, folderHeader: true })),
   ]
+  const saved = new Map((p.sidebarOrder || []).map((id, index) => [id, index]))
+  let rank = -1
+  const keys = items.map((item) => (rank = saved.has(item.id) ? saved.get(item.id) : rank + 1e-6))
+  return items
+    .map((item, index) => [keys[index], item])
+    .sort((a, b) => a[0] - b[0])
+    .map(([, item]) => item)
+}
+// Folder headers are followed by their sessions, which keep their original order.
+export function workspaceSidebarRows(p) {
+  return workspaceSidebarOrder(p).flatMap((row) =>
+    row.folderHeader
+      ? [row, ...(row.collapsed ? [] : (p.sessions || []).filter((session) => session.folderID === row.id))]
+      : [row],
+  )
 }
 export function sidebarItems(workspaces, workspaceID, hideBoard = false) {
   const list = (workspaces || [])
     .filter((p) => p.isExpanded)
     .flatMap((p) =>
-      [
-        ...(listsWorkItems(p) ? ['github'] : []),
-        ...(listsReviews(p) ? ['reviews'] : []),
-        ...workspaceSidebarRows(p)
-          .filter((row) => !row.folderHeader)
-          .map((s) => s.id),
-      ].map((destination) => ({
-        workspace: p,
-        destination,
-      })),
+      workspaceSidebarRows(p)
+        .filter((row) => !row.folderHeader)
+        .map((row) => row.id)
+        .map((destination) => ({
+          workspace: p,
+          destination,
+        })),
     )
   if (hideBoard) return list
   const boardWorkspace = (workspaces || []).find((p) => p.id === workspaceID) || workspaces?.[0]
