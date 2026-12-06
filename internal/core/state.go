@@ -181,6 +181,9 @@ type Preferences struct {
 	TelemetryChoiceMade bool   `json:"telemetryChoiceMade"`
 	TelemetryInstallID  string `json:"telemetryInstallID,omitempty"`
 	ArcMode             bool   `json:"arcMode"`
+	// SidebarGroupBy groups sidebar sessions by "status" (the Board's columns), "pr" or "none";
+	// empty groups them by workspace, which Arc Mode shows as none.
+	SidebarGroupBy string `json:"sidebarGroupBy,omitempty"`
 	// ShowWorkItemCounts displays loaded sidebar counts; the zero value keeps them hidden.
 	ShowWorkItemCounts bool `json:"showWorkItemCounts"`
 	// HideSearch, HideAutomations, HideBoard and HideBot hide their respective global sidebar
@@ -1126,6 +1129,9 @@ func (s *Store) SetPreferences(p Preferences) (State, error) {
 	}
 	if err := p.BranchNaming.validate(); err != nil {
 		return State{}, err
+	}
+	if p.SidebarGroupBy != "" && p.SidebarGroupBy != "none" && p.SidebarGroupBy != "status" && p.SidebarGroupBy != "pr" {
+		return State{}, errors.New("Invalid sidebar grouping.")
 	}
 	if p.StartupView != "last" && p.StartupView != "scratchpad" && p.StartupView != "github" && p.StartupView != "reviews" {
 		return State{}, errors.New("Invalid startup view.")

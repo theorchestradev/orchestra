@@ -116,6 +116,34 @@ func TestArcModePersistenceAndWorkspaceSwitch(t *testing.T) {
 	}
 }
 
+func TestSidebarGroupByPreference(t *testing.T) {
+	s := fixtureStore(t)
+	if s.Snapshot().Preferences.SidebarGroupBy != "" {
+		t.Fatal("the sidebar should group by workspace by default")
+	}
+	for _, group := range []string{"status", "pr", "none", ""} {
+		prefs := s.Snapshot().Preferences
+		prefs.SidebarGroupBy = group
+		if _, err := s.SetPreferences(prefs); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := NewStore(s.path, s.executable, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := reopened.Snapshot().Preferences.SidebarGroupBy
+		reopened.Shutdown()
+		if got != group {
+			t.Fatalf("sidebar grouping %q was restored as %q", group, got)
+		}
+	}
+	prefs := s.Snapshot().Preferences
+	prefs.SidebarGroupBy = "project"
+	if _, err := s.SetPreferences(prefs); err == nil {
+		t.Fatal("an unknown sidebar grouping was accepted")
+	}
+}
+
 func TestTerminalPaddingPreferences(t *testing.T) {
 	s := fixtureStore(t)
 	prefs := s.Snapshot().Preferences

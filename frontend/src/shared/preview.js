@@ -53,6 +53,7 @@ let state = {
     deckRailWidth: 168,
     diffPaneOpen: false,
     arcMode: false,
+    sidebarGroupBy: '',
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
