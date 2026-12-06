@@ -1298,6 +1298,26 @@ func (a *App) ExportDeckPPTX(id string) (string, error) {
 	return path, nil
 }
 
+// OpenExportedFile opens an exported document with its default app, or reveals it in the file manager.
+func (a *App) OpenExportedFile(path string, reveal bool) error {
+	if !filepath.IsAbs(path) {
+		return errors.New("The exported file path must be absolute.")
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".pdf", ".pptx":
+	default:
+		return errors.New("Only PDF and PowerPoint exports can be opened here.")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("The exported file is not a regular file.")
+	}
+	return apps.OpenFile(path, reveal)
+}
+
 // WriteDeckSlide saves a slide whose text the user edited in the deck view.
 func (a *App) WriteDeckSlide(id, name, content string) error {
 	if err := a.ready(); err != nil {

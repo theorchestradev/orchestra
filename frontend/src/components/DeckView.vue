@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { call } from '../shared/api'
+import { mac } from '../shared/platform'
 import {
   changedSlide,
   clampDeckRail,
@@ -59,18 +60,36 @@ const formats = [
 ]
 const stageTop = 44
 const exporting = ref(''),
-  saved = ref('')
+  saved = ref(null),
+  exportError = ref(''),
+  failedFormat = ref(null)
 async function download(format) {
+  if (exporting.value) return
   exporting.value = format.label
-  saved.value = ''
+  saved.value = null
+  exportError.value = ''
+  failedFormat.value = null
   try {
     const path = await call(format.method, props.session.id)
-    if (path) saved.value = 'Saved ' + path.split('/').pop()
+    if (path) saved.value = { path, name: path.split(/[\\/]/).pop(), format: format.label }
   } catch (e) {
-    emit('error', String(e))
+    exportError.value = String(e)
+    failedFormat.value = format
   } finally {
     exporting.value = ''
   }
+}
+async function openExport(reveal) {
+  try {
+    await call('OpenExportedFile', saved.value.path, reveal)
+  } catch (e) {
+    emit('error', String(e))
+  }
+}
+function dismissExport() {
+  saved.value = null
+  exportError.value = ''
+  failedFormat.value = null
 }
 let request = 0,
   timer,
@@ -350,7 +369,6 @@ onBeforeUnmount(() => {
     />
     <!-- The actions float over the stage; the slide list has its own count and toggle. -->
     <div class="float-actions">
-      <span class="muted caption truncate" role="status">{{ exporting ? 'Creating ' + exporting + '…' : saved }}</span>
       <button
         ref="presentButton"
         class="standard-button deck-download"
@@ -363,7 +381,8 @@ onBeforeUnmount(() => {
       <ExportButton
         :formats="formats"
         :visible="visible"
-        :disabled="!!exporting || !slides.some((slide) => !writing(slide) && !slide.message)"
+        :busy="exporting"
+        :disabled="!slides.some((slide) => !writing(slide) && !slide.message)"
         title="Export the deck as a PDF or PowerPoint file"
         @choose="download"
       />
@@ -379,6 +398,27 @@ onBeforeUnmount(() => {
           :size="14"
         />
       </button>
+    </div>
+    <div v-if="saved || exportError" class="deck-export-notice">
+      <div class="deck-export-result" :role="exportError ? 'alert' : 'status'">
+        <Icon :name="exportError ? 'exclamationmark.triangle' : 'checkmark.circle'" :size="18" />
+        <div class="deck-export-copy">
+          <strong>{{ exportError ? 'Export failed' : saved.format + ' exported' }}</strong>
+          <span class="muted caption" :title="saved?.path">{{ exportError || saved.name }}</span>
+        </div>
+      </div>
+      <button class="icon-button" aria-label="Dismiss export notification" @click="dismissExport">
+        <Icon name="xmark" :size="12" />
+      </button>
+      <div class="deck-export-actions">
+        <button v-if="exportError" class="standard-button" @click="download(failedFormat)">Try Again</button>
+        <template v-else>
+          <button class="standard-button" @click="openExport(false)">Open</button>
+          <button class="standard-button" @click="openExport(true)">
+            {{ mac ? 'Show in Finder' : 'Open Folder' }}
+          </button>
+        </template>
+      </div>
     </div>
     <div v-if="error" class="diff-empty" role="alert">
       <p>{{ error }}</p>
