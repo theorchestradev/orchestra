@@ -14,7 +14,7 @@ bin_dir = root / 'bin'
 bin_dir.mkdir(exist_ok=True)
 python = shutil.which('python3')
 agent = root / 'agent.py'
-agent.write_text('''import os, sys, tty, uuid
+agent.write_text('''import json, os, sys, tty, uuid
 # Sign-in commands only touch a marker in the profile's config folder; no account is contacted.
 command, args = sys.argv[1], sys.argv[2:]
 home = os.environ.get({'claude':'CLAUDE_CONFIG_DIR','codex':'CODEX_HOME','cursor-agent':'CURSOR_CONFIG_DIR'}.get(command,'')) or os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +31,103 @@ if not os.environ.get('ORCHESTRA_AGENT_ID_FILE'):
 identifier = next((sys.argv[i+1] for i,x in enumerate(sys.argv[:-1]) if x in ('--resume','--session-id','--session','--conversation','--resume-id','--name')), str(uuid.uuid4()))
 open(os.environ['ORCHESTRA_AGENT_ID_FILE'],'w').write(identifier)
 open(os.environ['ORCHESTRA_STATUS_FILE'],'w').write('waiting')
+# Pi reports how much of a simulated 200,000-token context window the conversation uses.
+if command == 'pi' and os.environ.get('ORCHESTRA_CONTEXT_FILE'):
+ import time
+ open(os.environ['ORCHESTRA_CONTEXT_FILE'],'w').write(json.dumps({'version':1,'conversationID':identifier,'model':'fixture/model','tokens':84213,'contextWindow':200000,'observedAt':int(time.time()*1000)-180000}))
+if args[:1] in (['app-server'], ['acp']):
+ acp = command == 'agy'
+ def rpc(**frame):
+  if acp: frame['jsonrpc'] = '2.0'
+  print(json.dumps(frame), flush=True)
+ prompt_id = None
+ turn_id = None
+ def notice(method, **params):
+  if acp: params['sessionId'] = identifier
+  else: params.update(threadId=identifier, turnId=turn_id)
+  rpc(method=method, params=params)
+ def finish(cancelled=False):
+  if acp:
+   rpc(id=prompt_id,result={'stopReason':'cancelled' if cancelled else 'end_turn'})
+  else:
+   notice('turn/completed', turn={'id':turn_id})
+ for line in sys.stdin:
+  message = json.loads(line)
+  method, req_id = message.get('method'), message.get('id')
+  params = message.get('params', {})
+  if method == 'initialize':
+   rpc(id=req_id,result={'protocolVersion':1,'agentCapabilities':{'sessionCapabilities':{'resume':{}}}})
+  elif method in ('thread/start','thread/resume','session/new','session/resume'):
+   identifier = params.get('threadId', params.get('sessionId', identifier))
+   rpc(id=req_id,result={'thread':{'id':identifier},'sessionId':identifier})
+  elif method in ('turn/start','session/prompt'):
+   prompt_id, turn_id = req_id, str(uuid.uuid4())
+   block = {'type':'text','text':'## Fixture response\\n\\nStructured tools and permissions.'}
+   if acp:
+    notice('session/update',update={'sessionUpdate':'agent_message_chunk','content':block})
+    tool = {'toolCallId':turn_id,'title':'Read fixture file','rawInput':{'path':'README.md'}}
+    notice('session/update',update={'sessionUpdate':'tool_call',**tool,'status':'pending'})
+    rpc(id=1,method='session/request_permission',params={'sessionId':identifier,'toolCall':tool,'options':[
+      {'optionId':'allow','kind':'allow_once','name':'Allow once'},
+      {'optionId':'reject','kind':'reject_once','name':'Reject once'}]})
+   else:
+    rpc(id=req_id,result={'turn':{'id':turn_id}})
+    notice('item/agentMessage/delta',itemId=turn_id,delta=block['text'])
+    notice('item/completed',item={'id':turn_id,'type':'agentMessage','text':block['text']})
+    tool_id = 'read-'+turn_id
+    notice('item/started',item={'id':tool_id,'type':'commandExecution','command':'cat README.md'})
+    rpc(id=1,method='item/commandExecution/requestApproval',params={
+      'threadId':identifier,'turnId':turn_id,'itemId':tool_id,'command':'cat README.md'})
+  elif method in ('turn/interrupt','session/cancel'):
+   if req_id is not None: rpc(id=req_id,result={})
+   finish(True)
+  elif method is None and req_id == 1:
+   if acp:
+    notice('session/update',update={'sessionUpdate':'tool_call_update','toolCallId':turn_id,
+      'status':'completed','rawOutput':'Isolated fixture'})
+   else:
+    notice('item/completed',item={'id':'read-'+turn_id,'type':'commandExecution',
+      'command':'cat README.md','status':'completed','aggregatedOutput':'Isolated fixture'})
+   finish()
+ sys.exit(0)
+if '--input-format' in args or ('--mode' in args and args[args.index('--mode')+1] == 'rpc'):
+ def event(**value): print(json.dumps(value), flush=True)
+ def finish():
+  if command == 'pi': event(type='agent_settled')
+  else: event(type='result', subtype='success', is_error=False, session_id=identifier)
+ for line in sys.stdin:
+  message = json.loads(line)
+  kind = message.get('type')
+  request = message.get('request', {})
+  if kind == 'get_state':
+   event(type='response', id=message.get('id'), success=True, command=kind, data={'sessionId':identifier})
+  elif request.get('subtype') == 'initialize':
+   event(type='control_response', response={'subtype':'success','request_id':message['request_id']})
+  elif kind in ('user','prompt'):
+   fence = chr(96) * 3
+   text = '## Fixture response\\n\\n' + fence + 'go\\nfmt.Println("Orchestra")\\n' + fence
+   block = {'type':'text','text':text}
+   if command == 'pi':
+    event(type='agent_start')
+    event(type='message_start', message={'role':'assistant','content':[]})
+    event(type='message_update', assistantMessageEvent={'type':'text_delta','delta':text})
+    event(type='message_end', message={'role':'assistant','content':[block]})
+    event(type='tool_execution_start', toolName='read', toolCallId=str(uuid.uuid4()), args={'path':'README.md'})
+    event(type='extension_ui_request', id='fixture-approval', method='confirm',
+      title='Continue with a fixture file that has a long name?', message='Read sample.txt?')
+   else:
+    mid, tid = str(uuid.uuid4()), str(uuid.uuid4())
+    def stream(**value): event(type='stream_event',event=value)
+    stream(type='message_start',message={'id':mid})
+    stream(type='content_block_start',index=0,content_block={'type':'text','text':''})
+    stream(type='content_block_delta',index=0,delta={'type':'text_delta','text':text})
+    event(type='assistant',message={'id':mid,'content':[block,{'type':'tool_use','id':tid,'name':'Read','input':{'file_path':'README.md'}}]})
+    event(type='user',message={'content':[{'type':'tool_result','tool_use_id':tid,'content':'Isolated fixture'}]})
+    event(type='control_request', request_id='fixture-approval',
+      request={'subtype':'can_use_tool','tool_name':'Read','input':{'file_path':'a-very-long-fixture-directory-name/sample.txt'}})
+  elif kind in ('abort','extension_ui_response','control_response') or request.get('subtype') == 'interrupt':
+   finish()
+ sys.exit(0)
 tty.setraw(sys.stdin.fileno())
 sys.stdout.write('\\x1b[?2004h\\x1b[32mIsolated Orchestra fixture\\x1b[0m\\r\\nNo model service is connected.\\r\\n❯ '); sys.stdout.flush()
 while True:

@@ -23,6 +23,12 @@ Detached HEAD uses `origin/HEAD` without looking up a PR. Repositories without a
 remote use the original baseline. Older worktrees without a saved start commit
 retain their existing fallback to the merge base with the repository checkout.
 
+After [reporting a checkout change](../internal/core/resources/guide.md#report-a-worktree-change),
+the branch comparison uses the adopted checkout’s PR base or local `origin/HEAD`.
+The fallback for an adopted linked checkout is its merge base with the repository
+checkout. When the adopted checkout is the workspace repository folder and no remote
+base is available, Changes labels and shows uncommitted changes against HEAD.
+
 After squash merge, the PR is no longer open, so Changes uses `origin/HEAD` and
 normal merge-base semantics. Squash does not make the original branch commits
 ancestors of main: their changes can remain visible even though an equivalent

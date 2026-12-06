@@ -4,6 +4,184 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.41.0 — 2026-12-05
+
+### New
+
+- **Session folders** group sessions inside a workspace. Choose **Folder** from a
+  workspace's **+** menu, then drag a session onto the folder or use **Move to Folder…**
+  in its context menu. Folders can be collapsed, renamed and deleted; deleting a folder
+  moves its sessions back to the workspace without stopping them.
+
+### Changed
+
+- A new chat starts with the message box centered in the view, and it moves to the
+  bottom once the conversation begins.
+- Dragging files over the chat message box highlights it and shows **Drop files to
+  attach**.
+- The chat message box no longer autocorrects or autocapitalizes what you type.
+- A document's outline card is more compact and more translucent.
+
+### Fixed
+
+- A Codex chat that was opened but never sent a message starts a new conversation
+  instead of failing to resume one.
+- Agent error output in chat no longer shows raw terminal color codes.
+
+## 0.40.0 — 2026-12-04
+
+### New
+
+- **Settings → Chat Interface → Show Tool Calls** lists the agent's tool calls in chat.
+  They are hidden by default.
+
+### Changed
+
+- The chat message box floats over the conversation with a translucent field, and
+  agent replies have roomier line spacing.
+- Decks and documents have no right side pane. Deck and document agents first say what
+  they will write, and decks open with a cover slide that does not count toward the
+  slides asked for.
+- A document's outline is a column of marks on its left edge, one per heading, with the
+  current section highlighted. Point at the marks to see the headings and jump to one.
+- In Arc mode, workspace spaces have no circle behind them. The selected space keeps
+  its dot, and hover shows the same rounded highlight as other buttons.
+
+### Fixed
+
+- On Linux Wayland, maximizing a restored window fills the screen instead of only
+  moving the window to the top-left corner.
+
+## 0.39.0 — 2026-12-03
+
+### New
+
+- Chat has a new message box. Attach files with **+** or by dropping them on it, and
+  the agent reads them from their paths. Choose the model and effort from the box;
+  the conversation continues with the new choice.
+- Decks export to PowerPoint as well as PDF from the new **Export** menu, one picture
+  per slide, on macOS. Documents export to Markdown or PDF from the same menu.
+- **Maximize** gives a deck or a document the whole session, hiding the conversation
+  until you restore it.
+
+### Changed
+
+- Decks and documents have no header bar. Their buttons float over the view, and the
+  slide list and the outline float as cards you can hide.
+- The highlighted slide follows the slide you are viewing instead of the last slide
+  the agent wrote.
+- Chat no longer shows the notice bar or the **Switch to CLI** and **Open in** buttons.
+  Use the command bar (⌘K) for **Switch to CLI** and **Open in**.
+- Chat, slide lists and documents scroll without a visible scrollbar.
+
+## 0.38.0 — 2026-12-03
+
+### New
+
+- Decks are slide presentations an agent builds beside its conversation. Create one
+  from the workspace **+** menu with **New Deck** and describe the goal and style in
+  the chat. The agent writes one HTML file per slide under `orchestra-outputs/`, and
+  the slides follow it as it writes. Edit text and formatting, move, resize, delete
+  and reorder slides with undo, present the deck full screen, and on macOS download
+  it as a PDF.
+- Documents are Markdown files an agent writes beside its conversation. Create one
+  with **New Document**; its blocks appear as the agent writes them. Edit the text in
+  place with a formatting toolbar and an outline, and download the document as
+  Markdown or as a paginated PDF. Saving rewrites only the parts you changed and
+  refuses when the agent changed the file meanwhile, so neither edit is lost.
+- Decks and documents open in Chat when the agent supports it. Agents that accept
+  neither system instructions nor a first message cannot create them. The sidebar
+  marks decks and documents.
+- Markdown files opened from Files show rendered by default, with a **Preview** /
+  **Source** toggle (⌘E). Remote media never loads, and only web and mailto links
+  open, in the external browser.
+
+### Changed
+
+- Claude's Chat runs in auto permission mode like its CLI, asks the agent's questions
+  one at a time, and can allow a tool for the rest of the session.
+
+## 0.37.0 — 2026-12-01
+
+### New
+
+- Gold is the default app icon. Choose Gold or Octopus in **Settings → Appearance**.
+- The PR tab remembers multiple pull requests associated with a session, including
+  earlier pull requests after merges, branch reuse and branch switches. Current
+  branch pull requests appear first, with earlier ones available in the same tab.
+- Running Pi sessions show their context usage in the status bar. Unavailable
+  readings are shown as unavailable, and compaction or conversation changes clear
+  stale readings.
+
+## 0.36.0 — 2026-11-30
+
+### New
+
+- Browser views show web pages inside a workspace, next to its sessions. Create one
+  from the workspace **+** menu or **New Browser** in the command bar, then enter a
+  local development address such as `localhost:3000` or any web address. Each view
+  has its own history, back, forward, reload and **Open in External Browser**
+  controls, and keeps its page loaded while you switch to sessions. Orchestra
+  restores each view's last address after restarting.
+- Pages run in an isolated native web view with no access to Orchestra. Links that
+  open new windows open a new Browser view, and other link types offer to open
+  externally. Website data lasts until Orchestra quits.
+
+## 0.35.1 — 2026-11-30
+
+### Changed
+
+- Switch a session between Chat and CLI with the button beside **Open in**. A running
+  session restarts in the same conversation. **Stop Session** is in the session menu.
+
+### Fixed
+
+- Claude Code replies no longer appear twice in Chat, with the first copy marked
+  Interrupted.
+
+## 0.35.0 — 2026-11-30
+
+### New
+
+- Choose Chat or CLI independently of the agent, with CLI remaining the default.
+  The shared Chat interface supports Claude Code, Codex, Pi and Antigravity, with
+  streamed responses, tool activity, permission requests, interruption and
+  recoverable conversation history.
+
+## 0.34.0 — 2026-11-30
+
+### New
+
+- Configure branch names in **Settings → Source Control → Branch Naming**, with
+  workspace overrides, preset formats and custom templates using username, issue
+  identifier, title and type. New Session and Work on preview the branch and
+  worktree folder and let you edit the branch before creation.
+- **Go to** finds sessions linked to a GitHub issue number or Linear issue key.
+- Sessions track changes to their associated checkout. Shared worktrees show a
+  warning, and Changes, pull requests and Open in follow the associated checkout.
+
+### Changed
+
+- The automation editor follows the Settings layout and appearance.
+
+### Fixed
+
+- Dedicated Cursor profiles isolate CLI credentials on macOS and Linux. Sign in
+  again in **Settings → Profiles** to use a dedicated account. Existing conversations
+  keep their original authentication environment; **Start New Conversation** uses
+  the dedicated account.
+
+## 0.33.0 — 2026-11-29
+
+### New
+
+- Automations can repeat at a fixed interval, such as every 30 minutes or every 2 hours,
+  instead of at a time of day. Choose **Repeat at an interval** in the Trigger. The
+  shortest interval is 5 minutes, and runs missed while Orchestra was closed run once
+  when it reopens.
+- `orchestra automation create` and `update` accept `--every`, such as `--every 30m`
+  or `--every 2h`; `--every off` returns to the time-based trigger.
+
 ## 0.32.0 — 2026-11-16
 
 ### New

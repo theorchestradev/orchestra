@@ -1,25 +1,35 @@
 package core
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"regexp"
+)
 
 var piEfforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 
-// Pi reports status and forwards Inbox replies through PiStatusExtension.js.
+// Pi reports status and context usage and forwards Inbox replies through PiStatusExtension.js.
 var piAgent = &agentSpec{
 	ID: "pi", Name: "Pi", Executable: "pi", SkillKey: "pi",
+	SystemPrompt: quotedFlag("--append-system-prompt"),
 	Command: func(l launch) string {
 		id := l.Resume
+		sessionFlag := " --session-id "
 		if id == "" {
 			id = l.conversationID()
+		} else if l.Session.InterfaceMode != "" {
+			// --session-id creates an empty session when the ID is missing.
+			sessionFlag = " --session "
 		}
-		command := "pi --session-id " + shellQuote(id) + " --extension " + shellQuote(filepath.Join(l.Dir, "PiStatusExtension.js")) + l.Flags
+		command := "pi" + sessionFlag + shellQuote(id) + " --extension " + shellQuote(filepath.Join(l.Dir, "PiStatusExtension.js")) + l.Flags
 		if l.Prompt != "" {
 			command += " -- " + l.Prompt
 		}
 		return command
 	},
 	PresetID:        true,
+	ResumeFailed:    regexp.MustCompile(`No session found matching`),
 	ForwardsReplies: true,
+	ReportsContext:  true,
 
 	Model: &agentModelSpec{
 		Flag:    "--model",

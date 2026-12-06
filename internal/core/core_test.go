@@ -1347,3 +1347,10 @@ func TestSelectBoard(t *testing.T) {
 		t.Fatal("new session did not leave board")
 	}
 }
+
+func TestClaudeChatStartsInAutoMode(t *testing.T) {
+	command, err := launchCommand(&Session{ID: "id", Agent: "claude", InterfaceMode: "chat"}, "/tmp/extensions")
+	if err != nil || !strings.Contains(command, " --permission-mode auto ") || !strings.Contains(command, "--permission-prompt-tool stdio") {
+		t.Fatalf("chat command %q: %v", command, err)
+	}
+}

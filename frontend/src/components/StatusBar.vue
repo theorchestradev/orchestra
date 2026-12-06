@@ -6,6 +6,7 @@ import { repositories, sessionRepository } from '../shared/workspace'
 import Icon from './Icon.vue'
 import UsageStatus from './UsageStatus.vue'
 import { statusBarLayout, statusBarItemVisible } from '../shared/statusBar'
+import { contextStatus } from '../shared/context'
 const layout = computed(() => statusBarLayout(props.preferences))
 const props = defineProps({
   workspaces: Array,
@@ -19,7 +20,8 @@ const props = defineProps({
   update: Object,
   updateReady: Boolean,
 })
-const branch = ref(props.session?.worktreeBranch || '')
+const savedBranch = () => (props.session?.adoptedDirectory ? '' : props.session?.worktreeBranch || '')
+const branch = ref(savedBranch())
 let branchRequest = 0
 async function refreshBranch() {
   const id = props.session?.id,
@@ -33,17 +35,19 @@ async function refreshBranch() {
     if (request === branchRequest) branch.value = ''
   }
 }
-watch(
-  () => props.session?.id,
-  () => {
-    branch.value = props.session?.worktreeBranch || ''
-    refreshBranch()
-  },
-)
+watch([() => props.session?.id, () => props.session?.directoryRevision], () => {
+  branch.value = savedBranch()
+  refreshBranch()
+})
 let branchTimer
+// Also ages the context reading's "Updated" time.
+const now = ref(Date.now())
 onMounted(() => {
   refreshBranch()
-  branchTimer = setInterval(refreshBranch, 3000)
+  branchTimer = setInterval(() => {
+    refreshBranch()
+    now.value = Date.now()
+  }, 3000)
 })
 onBeforeUnmount(() => {
   clearInterval(branchTimer)
@@ -51,6 +55,7 @@ onBeforeUnmount(() => {
 })
 const emit = defineEmits(['inbox', 'update', 'settings', 'change'])
 const summary = computed(() => statusSummary(props.workspaces, props.runs))
+const context = computed(() => contextStatus(props.session, now.value))
 const agentName = computed(() =>
   isTerminal(props.session) ? 'Terminal' : agents.find((a) => a.id === props.session?.agent)?.name || 'Agent',
 )
@@ -164,7 +169,9 @@ const inbox = computed(() =>
               class="status-item truncate"
               :title="
                 branch
-                  ? branch + ' · ' + (session.worktreeDirectory || repository?.directory || '')
+                  ? branch +
+                    ' · ' +
+                    (session.adoptedDirectory || session.worktreeDirectory || repository?.directory || '')
                   : 'Runs in the ' + (repository?.name || 'repository') + ' folder'
               "
               ><Icon name="arrow.triangle.branch" :size="12" /><span class="truncate">{{
@@ -207,6 +214,13 @@ const inbox = computed(() =>
                 >{{ summary.queued + summary.attention }}</span
               >
             </button></template
+          >
+          <template v-if="id === 'context'"
+            ><span v-if="context" class="status-item context-status" :class="context.level" :title="context.title"
+              ><span class="visually-hidden">{{ context.label }}</span
+              ><span aria-hidden="true">Context</span
+              ><span class="context-status-value" aria-hidden="true">{{ context.value }}</span></span
+            ></template
           >
           <template v-if="id === 'usage'"
             ><UsageStatus

@@ -87,7 +87,11 @@ test('PR shows grouped checks and activity, and copies failure context', async (
             props.conflict.base,
           ),
     }
-    const { default: PullRequest, pullRequests } = await import(pathToFileURL(dir + '/pullRequest.mjs').href)
+    const {
+      default: PullRequest,
+      loadPullRequest,
+      pullRequests,
+    } = await import(pathToFileURL(dir + '/pullRequest.mjs').href)
     const session = ref({ id: 'one' })
     const resolved = []
     const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -180,6 +184,20 @@ test('PR shows grouped checks and activity, and copies failure context', async (
     await flush()
     assert.match(text(), /No pull request for other yet\./)
     assert.equal(pullRequests.get('two').message, 'No pull request for other yet.')
+
+    const originalCall = globalThis.pullRequestCall
+    let finishOldRequest
+    globalThis.pullRequestCall = () => new Promise((resolve) => (finishOldRequest = resolve))
+    const late = loadPullRequest(session.value)
+    globalThis.pullRequestCall = originalCall
+    reply = { checks: [], branch: 'adopted', message: 'No pull request for the adopted checkout.' }
+    session.value = { id: 'two', directoryRevision: 1 }
+    await flush()
+    finishOldRequest({ number: 42, title: 'Stale pull request', checks: [] })
+    await late
+    await flush()
+    assert.match(text(), /No pull request for the adopted checkout\./)
+    assert.equal(pullRequests.has('two'), false)
 
     reply = new Error('gh: HTTP 500')
     session.value = { id: 'three' }

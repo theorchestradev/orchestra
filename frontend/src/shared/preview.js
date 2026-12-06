@@ -2,6 +2,7 @@
 import { emitPreview } from './api'
 import { agents, workspaceRows } from './appearance'
 import { profileAgents } from './profiles'
+import { supportsChat } from './chat'
 const id = () => crypto.randomUUID()
 const workspaceID = id(),
   appID = id(),
@@ -48,6 +49,8 @@ let state = {
     terminalPaddingY: 8,
     sidebarWidth: 280,
     diffPaneWidth: 440,
+    deckSplit: 0.4,
+    deckRailWidth: 168,
     diffPaneOpen: false,
     arcMode: false,
     hideSearch: false,
@@ -65,9 +68,11 @@ let state = {
     windowOpacity: 78,
     updateChecksOff: false,
     hideOpenInButton: false,
+    showChatTools: false,
     hideUsageStatus: false,
     usageDetailed: false,
     keepLocalMainUpdated: false,
+    branchNaming: {},
     keepSessionsRunning: false,
     manualErrorDismiss: false,
     keepAwake: false,
@@ -271,6 +276,36 @@ const previewFiles = [
   { path: 'package-lock.json', status: 'M', additions: 4200, deletions: 3100, truncated: true },
 ]
 // Mirrors Store.moveRowLocked: index counts the Scratchpad among the workspace's sessions.
+// A rough copy of internal/core/branchnaming.go, enough for the preview's Branch Naming.
+const previewSlug = (text, max = 48) =>
+  (text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, max)
+    .replace(/-$/, '')
+const previewFormats = {
+  'identifier-title': '{identifier}-{title}',
+  username: '{username}/{identifier}-{title}',
+  type: '{type}/{identifier}-{title}',
+}
+function previewBranch(naming = {}, name, agent, item) {
+  const fallback = 'orchestra/' + (previewSlug(name) || agent)
+  const template = naming.format === 'custom' ? naming.template || '' : previewFormats[naming.format]
+  if (!template) return { branch: fallback }
+  const values = {
+    username: previewSlug(naming.username, 32),
+    type: previewSlug(naming.type, 32),
+    title: previewSlug(item ? item.title : name),
+    identifier: item ? (item.number ? String(item.number) : previewSlug(item.identifier, 32)) : '',
+  }
+  const missing = (template.match(/\{(\w+)\}/g) || []).map((v) => v.slice(1, -1)).find((v) => !values[v])
+  if (missing) return { branch: fallback, fallback: `No value fills {${missing}}.` }
+  return { branch: template.replace(/\{(\w+)\}/g, (_, v) => values[v]) }
+}
+const previewFolder = (branch) => branch.replace(/^orchestra\//, '').replace(/[^A-Za-z0-9._-]/g, '-')
 function moveRow(p, target, index) {
   const rows = workspaceRows(p),
     from = rows.findIndex((r) => r.id === target)
@@ -569,6 +604,39 @@ const botChanged = () => {
   emitPreview('bot', botState())
   return botState()
 }
+// A simplified NormalizeBrowserURL from internal/core/browsers.go.
+function previewAddress(input) {
+  const value = String(input || '').trim()
+  if (!value || /\s/.test(value)) throw 'Enter a web address, such as localhost:3000 or example.com.'
+  if (/^https?:\/\//i.test(value)) return value
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value))
+    throw 'Browser views open only http and https addresses. Open other addresses in an external app.'
+  return (/^(localhost|127\.|\[::1\])/i.test(value) ? 'http://' : 'https://') + value
+}
+
+// Preview decks keep their slides here, so edits and reordering last until reload.
+const previewDecks = new Map()
+function previewDeck(deck) {
+  const slide = (title, text) =>
+    `<style>html,body{margin:0;width:1920px;height:1080px;overflow:hidden;font-family:system-ui;background:#14161c;color:#f4f1ea}main{padding:160px}h1{font-size:120px;margin:0}p{font-size:44px;color:#c9a46a}</style><main><h1>${title}</h1><p>${text}</p></main>`
+  if (!previewDecks.has(deck))
+    previewDecks.set(deck, [
+      { name: '01-title.html', content: slide('Category Theory', 'Objects, arrows and composition') },
+      { name: '02-agenda.html', content: slide('Agenda', 'Functors · Natural transformations · Monads') },
+      { name: '03-functors.html', content: '' },
+    ])
+  return previewDecks.get(deck)
+}
+// Preview documents keep their Markdown here, so edits last until reload.
+const previewDocs = new Map()
+const previewDoc = (doc, name) => {
+  if (!previewDocs.has(doc))
+    previewDocs.set(
+      doc,
+      `# ${name}\n\nA short proposal for a plain text editor that opens, edits and saves UTF-8 files.\n\n## Goals\n\n- [x] Open and save files\n- [ ] Undo and redo\n- Fast startup on **large** files\n\n## Architecture\n\nThe buffer is a \`piece table\`, so edits never copy the whole file.\n\n\`\`\`go\ntype Piece struct {\n\tStart, Length int // offsets into a buffer\n\tAdded         bool\n}\n\`\`\`\n\n> Open question: do we need syntax highlighting in the first release?\n`,
+    )
+  return previewDocs.get(doc)
+}
 export const backend = {
   LinearAccount: (pid) => (!linearDisconnected.has(pid) ? { id: 'preview-account', name: 'Preview Account' } : {}),
   ConnectLinear: (pid) => {
@@ -842,6 +910,12 @@ export const backend = {
   Select: (pid, destination) => {
     state.selectedWorkspaceID = pid
     const p = workspace(pid)
+    if (p.browsers?.some((b) => b.id === destination)) {
+      Object.assign(p, { selectedBrowserID: destination, showsBoard: false, showsScratchpad: false })
+      Object.assign(p, { showsGitHub: false, showsReviews: false, isExpanded: true })
+      return changed()
+    }
+    if (destination !== 'workspace') p.selectedBrowserID = ''
     if (destination !== 'workspace') {
       p.showsBoard = destination === 'board'
       p.showsScratchpad = destination === 'scratchpad'
@@ -883,6 +957,41 @@ export const backend = {
     ;(workspace(target) || session(target)).name = name
     return changed()
   },
+  CreateSessionFolder: (pid, name) => {
+    const p = workspace(pid)
+    p.isExpanded = true
+    ;(p.folders ||= []).push({ id: id(), name: name.trim() })
+    return changed()
+  },
+  RenameSessionFolder: (target, name) => {
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === target)
+      if (folder) folder.name = name.trim()
+    }
+    return changed()
+  },
+  ToggleSessionFolder: (target) => {
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === target)
+      if (folder) folder.collapsed = !folder.collapsed
+    }
+    return changed()
+  },
+  SetSessionFolder: (target, folderID) => {
+    session(target).folderID = folderID
+    for (const p of state.workspaces) {
+      const folder = p.folders?.find((item) => item.id === folderID)
+      if (folder) folder.collapsed = false
+    }
+    return changed()
+  },
+  DeleteSessionFolder: (target) => {
+    for (const p of state.workspaces) {
+      p.folders = p.folders?.filter((item) => item.id !== target)
+      for (const session of p.sessions) if (session.folderID === target) session.folderID = ''
+    }
+    return changed()
+  },
   RenameScratchpad: (pid, name) => {
     workspace(pid).scratchpadName = name.trim()
     return changed()
@@ -891,6 +1000,43 @@ export const backend = {
     workspace(pid).scratchpadMode = mode === 'read' ? 'read' : ''
     return changed()
   },
+  // Browser views keep their entries here; the preview cannot embed pages.
+  BrowserSupported: () => false,
+  CreateBrowser: (pid, address) => {
+    const p = workspace(pid),
+      b = { id: id(), url: address ? previewAddress(address) : '' }
+    p.browsers = [...(p.browsers || []), b]
+    return backend.Select(pid, b.id)
+  },
+  CloseBrowser: (bid) => {
+    const p = state.workspaces.find((p) => p.browsers?.some((b) => b.id === bid))
+    const index = p.browsers.findIndex((b) => b.id === bid)
+    p.browsers = p.browsers.filter((b) => b.id !== bid)
+    if (p.selectedBrowserID === bid) p.selectedBrowserID = p.browsers[Math.min(index, p.browsers.length - 1)]?.id || ''
+    return changed()
+  },
+  MoveBrowser: (bid, index) => {
+    const p = state.workspaces.find((p) => p.browsers?.some((b) => b.id === bid))
+    const b = p.browsers.find((b) => b.id === bid),
+      rest = p.browsers.filter((x) => x !== b)
+    rest.splice(Math.max(0, Math.min(index, rest.length)), 0, b)
+    p.browsers = rest
+    return changed()
+  },
+  BrowserNavigate: (bid, address) => {
+    const url = previewAddress(address)
+    const b = state.workspaces.flatMap((p) => p.browsers || []).find((b) => b.id === bid)
+    b.url = url
+    changed()
+    return url
+  },
+  BrowserShow: () => {},
+  BrowserHide: () => {},
+  BrowserBack: () => {},
+  BrowserForward: () => {},
+  BrowserReload: () => {},
+  BrowserStop: () => {},
+  BrowserFocus: () => {},
   DeleteScratchpad: (pid) => {
     Object.assign(workspace(pid), {
       hasScratchpad: false,
@@ -945,7 +1091,7 @@ export const backend = {
     const item = {
       ...structuredClone(automation),
       id: automation.id || crypto.randomUUID(),
-      nextRun: new Date(Date.now() + 86400000).toISOString(),
+      nextRun: new Date(Date.now() + (automation.interval ? automation.interval * 60000 : 86400000)).toISOString(),
     }
     const index = state.automations.findIndex((a) => a.id === item.id)
     if (index < 0) state.automations.push(item)
@@ -1049,6 +1195,40 @@ export const backend = {
     state.profiles = state.profiles.filter((p) => p.id !== profileID)
     for (const p of state.workspaces) if (p.profileID === profileID) p.profileID = ''
     return changed()
+  },
+  SetWorkspaceBranchNaming: (pid, naming) => {
+    workspace(pid).branchNaming = naming || undefined
+    return changed()
+  },
+  PreviewBranchNaming: (naming) => {
+    if (naming.format === 'custom' && !/\{(identifier|title)\}/.test(naming.template || ''))
+      return { error: 'Include {identifier} or {title} so each session gets its own branch.', examples: [] }
+    const samples = [
+      ['Linear issue ENG-123', 'ENG-123 Fix login error', { identifier: 'ENG-123', title: 'Fix login error' }],
+      ['GitHub issue #42', '#42 Fix login error', { identifier: '#42', number: 42, title: 'Fix login error' }],
+      ['Session without a work item', 'Claude Code 1', null],
+    ]
+    return {
+      examples: samples.map(([label, name, item]) => {
+        const { branch, fallback } = previewBranch(naming, name, 'claude', item)
+        return { label, branch, folder: previewFolder(branch), fallback }
+      }),
+    }
+  },
+  NewSessionBranch: (pid, rid, agent, name, workItem, typed) => {
+    const p = workspace(pid)
+    const taken = new Set(p.sessions.map((s) => s.worktreeBranch))
+    const sessionName =
+      name ||
+      `${agents.find((a) => a.id === agent)?.name || agent} ${p.sessions.filter((s) => s.agent === agent).length + 1}`
+    let { branch, fallback } = typed.trim()
+      ? { branch: typed.trim() }
+      : previewBranch(p.branchNaming || state.preferences.branchNaming, sessionName, agent, workItem)
+    if (typed.trim() && taken.has(branch))
+      return { branch, error: `The branch ${branch} already exists. Choose another name.` }
+    for (let n = 2, base = branch; taken.has(branch); n++) branch = `${base}-${n}`
+    const folder = previewFolder(branch)
+    return { branch, folder, directory: '/tmp/orchestra-preview-worktrees/' + folder, fallback }
   },
   SetWorkspaceAgent: (pid, agent) => {
     workspace(pid).defaultAgent = agent
@@ -1165,6 +1345,8 @@ export const backend = {
     effort,
     profileID = '',
     branch = '',
+    _base = '',
+    interfaceMode = '',
   ) => {
     const repo = repository(pid, rid, true)
     if (createWorktree && agent !== 'terminal' && /no-git/.test(repo.directory))
@@ -1199,30 +1381,31 @@ export const backend = {
             ' ' +
             (p.sessions.filter((s) => s.agent === agent).length + 1),
         agent,
+        interfaceMode:
+          interfaceMode || (supportsChat(agent) && state.preferences.chatAgents?.includes(agent) ? 'chat' : ''),
         activity: 'unknown',
         hasLaunched: false,
         initialPrompt: prompt,
         repositoryID: repo.id,
       }
-    if (workItem && agent !== 'terminal') sess.workItem = workItem
+    if (workItem && agent !== 'terminal') sess.workItem = { ...workItem, title: undefined }
     if (profileID) sess.profileID = profileID
     if (model) sess.model = model
     if (effort) sess.effort = effort
     if (createWorktree) {
-      const slug = sess.name
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/\p{M}/gu, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
       const taken = new Set(p.sessions.map((s) => s.worktreeBranch))
       if (taken.has(branch.trim()))
         return Promise.reject(`The branch ${branch.trim()} already exists. Choose another name.`)
-      let candidate = 'orchestra/' + (slug || agent)
-      for (let n = 2; taken.has(candidate); n++) candidate = `orchestra/${slug || agent}-${n}`
+      const generated = previewBranch(
+        p.branchNaming || state.preferences.branchNaming,
+        sess.name,
+        agent,
+        workItem,
+      ).branch
+      let candidate = generated
+      for (let n = 2; taken.has(candidate); n++) candidate = `${generated}-${n}`
       sess.worktreeBranch = branch.trim() || candidate
-      sess.worktreeDirectory =
-        '/tmp/orchestra-preview-worktrees/' + sess.worktreeBranch.replace(/^orchestra\//, '').replaceAll('/', '-')
+      sess.worktreeDirectory = '/tmp/orchestra-preview-worktrees/' + previewFolder(sess.worktreeBranch)
     }
     p.sessions.push(sess)
     p.lastRepositoryID = repo.id
@@ -1256,14 +1439,119 @@ export const backend = {
     s.running = true
     s.restored = false
     s.hasLaunched = true
+    s.agentSessionID ||= id()
+    s.exitMessage = ''
     s.activity = 'waiting'
     changed()
     const text = 'Visual preview — no agent process is running.\r\n'
     const bytes = new TextEncoder().encode(text)
     return { id: target, start: 0, end: bytes.length, data: btoa(String.fromCharCode(...bytes)) }
   },
+  SetSessionModel: (target, model, effort) => {
+    Object.assign(session(target), { model, effort })
+    return changed()
+  },
+  ChooseFiles: () => ['/tmp/orchestra-visual-fixture/README.md', '/tmp/orchestra-visual-fixture/screenshot.png'],
+  SetSessionMode: (target, mode) => {
+    const s = session(target)
+    s.interfaceMode = mode
+    return changed()
+  },
+  StopSession: (target) => {
+    const s = session(target)
+    s.running = false
+    s.activity = 'ended'
+    s.exitMessage = 'Session stopped.'
+    return changed()
+  },
+  ChatSnapshot: (target) => ({
+    id: target,
+    revision: 0,
+    busy: false,
+    ready: false,
+    messages: [
+      { id: 'preview-agent', role: 'diagnostic', text: 'Visual preview. Agent processes run in the Orchestra app.' },
+    ],
+  }),
+  SetChatDraft: () => {},
+  WriteDeckSlide: (target, name, content) => {
+    previewDeck(session(target).deck).find((slide) => slide.name === name).content = content
+  },
+  ReorderDeck: (target, names) => {
+    const deck = session(target).deck,
+      slides = previewDeck(deck)
+    const ordered = names.map((name, i) => ({
+      ...slides.find((slide) => slide.name === name),
+      name: String(i + 1).padStart(2, '0') + '-' + name.replace(/^\d+[-_ ]?/, ''),
+    }))
+    previewDecks.set(deck, ordered)
+    return ordered.map((slide) => slide.name)
+  },
+  ExportDocPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).doc.split('/').pop().replace(/\.md$/, '.pdf')
+  },
+  ExportDoc: async (target) => {
+    await new Promise((r) => setTimeout(r, 300))
+    return '/tmp/' + session(target).doc.split('/').pop()
+  },
+  ExportDeckPPTX: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).name + '.pptx'
+  },
+  ExportDeckPDF: async (target) => {
+    await new Promise((r) => setTimeout(r, 800))
+    return '/tmp/' + session(target).name + '.pdf'
+  },
+  // A preview deck starts with two sample slides and a third that is being written.
+  CreateDeck: async (pid, rid, agent, name, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the deck.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).deck =
+      'orchestra-outputs/decks/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'deck')
+    return changed()
+  },
+  // A preview document starts with a short sample the agent appears to have written.
+  CreateDoc: async (pid, rid, agent, name, profileID) => {
+    if (!name.trim()) return Promise.reject('Name the document.')
+    await backend.CreateSession(pid, rid, agent, name, '', false, null, '', '', profileID)
+    const p = workspace(pid)
+    p.sessions.find((s) => s.id === p.selectedSessionID).doc =
+      'orchestra-outputs/docs/' +
+      (name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'document') +
+      '.md'
+    return changed()
+  },
+  WriteDoc: (target, content, previous) => {
+    const sess = session(target)
+    if (previewDoc(sess.doc, sess.name) !== previous)
+      return Promise.reject('The document changed while you were editing. Your last change was not saved.')
+    previewDocs.set(sess.doc, content)
+  },
   SessionFiles: (target, path) => {
-    session(target)
+    const sess = session(target)
+    if (sess.doc && path === sess.doc)
+      return { directory: false, entries: [], content: previewDoc(sess.doc, sess.name) }
+    const deck = session(target).deck
+    if (deck && path === deck)
+      return {
+        directory: true,
+        entries: previewDeck(deck).map((slide) => ({ name: slide.name, path: deck + '/' + slide.name })),
+      }
+    if (deck && path.startsWith(deck + '/'))
+      return {
+        directory: false,
+        entries: [],
+        content: previewDeck(deck).find((slide) => deck + '/' + slide.name === path)?.content || '',
+      }
     const tree = {
       '': [
         { name: 'frontend', path: 'frontend', directory: true },
@@ -1278,7 +1566,28 @@ export const backend = {
           directory: false,
           entries: [],
           content: path.endsWith('.md')
-            ? '# Orchestra\n\nYour workspace for coding agents.\n'
+            ? [
+                '# Orchestra',
+                '',
+                'Your workspace for coding agents. See the [website](https://theorchestra.dev) or [notes](docs/notes.md).',
+                '',
+                '## Plan',
+                '',
+                '- [x] Render Markdown files in the file view',
+                '- [ ] Verify light, dark and custom themes',
+                '',
+                '> Previews are read-only and never run commands.',
+                '',
+                '| Step | Owner | Status |',
+                '| --- | --- | --- |',
+                '| Preview toggle | `FileView.vue` | Done |',
+                '| Narrow windows with a very long table cell that should scroll horizontally | Agent | Pending |',
+                '',
+                '```go',
+                'func readSessionFiles(root, relative string) (SessionFiles, error) { return SessionFiles{}, fmt.Errorf("a very long line of code that should scroll") }',
+                '```',
+                '',
+              ].join('\n')
             : '<template>\n  <main>Orchestra</main>\n</template>\n',
         }
   },

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"github.com/theorchestradev/orchestra/internal/appearance"
 	"github.com/theorchestradev/orchestra/internal/apps"
 	"github.com/theorchestradev/orchestra/internal/core"
+	"github.com/theorchestradev/orchestra/internal/deckpdf"
+	"github.com/theorchestradev/orchestra/internal/deckpptx"
 	"github.com/theorchestradev/orchestra/internal/telemetry"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log/slog"
@@ -95,6 +98,7 @@ func (a *App) startup(ctx context.Context) {
 		} else {
 			dockBadge(a.bot.Snapshot())
 		}
+		a.startBrowsers()
 	}
 	// A custom state file keeps worktrees beside it so QA runs stay isolated.
 	if a.store != nil && os.Getenv("ORCHESTRA_STATE_FILE") == "" {
@@ -202,6 +206,14 @@ func (a *App) ChooseFolder() (string, error) {
 	}
 
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Repository Folder", CanCreateDirectories: false})
+}
+
+// ChooseFiles picks files to attach to a chat message. The agent reads them from their paths.
+func (a *App) ChooseFiles() ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Attach Files"})
 }
 
 type usageReading struct {
@@ -329,7 +341,9 @@ func (a *App) RemoveWorkspace(id string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
-	return a.store.RemoveWorkspace(id)
+	state, err := a.store.RemoveWorkspace(id)
+	a.pruneBrowsers()
+	return state, err
 }
 func (a *App) Rename(id, name string) (core.State, error) {
 	if err := a.ready(); err != nil {
@@ -368,6 +382,36 @@ func (a *App) MoveSession(id string, index int) (core.State, error) {
 	}
 	return a.store.MoveSession(id, index)
 }
+func (a *App) CreateSessionFolder(workspaceID, name string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateSessionFolder(workspaceID, name)
+}
+func (a *App) RenameSessionFolder(id, name string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.RenameSessionFolder(id, name)
+}
+func (a *App) ToggleSessionFolder(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.ToggleSessionFolder(id)
+}
+func (a *App) SetSessionFolder(sessionID, folderID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionFolder(sessionID, folderID)
+}
+func (a *App) DeleteSessionFolder(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.DeleteSessionFolder(id)
+}
 func (a *App) MoveScratchpad(workspaceID string, index int) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
@@ -402,15 +446,16 @@ func (a *App) SetPreferences(p core.Preferences) (core.State, error) {
 	state, err := a.store.SetPreferences(p)
 	if err == nil {
 		a.applyAppearance(state.Preferences.Appearance)
+		appearance.SetAppIcon(appIcon(state.Preferences.AppIcon))
 	}
 	return state, err
 }
-func (a *App) CreateSession(workspace, repository, agent, name, prompt string, createWorktree bool, workItem *core.WorkItemReference, model, effort, profileID, branch, base string) (core.State, error) {
+func (a *App) CreateSession(workspace, repository, agent, name, prompt string, createWorktree bool, workItem *core.WorkItemReference, model, effort, profileID, branch, base, interfaceMode string) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
 	}
 
-	state, err := a.store.CreateSession(workspace, repository, agent, name, prompt, createWorktree, workItem, model, effort, profileID, branch, base)
+	state, err := a.store.CreateSession(workspace, repository, agent, name, prompt, createWorktree, workItem, model, effort, profileID, branch, base, interfaceMode)
 	if err == nil && workItem != nil && workItem.Provider == "github" {
 		action := "work_on"
 		if workItem.Review {
@@ -435,6 +480,19 @@ func (a *App) WorktreeBranches(workspace, repository string) (core.WorktreeBranc
 		return core.WorktreeBranches{}, err
 	}
 	return a.store.WorktreeBranches(workspace, repository)
+}
+
+// PreviewBranchNaming shows Branch Naming's examples for a format being edited.
+func (a *App) PreviewBranchNaming(naming core.BranchNaming) core.BranchNamingPreview {
+	return core.PreviewBranchNaming(naming)
+}
+
+// NewSessionBranch previews the branch and worktree folder a new session would get.
+func (a *App) NewSessionBranch(workspace, repository, agent, name string, workItem *core.WorkItemReference, branch string) (core.NewBranch, error) {
+	if err := a.ready(); err != nil {
+		return core.NewBranch{}, err
+	}
+	return a.store.NewSessionBranch(workspace, repository, agent, name, workItem, branch)
 }
 
 // KeepLocalMainUpToDate and DismissLocalMainNotice back the notice shown when a new session
@@ -534,6 +592,12 @@ func (a *App) SetWorkspaceAgent(workspace, agent string) (core.State, error) {
 	}
 	return a.store.SetWorkspaceAgent(workspace, agent)
 }
+func (a *App) SetWorkspaceBranchNaming(workspace string, naming *core.BranchNaming) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetWorkspaceBranchNaming(workspace, naming)
+}
 func (a *App) ShowWorkspaceSource(workspace, source string, shown bool) (core.State, error) {
 	if err := a.ready(); err != nil {
 		return core.State{}, err
@@ -579,6 +643,63 @@ func (a *App) StartSession(id string, newConversation bool, cols, rows int) (cor
 		a.Track("error_shown", map[string]any{"code": "session_start_failed"})
 	}
 	return output, err
+}
+func (a *App) ChatSnapshot(id string) (core.ChatSnapshot, error) {
+	if err := a.ready(); err != nil {
+		return core.ChatSnapshot{}, err
+	}
+	return a.store.ChatSnapshot(id)
+}
+func (a *App) SendChat(id, text string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.SendChat(id, text)
+}
+func (a *App) SetChatDraft(id string, hasDraft bool) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	a.store.SetChatDraft(id, hasDraft)
+	return nil
+}
+func (a *App) InterruptChat(id string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.InterruptChat(id)
+}
+func (a *App) RespondChat(id, messageID, value string, allow, cancelled bool) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.RespondChat(id, messageID, value, allow, cancelled)
+}
+
+// AllowChatForSession allows a chat permission request and its tool for the rest of the chat.
+func (a *App) AllowChatForSession(id, messageID string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.AllowChatForSession(id, messageID)
+}
+func (a *App) SetSessionMode(id, mode string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionMode(id, mode)
+}
+func (a *App) SetSessionModel(id, model, effort string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.SetSessionModel(id, model, effort)
+}
+func (a *App) StopSession(id string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.StopSession(id)
 }
 func (a *App) TerminalSnapshot(id string) (core.TerminalOutput, error) {
 	if err := a.ready(); err != nil {
@@ -771,7 +892,7 @@ func (a *App) domReady(context.Context) {
 	}
 	p := a.store.Snapshot().Preferences
 	a.applyAppearance(p.Appearance)
-	appearance.SetAppIcon(icon)
+	appearance.SetAppIcon(appIcon(p.AppIcon))
 }
 
 // applyAppearance sets the native window chrome. With "system" the window follows the OS, and so
@@ -1059,4 +1180,174 @@ func dockBadge(bot core.BotState) {
 	if botBadge.Swap(want) != want {
 		appearance.SetDockBadge(label)
 	}
+}
+
+// CreateDeck starts an agent session that builds a slide deck in the repository.
+func (a *App) CreateDeck(workspace, repository, agent, name, profileID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateDeck(workspace, repository, agent, name, profileID)
+}
+
+// ExportDeckPDF asks where to save the deck and prints its slides there. An empty path means
+// the user cancelled.
+func (a *App) ExportDeckPDF(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	name, slides, err := a.store.DeckSlides(id)
+	if err != nil {
+		return "", err
+	}
+	if len(slides) == 0 {
+		return "", errors.New("The deck has no slides yet.")
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Deck as PDF",
+		DefaultFilename: name + ".pdf",
+		Filters:         []runtime.FileFilter{{DisplayName: "PDF", Pattern: "*.pdf"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		path += ".pdf"
+	}
+	if err = deckpdf.Write(slides, 1920, 1080, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportDeckPPTX asks where to save the deck and writes each slide there as a full-slide
+// picture in a PowerPoint file. An empty path means the user cancelled.
+func (a *App) ExportDeckPPTX(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	name, slides, err := a.store.DeckSlides(id)
+	if err != nil {
+		return "", err
+	}
+	if len(slides) == 0 {
+		return "", errors.New("The deck has no slides yet.")
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Deck as PowerPoint",
+		DefaultFilename: name + ".pptx",
+		Filters:         []runtime.FileFilter{{DisplayName: "PowerPoint", Pattern: "*.pptx"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pptx") {
+		path += ".pptx"
+	}
+	folder, err := os.MkdirTemp("", "orchestra-deck-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(folder)
+	if err = deckpdf.Images(slides, 1920, 1080, folder); err != nil {
+		return "", err
+	}
+	images := make([]string, len(slides))
+	for i := range slides {
+		images[i] = filepath.Join(folder, fmt.Sprintf("slide-%d.png", i+1))
+	}
+	if err = deckpptx.Write(images, name, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// WriteDeckSlide saves a slide whose text the user edited in the deck view.
+func (a *App) WriteDeckSlide(id, name, content string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.WriteDeckSlide(id, name, content)
+}
+
+// ReorderDeck renames a deck's slides into the order the user dragged them to.
+func (a *App) ReorderDeck(id string, names []string) ([]string, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.store.ReorderDeck(id, names)
+}
+
+// CreateDoc starts an agent session that writes a Markdown document in the repository.
+func (a *App) CreateDoc(workspace, repository, agent, name, profileID string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateDoc(workspace, repository, agent, name, profileID)
+}
+
+// ExportDoc asks where to save the document's Markdown file and copies it there. An empty path
+// means the user cancelled.
+func (a *App) ExportDoc(id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	file, content, err := a.store.DocContent(id)
+	if err != nil {
+		return "", err
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Document as Markdown",
+		DefaultFilename: file,
+		Filters:         []runtime.FileFilter{{DisplayName: "Markdown", Pattern: "*.md"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if ext := strings.ToLower(filepath.Ext(path)); ext != ".md" && ext != ".markdown" {
+		path += ".md"
+	}
+	if err = os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportDocPDF asks where to save the document as a PDF and prints html, the document as the doc
+// view renders it, there. An empty path means the user cancelled.
+func (a *App) ExportDocPDF(id, html string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	file, _, err := a.store.DocContent(id)
+	if err != nil {
+		return "", err
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Download Document as PDF",
+		DefaultFilename: strings.TrimSuffix(file, filepath.Ext(file)) + ".pdf",
+		Filters:         []runtime.FileFilter{{DisplayName: "PDF", Pattern: "*.pdf"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		path += ".pdf"
+	}
+	// A PDF from an earlier download would hide a failed print.
+	if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err = deckpdf.Document(html, path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// WriteDoc saves the document the user edited, unless it changed since previous was read.
+func (a *App) WriteDoc(id, content, previous string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.WriteDoc(id, content, previous)
 }

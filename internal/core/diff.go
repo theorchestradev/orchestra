@@ -76,7 +76,7 @@ func (s *Store) SessionFolder(id string) (string, error) {
 		s.mu.Unlock()
 		return "", err
 	}
-	repositoryDirectory, worktreeDirectory := repo.Directory, sess.WorktreeDirectory
+	repositoryDirectory, worktreeDirectory := repo.Directory, sess.effectiveWorktree()
 	s.mu.Unlock()
 	return sessionFolder(repositoryDirectory, worktreeDirectory)
 }
@@ -93,7 +93,13 @@ func (s *Store) SessionComparison(id string, sinceStart bool) (SessionDiff, erro
 		s.mu.Unlock()
 		return SessionDiff{}, err
 	}
-	agent, repositoryDirectory, worktreeDirectory, base, github := sess.Agent, repo.Directory, sess.WorktreeDirectory, sess.WorktreeBase, repo.GitHub
+	agent, repositoryDirectory, worktreeDirectory, base, github := sess.Agent, repo.Directory, sess.effectiveWorktree(), sess.WorktreeBase, repo.GitHub
+	if sess.AdoptedDirectory != "" {
+		base = ""
+		if directoryIdentity(sess.AdoptedDirectory) == directoryIdentity(repositoryDirectory) {
+			repositoryDirectory, worktreeDirectory = worktreeDirectory, ""
+		}
+	}
 	s.mu.Unlock()
 	reference := ""
 	if sinceStart {

@@ -26,6 +26,7 @@ import (
 // Qwen uses its auto classifier and Goose uses smart_approve. Other adapters keep
 // their CLI's interactive permission defaults; none enable full bypass.
 type agentSpec struct {
+	Chat     *agentChatSpec
 	ID, Name string
 	// Executable is the CLI on the login-shell PATH, for detection and launch errors.
 	Executable string
@@ -35,6 +36,9 @@ type agentSpec struct {
 	Command func(l launch) string
 	// NoInitialPrompt means the CLI has no reviewed way to seed its interactive UI.
 	NoInitialPrompt bool
+	// SystemPrompt renders the flags that add instructions to the agent's system prompt, for
+	// CLIs that can; Orchestra passes a deck or document's contract this way on every launch.
+	SystemPrompt func(text string) string
 	// Prepare adjusts the launch environment, before Command runs in it.
 	Prepare func(s *Store, sess *Session, t *TerminalSession, env map[string]string) error
 	// OverrideEnv are prepared values that must override shell rc files even when
@@ -55,6 +59,8 @@ type agentSpec struct {
 	StatusSetup bool
 	// ForwardsReplies agents answer Inbox requests through their own extension.
 	ForwardsReplies bool
+	// ReportsContext agents write context window readings to ORCHESTRA_CONTEXT_FILE.
+	ReportsContext bool
 	// Nil capabilities are unsupported. A model capability without a catalog
 	// accepts a manually entered ID; without flags it is applied by Prepare.
 	Model   *agentModelSpec

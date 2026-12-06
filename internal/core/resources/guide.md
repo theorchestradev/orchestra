@@ -17,8 +17,9 @@ app must stay open while you use the CLI. Outside a session, only `orchestra hel
 Sessions and the inbox:
 
 ```sh
-orchestra session list                      # sessions in this workspace, with their IDs, repositories, models and status
+orchestra session list                      # sessions in this workspace, with their IDs, effective directories, branches and status
 orchestra session create --agent AGENT [--model MODEL] [--effort EFFORT] [--prompt TEXT | --prompt-file PATH | --stdin] [--name NAME] [--workspace ID_OR_NAME] [--repository ID] [--worktree [--branch NAME] [--base REF]] [--request-id UUID] [--start]
+orchestra session set-worktree SESSION_ID --path DIR [--force]
 orchestra session rename SESSION_ID --name NAME [--workspace ID_OR_NAME]
 orchestra session close SESSION_ID [--workspace ID_OR_NAME] # stop and remove a session; keep its worktree
 orchestra session inbox                     # claim the next request sent to you
@@ -107,6 +108,21 @@ If the write is rejected because the revision changed, read again, merge and ret
 - Do not guess commands or options. If a command fails as unknown, Orchestra may need to
   be updated.
 
+## Report a worktree change
+
+After switching checkouts, run `orchestra session set-worktree SESSION_ID --path DIR`.
+Relative paths resolve from the CLI caller’s current directory. The command returns the
+canonical checkout path and accepts registered worktrees from the session’s repository,
+including its primary checkout. Changes, Files and PR follow the reported checkout.
+Future starts and resumes use that checkout and fail if its directory is missing.
+
+The command records metadata. The live process and its conversation continue as before.
+Use `--force` to acknowledge an association already shared with another session. Shared
+directory badges identify the other sessions. The association is advisory because agents
+can change directories without reporting them and other processes can still write there.
+A session keeps ownership of any checkout Orchestra created for it. Closing can delete
+only that owned checkout, and only while no other session is associated with it.
+
 ## Create a session
 
 ```sh
@@ -150,6 +166,7 @@ Use the authenticated Orchestra session connection while the app is open:
 
 ```sh
 orchestra automation create --name "Monday review" --agent codex --prompt "Review this repository" --days mon --time 09:00 --timezone America/Sao_Paulo
+orchestra automation create --name "Inbox triage" --agent claude --prompt "Triage new issues" --every 30m
 orchestra automation list
 orchestra automation show AUTOMATION_ID
 orchestra automation update AUTOMATION_ID --prompt-file ./review.txt --model gpt-6.1-sol --effort high
@@ -163,6 +180,9 @@ Creation is disabled unless `--enabled` is explicit. Timezone defaults to UTC;
 `--timezone` accepts IANA zones. Use `--time HH:MM` with `--days daily`, weekday
 names separated by commas (`sun,mon,tue,wed,thu,fri,sat`), or `--date YYYY-MM-DD`
 for a one-time trigger. To change a recurring trigger to one-time, also use `--days once`.
+`--every DURATION` repeats at a fixed interval in whole minutes, from `5m` to `168h`
+(for example `30m` or `2h`), counted from when it is saved or last ran; it ignores
+`--time`, `--days` and `--date`. `--every off` returns to the time-based trigger.
 Prompt input accepts exactly one of `--prompt`, `--prompt-file` or `--stdin`.
 
 Automations are global, visible and editable in the app. `list` returns all, or

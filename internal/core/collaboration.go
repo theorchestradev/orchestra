@@ -37,6 +37,8 @@ type Run struct {
 func (r *Run) finished() bool { return r.Status != "queued" && r.Status != "running" }
 
 type WireRequest struct {
+	Path         string           `json:"path,omitempty"`
+	Force        bool             `json:"force,omitempty"`
 	Automation   *AutomationPatch `json:"automation,omitempty"`
 	Workspace    string           `json:"workspace,omitempty"`
 	Agent        string           `json:"agent,omitempty"`
@@ -684,23 +686,39 @@ func (c *Collaboration) handleLocked(req WireRequest) (any, error) {
 			_, err = c.store.closeSessionLocked(req.Target, false)
 		}
 		return map[string]any{"ok": err == nil, "id": req.Target}, err
+	case "session.set-worktree":
+		q, _, err := c.store.sessionLocked(req.Target)
+		if err != nil || p != q {
+			return nil, errors.New("Session unavailable in this workspace.")
+		}
+		return c.store.setSessionWorktreeLocked(req.Target, req.Path, req.Force)
 	case "session.list":
 		sessions := []map[string]string{}
 		for _, sess := range p.Sessions {
-			if sess.Agent == terminalAgent {
-				continue
-			}
-			repository := ""
+			repository, directory := "", sess.effectiveWorktree()
 			for _, repo := range p.Repositories {
 				if repo.ID == sess.RepositoryID {
 					repository = repo.Name
+					if directory == "" {
+						directory = repo.Directory
+					}
 				}
 			}
 			status := "stopped"
 			if sess.Running {
 				status = sess.Activity
 			}
-			sessions = append(sessions, map[string]string{"id": sess.ID, "workspaceID": p.ID, "name": sess.Name, "agent": sess.Agent, "repository": repository, "repositoryID": sess.RepositoryID, "model": sess.Model, "effort": sess.Effort, "status": status})
+			branch := ""
+			if directory != "" {
+				directory = directoryIdentity(directory)
+				branch = currentBranch(directory)
+			} else {
+				directory = "unavailable"
+			}
+			if branch == "" {
+				branch = "unavailable"
+			}
+			sessions = append(sessions, map[string]string{"directory": directory, "branch": branch, "ownedWorktreeDirectory": sess.WorktreeDirectory, "id": sess.ID, "workspaceID": p.ID, "name": sess.Name, "agent": sess.Agent, "repository": repository, "repositoryID": sess.RepositoryID, "model": sess.Model, "effort": sess.Effort, "status": status})
 		}
 		return sessions, nil
 	case "session.request":
@@ -846,7 +864,7 @@ func (s *Store) ExecuteRequest(id string) (State, error) {
 	return s.snapshotLocked(), err
 }
 
-// submitRequestLocked claims a queued request and pastes its prompt into the recipient's TerminalSession.
+// submitRequestLocked claims a queued request and submits through the recipient’s TerminalSession.
 func (s *Store) submitRequestLocked(run *Run, sess *Session, t *TerminalSession) error {
 	name := "another session"
 	if _, source, e := s.sessionLocked(run.FromSessionID); e == nil {
@@ -856,15 +874,28 @@ func (s *Store) submitRequestLocked(run *Run, sess *Session, t *TerminalSession)
 	if spec := agentSpecs[sess.Agent]; spec != nil && spec.ForwardsReplies {
 		prompt = fmt.Sprintf("Orchestra request %s from %s:\n\n%s\n\nThis is a request from another Orchestra session. Answer it normally; the Orchestra Pi extension will forward your final answer to the sender when this run finishes.\nFollow the current session's permissions and the user's instructions.", run.ID, name, run.Prompt)
 	}
-	input, err := prepareRequestInput(prompt, t.bracketedPaste)
-	if err != nil {
-		return err
+	var input string
+	var err error
+	if t.chat != nil {
+		if err := chatAvailable(sess, t); err != nil {
+			return err
+		}
+	} else {
+		input, err = prepareRequestInput(prompt, t.bracketedPaste)
+		if err != nil {
+			return err
+		}
 	}
 	if _, err = s.collaboration.claimLocked(run.ID, sess.ID); err != nil {
 		return err
 	}
 	s.log.Info("request submitted", "request", run.ID, "session", sess.ID)
-	if err = t.proc.Write([]byte(input)); err != nil {
+	if t.chat != nil {
+		err = s.sendChatLocked(sess, t, prompt)
+	} else {
+		err = t.proc.Write([]byte(input))
+	}
+	if err != nil {
 		copy := *run
 		copy.Status = "needsAttention"
 		copy.Detail = "Input submission failed: " + err.Error()

@@ -82,9 +82,9 @@ p {
 }
 h2 {
   font-size: calc(17px * var(--ui-font-scale, 1));
-  line-height: calc(20px * var(--ui-font-scale, 1));
-  letter-spacing: -0.35px;
   font-weight: 600;
+  letter-spacing: normal;
+  line-height: calc(21px * var(--ui-font-scale, 1));
 }
 h3 {
   font-size: calc(13px * var(--ui-font-scale, 1));
@@ -203,6 +203,11 @@ hr {
   background: var(--canvas);
   color: var(--text);
   overflow: hidden;
+  --page-content-width: 960px;
+  --page-top-space: 40px;
+  --page-bottom-space: 24px;
+  --page-side-space: max(24px, calc((100% - var(--page-content-width)) / 2));
+  font-size: calc(13px * var(--ui-font-scale, 1));
 }
 .app-shell.has-usage-consent {
   grid-template-rows: minmax(0, 1fr) auto auto;
@@ -243,7 +248,6 @@ hr {
 .app-shell.translucent {
   --canvas-translucent: color-mix(in srgb, var(--canvas) var(--canvas-opacity, 78%), transparent);
   --sidebar-translucent: color-mix(in srgb, var(--sidebar) var(--sidebar-opacity, 62%), transparent);
-  --surface-translucent: color-mix(in srgb, var(--surface) var(--canvas-opacity, 78%), transparent);
   background: transparent;
 }
 /* The Changes pane sits inside .content beside .content-body, so only .content-body takes the
@@ -285,10 +289,10 @@ hr {
   width: var(--sidebar-width);
   flex-shrink: 0;
   background: var(--sidebar);
-  border-right: 1px solid var(--rule);
   display: flex;
   flex-direction: column;
   position: relative;
+  border-right: 0;
 }
 .sidebar-titlebar {
   height: 52px;
@@ -327,7 +331,6 @@ hr {
   height: 44px;
 }
 .sidebar-heading strong {
-  font-size: calc(12px * var(--ui-font-scale, 1));
   font-weight: 600;
 }
 .workspace-list {
@@ -347,13 +350,7 @@ hr {
   min-height: 24px;
 }
 .workspace-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 88px);
   min-width: 0;
-  font-weight: 700;
-  font-size: calc(13px * var(--ui-font-scale, 1));
 }
 .workspace-title span {
   overflow: hidden;
@@ -479,6 +476,11 @@ hr {
   overflow: hidden;
   white-space: nowrap;
 }
+/* Decks and documents show what they make before their name. */
+.session-kind {
+  margin: -2px 5px 0 0;
+  color: var(--muted);
+}
 .session-name small {
   font-size: calc(11px * var(--ui-font-scale, 1));
   color: var(--muted);
@@ -547,9 +549,6 @@ hr {
 .detail-toolbar,
 .scratchpad {
   --wails-draggable: drag;
-}
-.terminal-host {
-  --wails-draggable: no-drag;
 }
 .content-body {
   flex: 1;
@@ -687,17 +686,39 @@ hr {
 .scratchpad-read > .markdown {
   padding: 0;
 }
-.scratchpad-read .markdown pre,
-.scratchpad-read .markdown :not(pre) > code {
+.file-view-mode {
+  flex-shrink: 0;
+}
+.file-markdown-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 28px 28px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: calc(13px * var(--ui-font-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.file-markdown-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.file-markdown-scroll > .markdown {
+  max-width: 820px;
+  padding: 0;
+}
+:is(.scratchpad-read, .file-markdown-scroll) .markdown pre,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown :not(pre) > code {
   background: var(--surface);
   border: 1px solid var(--rule);
 }
-.scratchpad-read .markdown pre,
-.scratchpad-read .markdown table {
+:is(.scratchpad-read, .file-markdown-scroll) .markdown pre,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown table {
   overflow-wrap: normal;
 }
-.scratchpad-read .markdown ul,
-.scratchpad-read .markdown ol {
+:is(.scratchpad-read, .file-markdown-scroll) .markdown ul,
+:is(.scratchpad-read, .file-markdown-scroll) .markdown ol {
   padding-left: 22px;
 }
 .markdown li:has(> .task-mark) {
@@ -758,12 +779,13 @@ input::placeholder {
   overflow: hidden;
 }
 .terminal-host {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
+  --wails-draggable: no-drag;
   background: var(--canvas);
   font-synthesis: none;
   -webkit-font-smoothing: none;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .terminal-host.smoothed {
   -webkit-font-smoothing: antialiased;
@@ -879,6 +901,9 @@ input::placeholder {
   min-width: 0;
   text-align: left;
   font-size: calc(12px * var(--ui-font-scale, 1));
+  height: 30px;
+  padding: 0 12px 0 10px;
+  font-weight: 500;
 }
 .diff-file-toggle:hover {
   background: color-mix(in srgb, var(--selection) 50%, transparent);
@@ -937,11 +962,6 @@ input::placeholder {
   z-index: 1;
   background: var(--sidebar);
   border-bottom: 1px solid var(--rule);
-}
-.diff-file-toggle {
-  height: 30px;
-  padding: 0 12px 0 10px;
-  font-weight: 500;
 }
 .diff-file-toggle:focus-visible,
 .diff-hunk-header:focus-visible {
@@ -1049,13 +1069,15 @@ input::placeholder {
 .modal {
   background: var(--canvas);
   color: var(--text);
-  border: 1px solid var(--rule);
   border-radius: 14px;
-  box-shadow: 0 12px 30px rgb(0 0 0 / 0.25);
   overflow: hidden;
   max-height: 100%;
   max-width: 100%;
   outline: none;
+  border: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--rule),
+    0 12px 30px rgb(0 0 0 / 0.25);
 }
 .modal.sheet {
   overflow-y: auto;
@@ -1065,7 +1087,6 @@ input::placeholder {
 }
 .modal-backdrop.command {
   align-items: flex-start;
-  padding-top: min(160px, calc((100vh - 52px) * 0.16));
 }
 .workspace-dialog,
 .session-dialog,
@@ -1327,7 +1348,6 @@ input::placeholder {
 }
 .settings-rail button {
   display: flex;
-  gap: 8px;
   align-items: center;
   width: 100%;
   padding: 9px 12px;
@@ -1353,17 +1373,11 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 .settings-main {
-  display: flex;
   flex-direction: column;
-  align-items: center;
   flex: 1;
-  min-width: 0;
   padding: 60px 32px 32px;
-  overflow: auto;
-  background: var(--canvas);
 }
 .settings-main h2 {
-  margin-bottom: 20px;
   width: 100%;
   max-width: var(--page-content-width);
 }
@@ -1449,15 +1463,15 @@ input::placeholder {
   display: flex;
   gap: 4px;
   background: var(--canvas);
-  border: 1px solid var(--rule);
   border-radius: 9px;
   padding: 4px;
   width: 200px;
   flex-shrink: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 .mode-switch button {
   font-size: calc(12px * var(--ui-font-scale, 1));
-  line-height: calc(14px * var(--ui-font-scale, 1));
   flex: 1;
   display: flex;
   align-items: center;
@@ -1604,7 +1618,6 @@ input::placeholder {
     10px Menlo,
     monospace;
   color: var(--muted);
-  border: 1px solid var(--rule);
   border-radius: 5px;
   padding: 3px 6px;
 }
@@ -1629,7 +1642,6 @@ input::placeholder {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  min-height: 40px;
   border-radius: 9px;
   text-align: left;
   flex-shrink: 0;
@@ -1892,12 +1904,9 @@ input::placeholder {
 }
 .github-table-head,
 .github-row {
-  display: grid;
   grid-template-columns:
     var(--work-item-id-width, 64px) minmax(0, 1fr) 24px 100px var(--work-item-status-width, 90px)
     100px;
-  align-items: center;
-  gap: 16px;
   padding: 12px 8px;
 }
 .github-table-head {
@@ -1906,6 +1915,8 @@ input::placeholder {
   color: var(--muted);
   font-weight: 600;
   border-bottom: 1px solid var(--rule);
+  line-height: calc(13px * var(--ui-font-scale, 1));
+  min-height: 38px;
 }
 .sort-header {
   display: flex;
@@ -1944,24 +1955,26 @@ input::placeholder {
   width: 100%;
   text-align: left;
   border-bottom: 1px solid var(--rule);
+  cursor: pointer;
 }
 .github-row:hover {
   background: var(--selection);
 }
 .item-id {
-  font:
-    11px Menlo,
-    monospace;
   color: var(--muted);
   display: flex;
   align-items: center;
-  gap: 5px;
+  font:
+    10px ui-monospace,
+    SFMono-Regular,
+    monospace;
+  gap: 8px;
 }
 .item-context {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   min-width: 0;
+  gap: 7px;
 }
 .item-context strong {
   font-size: calc(13px * var(--ui-font-scale, 1));
@@ -1972,10 +1985,11 @@ input::placeholder {
 }
 .assignees {
   font-size: calc(11px * var(--ui-font-scale, 1));
-  display: flex;
-  gap: 4px;
   flex-wrap: wrap;
   overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .compact-date {
   display: none;
@@ -1987,15 +2001,18 @@ input::placeholder {
 }
 .label-chip {
   display: inline-flex;
-  gap: 5px;
   align-items: center;
   font-size: calc(10px * var(--ui-font-scale, 1));
-  border: 1px solid var(--rule);
   border-radius: 20px;
-  padding: 2px 7px;
   background: var(--surface);
   color: var(--muted);
-  line-height: calc(14px * var(--ui-font-scale, 1));
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--rule);
+  line-height: calc(12px * var(--ui-font-scale, 1));
+  padding: 3px 7px;
+  font-weight: 500;
+  gap: 4px;
+  min-width: 0;
 }
 .label-chip i {
   height: 5px;
@@ -2007,15 +2024,17 @@ input::placeholder {
   display: inline-flex;
   align-items: center;
   justify-self: start;
-  gap: 7px;
-  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   border-radius: 20px;
-  font-size: calc(11px * var(--ui-font-scale, 1));
   font-weight: 500;
   padding: 5px 10px;
   color: var(--muted);
   background: color-mix(in srgb, currentColor 9%, transparent);
   white-space: nowrap;
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+  line-height: calc(13px * var(--ui-font-scale, 1));
+  gap: 6px;
+  font-size: calc(10px * var(--ui-font-scale, 1));
 }
 .status-badge i {
   width: 7px;
@@ -2037,8 +2056,11 @@ input::placeholder {
   border-bottom: 1px solid var(--rule);
   color: var(--muted);
   font-size: calc(13px * var(--ui-font-scale, 1));
-  min-height: 50px;
   white-space: nowrap;
+  line-height: calc(16px * var(--ui-font-scale, 1));
+  border: 0;
+  box-shadow: inset 0 -1px var(--rule);
+  min-height: 54px;
 }
 .detail-toolbar > * {
   flex-shrink: 0;
@@ -2415,30 +2437,28 @@ input::placeholder {
   display: flex !important;
   flex-direction: row !important;
   align-items: center;
-  gap: 8px;
-  padding: 9px;
-  background: var(--surface);
-  border: 1px solid var(--rule);
   border-radius: 8px;
   position: relative;
   font-weight: 400 !important;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  gap: 4px;
 }
 .recipient-select img {
-  width: 16px;
-  height: 16px;
   object-fit: contain;
 }
 .recipient-select select {
   flex: 1;
   border: 0;
   background: transparent;
-  box-shadow: none;
   min-width: 0;
-  outline: none;
-  padding-right: 16px;
 }
 .recipient-select > .symbol {
   pointer-events: none;
+  display: none;
 }
 .message-editor {
   height: 90px;
@@ -2551,11 +2571,6 @@ input::placeholder {
   align-items: center;
   gap: 6px;
 }
-.assignees {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 
 /* Measured against the native macOS controls in the isolated reference app. */
 .settings-content {
@@ -2563,7 +2578,6 @@ input::placeholder {
   max-width: var(--page-content-width);
 }
 .settings-rail button {
-  font-weight: 500;
   line-height: calc(16px * var(--ui-font-scale, 1));
   gap: 10px;
 }
@@ -2613,25 +2627,15 @@ input::placeholder {
     color: var(--muted);
   }
 }
-
-.recipient-select {
-  height: 24px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  gap: 4px;
-}
 .recipient-select img {
   width: 24px;
   height: 24px;
 }
 .recipient-select select {
+  box-shadow: none;
+  outline: none;
   color: inherit;
   padding-right: 0;
-}
-.recipient-select > .symbol {
-  display: none;
 }
 
 /* Toolbar and overlay geometry verified with the sidebar hidden as well as visible. */
@@ -2668,15 +2672,6 @@ input::placeholder {
 }
 .workspace-heading > .hover-control:nth-last-child(-n + 2) {
   width: 24px;
-}
-.workspace-title {
-  max-width: calc(100% - 100px);
-}
-.modal {
-  border: 0;
-  box-shadow:
-    inset 0 0 0 1px var(--rule),
-    0 12px 30px rgb(0 0 0 / 0.25);
 }
 .modal:focus-visible {
   outline: none;
@@ -2747,14 +2742,13 @@ input::placeholder {
 .github-heading h2 {
   margin-bottom: 4px;
 }
-.github-heading .text-link {
-  font-size: calc(12px * var(--ui-font-scale, 1));
-  line-height: calc(14px * var(--ui-font-scale, 1));
-}
 .github-table-head,
 .github-row {
-  border: 0;
+  display: grid;
+  align-items: center;
+  gap: 16px;
   box-shadow: inset 0 -1px var(--rule);
+  border: 0;
 }
 .search-field,
 .status-filter {
@@ -2766,23 +2760,8 @@ input::placeholder {
 .status-filter select {
   line-height: calc(14px * var(--ui-font-scale, 1));
 }
-.label-chip {
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--rule);
-  line-height: calc(12px * var(--ui-font-scale, 1));
-  padding: 3px 7px;
-}
-.status-badge {
-  border: 0;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
-  line-height: calc(13px * var(--ui-font-scale, 1));
-  gap: 6px;
-}
 
 /* macOS text styles: body 13, callout 12, subheadline 11, caption 10, title2 17. */
-h2 {
-  letter-spacing: normal;
-}
 .sidebar-heading strong {
   font-size: calc(11px * var(--ui-font-scale, 1));
 }
@@ -2790,34 +2769,6 @@ h2 {
 .session-name small,
 .workspace-path {
   font-size: calc(10px * var(--ui-font-scale, 1));
-}
-.github-heading .text-link {
-  font-size: calc(10px * var(--ui-font-scale, 1));
-  line-height: calc(14px * var(--ui-font-scale, 1));
-}
-.item-id {
-  font:
-    10px ui-monospace,
-    SFMono-Regular,
-    monospace;
-  gap: 8px;
-}
-.status-badge {
-  font-size: calc(10px * var(--ui-font-scale, 1));
-}
-.label-chip {
-  font-weight: 500;
-  gap: 4px;
-}
-.mode-switch {
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--rule);
-}
-.detail-toolbar {
-  min-height: 51px;
-  line-height: calc(16px * var(--ui-font-scale, 1));
-  border: 0;
-  box-shadow: inset 0 -1px var(--rule);
 }
 .github-article-content {
   max-width: 1280px;
@@ -2874,11 +2825,12 @@ h2 {
 .github-article .discussion .description-body > :last-child {
   margin-bottom: 0;
 }
-
-.sidebar {
-  border-right: 0;
-}
 .workspace-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: calc(13px * var(--ui-font-scale, 1));
   max-width: calc(100% - 84px);
 }
 .github-heading > div {
@@ -2891,11 +2843,8 @@ h2 {
   margin: 0;
 }
 .github-heading .text-link {
+  font-size: calc(10px * var(--ui-font-scale, 1));
   line-height: calc(14px * var(--ui-font-scale, 1));
-}
-.github-table-head {
-  line-height: calc(13px * var(--ui-font-scale, 1));
-  min-height: 38px;
 }
 @container (max-width:819px) {
   .github-table-head {
@@ -2908,9 +2857,6 @@ h2 {
 
 .github-row .item-id {
   font-size: calc(11px * var(--ui-font-scale, 1));
-}
-.item-context {
-  gap: 7px;
 }
 .item-title-line {
   display: flex;
@@ -2930,17 +2876,10 @@ h2 {
   flex-wrap: nowrap;
   min-width: 0;
 }
-.label-chip {
-  min-width: 0;
-}
 .label-chip > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.detail-toolbar {
-  min-height: 54px;
 }
 
 .settings-rail button {
@@ -3035,10 +2974,6 @@ h2 {
   width: 1px;
   height: 2px;
   background: var(--rule);
-}
-
-h2 {
-  line-height: calc(21px * var(--ui-font-scale, 1));
 }
 .modal.sheet label,
 .folder-field h3 {
@@ -3222,19 +3157,20 @@ h2 {
   gap: 8px;
 }
 .metadata-state-popover {
-  width: min(180px, calc(100vw - 16px));
-}
-.metadata-state-popover .metadata-editor {
-  padding: 4px;
-  gap: 2px;
+  width: min(280px, calc(100vw - 16px));
+  background: var(--canvas);
+  border-radius: 10px;
 }
 .metadata-state-option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  border-radius: 5px;
   text-align: left;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 40px;
+  padding: 9px 10px;
+  font-size: calc(14px * var(--ui-font-scale, 1));
+  border-radius: 7px;
 }
 .metadata-state-option:hover:not(:disabled),
 .metadata-state-option:focus-visible {
@@ -3369,22 +3305,9 @@ h2 {
   background: currentColor;
   transform: rotate(45deg);
 }
-.metadata-state-popover {
-  width: min(280px, calc(100vw - 16px));
-  background: var(--canvas);
-  border-radius: 10px;
-}
 .metadata-state-popover .metadata-editor {
   padding: 5px;
   gap: 2px;
-}
-.metadata-state-option {
-  justify-content: flex-start;
-  gap: 12px;
-  min-height: 40px;
-  padding: 9px 10px;
-  font-size: calc(14px * var(--ui-font-scale, 1));
-  border-radius: 7px;
 }
 .metadata-state-option.selected {
   background: var(--selection);
@@ -3433,13 +3356,8 @@ h2 {
   flex-direction: column;
   gap: 16px;
 }
-.general-settings label,
-.general-settings .about-heading {
+.general-settings label {
   font-weight: 500;
-}
-.general-settings .about-heading {
-  margin: 0;
-  font-size: inherit;
 }
 .general-settings .about-info {
   white-space: pre-line;
@@ -3881,14 +3799,16 @@ h2 {
   width: 30px;
   aspect-ratio: 1;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: 5px;
   color: var(--muted);
   font-size: calc(11px * var(--ui-font-scale, 1));
   font-weight: 600;
 }
+.arc-space:hover {
+  background: var(--selection);
+}
 .arc-space:hover,
 .arc-space.selected {
-  background: var(--selection);
   color: var(--text);
 }
 .arc-space.selected:after {
@@ -4287,9 +4207,6 @@ h2 {
   margin: 10px 0 0;
 }
 /* Rows open the detail view; the title is the keyboard target and session icons open their session. */
-.github-row {
-  cursor: pointer;
-}
 .github-row:has(.item-open:focus-visible) {
   background: var(--selection);
 }
@@ -4331,37 +4248,53 @@ h2 {
 /* Open in floats over the terminal's top right corner, faded until the pointer is over it or it
    has focus. It sits beside the Changes pane, so it moves left when the pane opens. Only the
    button takes the pointer, so the terminal around it still receives clicks and selections. */
+.terminal-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
 .terminal-stack {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.open-in {
+.session-tools {
   position: absolute;
   top: 8px;
   right: 14px;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px;
   max-width: calc(100% - 12px);
   opacity: 0.35;
   transition: opacity 0.15s;
   pointer-events: none;
 }
-.open-in:hover,
-.open-in:focus-within,
-.open-in.open {
+.session-tools:hover,
+.session-tools:focus-within,
+.session-tools:has(.open-in.open) {
   opacity: 1;
 }
-.open-in .split-button {
+.open-in {
+  min-width: 0;
+}
+.open-in .split-button,
+.interface-button {
   max-width: 100%;
   pointer-events: auto;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
   border-radius: 6px;
 }
-.open-in .standard-button {
+.interface-button {
+  flex-shrink: 0;
+}
+.session-tools .standard-button {
   padding-top: 3px;
   padding-bottom: 3px;
   font-size: calc(12px * var(--ui-font-scale, 1));
@@ -4395,6 +4328,8 @@ h2 {
 }
 .work-on-popover {
   width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
 }
 .work-on-popover label {
   display: flex;
@@ -4442,6 +4377,15 @@ h2 {
 }
 .usage-status {
   gap: 8px;
+}
+.context-status-value {
+  font-variant-numeric: tabular-nums;
+}
+.context-status.warning {
+  color: var(--status-warning);
+}
+.context-status.critical {
+  color: var(--status-deleted);
 }
 .usage-status-value {
   font-variant-numeric: tabular-nums;
@@ -5012,7 +4956,7 @@ h2 {
 .file-line-numbers span {
   display: block;
 }
-.session-file-preview pre {
+.file-code-scroll pre {
   flex: 1;
   padding: 12px;
   margin: 0;
@@ -5020,34 +4964,43 @@ h2 {
   user-select: text;
 }
 
-.session-file-preview code {
+.file-code-scroll code {
   font: inherit;
 }
-.session-file-preview :is(.hljs-comment, .hljs-quote) {
+.session-file-preview :is(.hljs-comment, .hljs-quote),
+.doc-editor pre :is(.hljs-comment, .hljs-quote) {
   color: var(--muted);
 }
-.session-file-preview :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag) {
+.session-file-preview :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag),
+.doc-editor pre :is(.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag) {
   color: var(--syntax-keyword);
 }
-.session-file-preview :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute) {
+.session-file-preview :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute),
+.doc-editor pre :is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute) {
   color: var(--syntax-string);
 }
-.session-file-preview :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
+.session-file-preview :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet),
+.doc-editor pre :is(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
   color: var(--syntax-number);
 }
-.session-file-preview :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name) {
+.session-file-preview :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name),
+.doc-editor pre :is(.hljs-title, .hljs-section, .hljs-selector-class, .hljs-selector-id, .hljs-name) {
   color: var(--syntax-title);
 }
-.session-file-preview :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable) {
+.session-file-preview :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable),
+.doc-editor pre :is(.hljs-built_in, .hljs-attr, .hljs-meta, .hljs-variable) {
   color: var(--syntax-builtin);
 }
-.session-file-preview .hljs-deletion {
+.session-file-preview .hljs-deletion,
+.doc-editor pre .hljs-deletion {
   color: var(--diff-removed);
 }
-.session-file-preview .hljs-strong {
+.session-file-preview .hljs-strong,
+.doc-editor pre .hljs-strong {
   font-weight: 700;
 }
-.session-file-preview .hljs-emphasis {
+.session-file-preview .hljs-emphasis,
+.doc-editor pre .hljs-emphasis {
   font-style: italic;
 }
 
@@ -5357,6 +5310,11 @@ h2 {
 .status-bar-item-description {
   min-width: 0;
   overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex: 1;
 }
 .status-bar-item-actions .icon-button:disabled {
   opacity: 0.35;
@@ -5396,13 +5354,6 @@ h2 {
 }
 .status-bar-group .status-bar-setting + .status-bar-setting {
   border-top: 1px solid var(--rule);
-}
-.status-bar-item-description {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  flex: 1;
 }
 .status-bar-example {
   display: inline-flex;
@@ -5449,16 +5400,12 @@ h2 {
 
 /* Content pages share Settings' comfortable reading width, which Settings always keeps. Full width
    preserves the other pages' original layout. */
-.app-shell {
-  --page-content-width: 960px;
-  --page-top-space: 40px;
-  --page-bottom-space: 24px;
-  --page-side-space: max(24px, calc((100% - var(--page-content-width)) / 2));
-}
-.settings-content {
-  max-width: var(--page-content-width);
-}
 .settings-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: auto;
+  background: var(--canvas);
   padding-top: var(--page-top-space);
   padding-bottom: var(--page-bottom-space);
 }
@@ -5519,10 +5466,6 @@ h2 {
   max-width: 100%;
   min-width: 0;
 }
-.work-on-popover {
-  max-height: calc(100vh - 16px);
-  overflow-y: auto;
-}
 .named-detail .metadata-trigger.status-badge {
   white-space: normal;
   text-align: left;
@@ -5578,8 +5521,1097 @@ h2 {
 }
 
 /* Interface text scales independently of xterm’s terminal font preference. */
-.app-shell {
-  font-size: calc(13px * var(--ui-font-scale, 1));
+
+.shared-directory-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--status-warning);
+}
+
+/* Branch Naming lists sample branches and worktree folders below its fields. */
+.branch-naming .branch-naming-field {
+  flex-wrap: wrap;
+}
+.branch-naming .branch-naming-field > input {
+  width: 280px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  font-family: ui-monospace, monospace;
+  font-size: calc(12px * var(--ui-font-scale, 1));
+  background: var(--canvas);
+  border-radius: 8px;
+}
+.branch-naming-preview {
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.branch-naming-preview p {
+  margin: 0;
+  line-height: 1.45;
+}
+.branch-naming-preview dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.branch-naming-preview dd {
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+}
+.branch-naming-value,
+.branch-preview-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+}
+.branch-naming-value code,
+.branch-preview-line code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.branch-preview-line {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -4px 0 0;
+}
+
+/* Chat and CLI share the session's semantic palette and selected appearance. */
+.mode-switch.interface-choice {
+  width: 120px;
+  max-width: 100%;
+}
+.chat-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+  background: var(--canvas);
+}
+.session-folder-row {
+  color: var(--muted);
+}
+.session-folder-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.session-row.folder-session {
+  padding-left: 32px;
+}
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* Like the terminal, the conversation and the deck and document beside it scroll without a visible scrollbar. */
+.chat-scroll,
+.deck-thumbnails,
+.doc-scroll {
+  scrollbar-width: none;
+}
+:is(.chat-scroll, .deck-thumbnails, .doc-scroll)::-webkit-scrollbar {
+  display: none;
+}
+.chat-messages,
+.chat-composer {
+  width: min(100%, 850px);
+  margin: 0 auto;
+}
+.chat-messages {
+  padding: 24px 24px calc(var(--composer-height, 120px) + 12px);
+}
+.chat-message {
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+.chat-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-author img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+.chat-user {
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.chat-message .markdown {
+  line-height: 1.6;
+}
+.chat-message .markdown li + li {
+  margin-top: 6px;
+}
+.chat-plain {
+  white-space: pre-wrap;
+  margin: 0;
+  line-height: 1.6;
+}
+.chat-tool,
+.chat-permission,
+.chat-diagnostic,
+.chat-error {
+  font-size: 12px;
+}
+.chat-tool details,
+.chat-message.chat-permission {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  padding: 12px;
+  background: var(--surface);
+}
+.chat-tool summary {
+  cursor: pointer;
+}
+.chat-tool summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.chat-tool summary > span {
+  margin-inline-start: 10px;
+}
+.chat-message pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 300px;
+  overflow: auto;
+}
+.chat-permission textarea,
+.chat-permission select {
+  width: 100%;
+  padding: 8px;
+}
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+/* The composer floats over the conversation, which scrolls behind its translucent field. */
+.chat-composer {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 12px 24px 18px;
+  transition:
+    bottom 0.32s ease,
+    transform 0.32s ease;
+}
+.chat-welcome .chat-composer {
+  bottom: 50%;
+  transform: translateY(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-composer {
+    transition: none;
+  }
+}
+/* The composer is one rounded field: attachments, text, then the attach, model and send controls. */
+.chat-input {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.chat-input:focus-within {
+  border-color: var(--accent);
+}
+.chat-input.chat-drop-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.chat-drop-hint {
+  position: absolute;
+  inset: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+}
+.chat-input textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 240px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  line-height: 1.5;
+}
+.chat-input textarea:focus-visible {
+  box-shadow: none;
+}
+.chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-attachments li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--canvas);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+.chat-attachments button {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.chat-attachments button:hover {
+  background: var(--selection);
+  color: var(--text);
+}
+.chat-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-input-bar > [role='status'] {
+  flex: 1;
+  min-width: 0;
+}
+.chat-round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.chat-attach {
+  background: var(--selection);
+  color: var(--muted);
+}
+.chat-attach:hover {
+  color: var(--text);
+}
+.chat-send {
+  background: var(--text);
+  color: var(--canvas);
+}
+.chat-send:disabled {
+  opacity: 0.3;
+}
+.chat-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 50%;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+.chat-model:hover:not(:disabled) {
+  background: var(--selection);
+  color: var(--text);
+}
+.chat-model-menu {
+  max-width: min(320px, calc(100vw - 16px));
+}
+.chat-agent-choice {
+  width: 100%;
+}
+.chat-agent-choice img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.chat-agent-choice .chat-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Browser views: the app draws the toolbar; the native page covers .browser-frame. */
+.browser-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 8px 12px;
+  box-shadow: inset 0 -1px var(--rule);
+  color: var(--muted);
+  --wails-draggable: drag;
+}
+.browser-toolbar :is(button, input) {
+  --wails-draggable: no-drag;
+}
+.browser-toolbar .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.sidebar-hidden .browser-toolbar {
+  padding-left: 124px;
+}
+.native-titlebar .sidebar-hidden .browser-toolbar {
+  padding-left: 40px;
+}
+.browser-address {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  margin: 0 4px;
+}
+.browser-address input {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  text-overflow: ellipsis;
+}
+.browser-address.invalid input {
+  border-color: var(--status-deleted);
+}
+.browser-progress {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  height: 2px;
+  max-width: calc(100% - 2px);
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+  pointer-events: none;
+}
+.browser-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px 6px 16px;
+  box-shadow: inset 0 -1px var(--rule);
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+.browser-notice .truncate {
+  flex: 1;
+}
+.browser-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: var(--canvas);
+}
+.browser-failed-url {
+  max-width: min(470px, 100%);
+  user-select: text;
+}
+.browser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.sidebar-row .browser-spinner {
+  width: 13px;
+  height: 13px;
+  margin: 1px;
+  border-width: 1.5px;
+}
+
+/* A deck session splits its terminal and the slides the agent writes. */
+.deck-view {
+  position: relative;
+  flex: 0 0 60%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+  background: var(--sidebar);
+  color: var(--text);
+}
+/* A maximized deck or document hides the conversation beside it, which stays mounted. */
+.terminal-row:has(> .maximized) > .terminal-stack {
+  display: none;
+}
+:is(.deck-view, .doc-view).maximized {
+  border-left: 0;
+}
+/* Decks and documents have no header: their actions float over the top right, and the slide
+   list or outline floats as a card on the left. */
+.float-button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.float-rail-header .float-button {
+  border-color: transparent;
+}
+.float-button:hover,
+.float-button:focus-visible {
+  color: var(--text);
+}
+.float-actions {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+.float-actions [role='status'] {
+  min-width: 0;
+}
+.deck-download,
+.export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.export-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+/* A presentation is shown on a black backdrop, like a projector, whatever the theme. */
+.deck-presenter {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: black;
+  cursor: none;
+  outline: none;
+}
+.deck-presenter:hover {
+  cursor: default;
+}
+.deck-presented {
+  border-radius: 0;
+  box-shadow: none;
+}
+.deck-presented iframe {
+  pointer-events: none;
+}
+.deck-presenter-count,
+.deck-presenter-close {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.2s;
+  color: white;
+  background: rgb(0 0 0 / 0.55);
+  border-radius: 6px;
+}
+.deck-presenter-count {
+  right: 16px;
+  bottom: 14px;
+  padding: 3px 8px;
+}
+.deck-presenter-close {
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  padding: 6px;
+  border: 0;
+}
+.deck-presenter:hover .deck-presenter-count,
+.deck-presenter:hover .deck-presenter-close,
+.deck-presenter-close:focus-visible {
+  opacity: 1;
+}
+.deck-presenter-close:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.deck-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--canvas);
+}
+.float-rail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0 12px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.14);
+  overflow: hidden;
+}
+.float-rail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 4px 14px;
+}
+.float-rail-show {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+}
+.deck-rail {
+  flex: 0 0 168px;
+}
+.deck-thumbnails {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+}
+.deck-rail-resizer {
+  position: relative;
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  z-index: 1;
+}
+.deck-rail-resizer:hover {
+  background: linear-gradient(
+      color-mix(in srgb, var(--muted) 45%, transparent),
+      color-mix(in srgb, var(--muted) 45%, transparent)
+    )
+    center / 1px 100% no-repeat;
+}
+.deck-rail-resizer:focus-visible {
+  outline: none;
+  background: var(--accent);
+}
+.deck-thumbnail {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  text-align: right;
+}
+.deck-thumbnail:hover {
+  background: color-mix(in srgb, var(--selection) 50%, transparent);
+}
+.deck-thumbnail.selected {
+  color: var(--text);
+}
+.deck-thumbnail:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Only the selected thumbnail takes focus, and its frame's border already marks it. */
+.deck-thumbnail.selected:focus-visible {
+  outline: none;
+}
+.deck-thumbnails.sorting {
+  cursor: grabbing;
+  user-select: none;
+}
+.deck-thumbnails.sorting li {
+  transition: transform 0.16s ease;
+}
+.deck-thumbnails.sorting li.dragging {
+  position: relative;
+  z-index: 1;
+  transition: none;
+}
+.deck-thumbnails.sorting li.dragging .deck-thumbnail {
+  background: var(--selection);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-thumbnails.sorting li {
+    transition: none;
+  }
+}
+.deck-number {
+  flex: 0 0 14px;
+}
+/* Frames keep the slide's 1920×1080 layout and scale it down. */
+.deck-frame {
+  --slide-scale: 0.0625;
+  position: relative;
+  flex: none;
+  width: calc(1920px * var(--slide-scale));
+  height: calc(1080px * var(--slide-scale));
+  overflow: hidden;
+  border-radius: 4px;
+  background: white;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+.deck-frame iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  transform: scale(var(--slide-scale));
+  transform-origin: 0 0;
+}
+.deck-frame-small {
+  --slide-scale: var(--thumbnail-scale, 0.0625);
+}
+/* The slide the agent just wrote pulses, then keeps its outline until the next change. */
+.deck-thumbnail.selected .deck-frame {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.deck-thumbnail.pulsing .deck-frame {
+  animation: deck-pulse 0.7s ease-in-out 3;
+}
+@keyframes deck-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+/* An empty slide file is the slide the agent is about to write. */
+.deck-placeholder .deck-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
+  box-shadow: none;
+  animation: deck-waiting 1.4s ease-in-out infinite;
+}
+@keyframes deck-waiting {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-thumbnail.pulsing .deck-frame,
+  .deck-placeholder .deck-frame {
+    animation: none;
+  }
+}
+.deck-frame-small iframe {
+  pointer-events: none;
+}
+.deck-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Matches stageTop in DeckView.vue, so the slide stays clear of the floating actions. */
+  padding-top: 44px;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.deck-stage:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* The stage's slide editor: outlines, handles and the formatting toolbar sit over the slide. */
+.slide-stage {
+  position: relative;
+  flex: none;
+}
+.slide-stage > .deck-frame {
+  position: absolute;
+  inset: 0;
+}
+.slide-outline {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+}
+.slide-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: auto;
+  touch-action: none;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  transform: translate(-50%, -50%);
+}
+.slide-handle.nw {
+  left: 0;
+  top: 0;
+  cursor: ew-resize;
+}
+.slide-handle.ne {
+  left: 100%;
+  top: 0;
+  cursor: ew-resize;
+}
+.slide-handle.sw {
+  left: 0;
+  top: 100%;
+  cursor: ew-resize;
+}
+.slide-handle.se {
+  left: 100%;
+  top: 100%;
+  cursor: ew-resize;
+}
+.slide-handle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.slide-toolbar {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px;
+  transform: translateX(-50%);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+.slide-toolbar .slide-font {
+  width: 136px;
+  height: 26px;
+}
+.slide-toolbar .slide-font select {
+  padding: 0 24px 0 8px;
+}
+.slide-toolbar .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.slide-toolbar .icon-button.active {
+  background: var(--selection);
+}
+.slide-toolbar .icon-button:focus-visible,
+.slide-color:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.slide-color {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  margin: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+}
+.slide-color input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.slide-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+.slide-size input {
+  width: 46px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  text-align: right;
+}
+
+/* A doc session splits its terminal and the Markdown document the agent writes. */
+.doc-view {
+  position: relative;
+  flex: 0 0 60%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+  background: var(--canvas);
+  color: var(--text);
+}
+.doc-toolbar .icon-button:focus-visible,
+.doc-outline button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.doc-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+/* The outline is a column of marks on the left edge, one per heading; pointing at it or focusing
+   it opens a card of the headings beside the marks, over the document. */
+.doc-outline {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  z-index: 3;
+  transform: translateY(-50%);
+}
+.doc-outline-marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: 60vh;
+  /* The right padding bridges the pointer from the marks to the card beside them. */
+  padding: 8px 10px 8px 4px;
+  overflow: hidden;
+}
+.doc-outline-marks span {
+  flex: none;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--muted);
+  opacity: 0.55;
+}
+.doc-outline-marks .depth-1 {
+  width: 22px;
+}
+.doc-outline-marks .depth-2 {
+  width: 16px;
+}
+.doc-outline-marks .depth-3 {
+  width: 11px;
+}
+.doc-outline-marks .current {
+  background: var(--text);
+  opacity: 1;
+}
+.doc-outline-menu {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  min-width: 140px;
+  max-width: min(240px, 60vw);
+  max-height: 50vh;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  -webkit-backdrop-filter: blur(32px) saturate(1.25);
+  backdrop-filter: blur(32px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent),
+    0 10px 30px rgb(0 0 0 / 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-6px, -50%);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.doc-outline:hover .doc-outline-menu,
+.doc-outline:focus-within .doc-outline-menu {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(0, -50%);
+}
+.doc-outline button {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.doc-outline button:hover,
+.doc-outline button.current {
+  background: var(--selection);
+  color: var(--text);
+}
+.doc-scroll {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-y: auto;
+  /* Room for the floating toolbar below the last line. */
+  padding: 32px clamp(20px, 7%, 72px) 96px;
+}
+/* Keeps the text clear of the outline's marks. */
+.doc-scroll.has-outline {
+  padding-left: clamp(52px, 7%, 72px);
+}
+.doc-editor {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+  caret-color: var(--accent);
+}
+.doc-editor > .doc-block > :first-child {
+  margin-top: 0;
+}
+.doc-editor > .doc-block > * {
+  margin-bottom: 0;
+}
+.doc-editor > .doc-block + .doc-block {
+  margin-top: 14px;
+}
+.doc-editor :is(h1, h2, h3) {
+  font-family: ui-serif, 'New York', Georgia, serif;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.doc-editor h1 {
+  font-size: clamp(24px, 6cqi, 34px);
+}
+.doc-editor h2 {
+  font-size: 24px;
+  margin-top: 28px;
+}
+.doc-editor h3 {
+  font-size: 19px;
+  margin-top: 20px;
+}
+.doc-editor ul,
+.doc-editor ol {
+  padding-left: 24px;
+}
+.doc-editor .task-mark {
+  cursor: pointer;
+}
+/* Blocks the agent wrote appear in order, and the one being written carries its name, like a
+   collaborator's cursor. */
+.doc-editor .doc-pending {
+  display: none;
+}
+.doc-editor .doc-agent {
+  position: relative;
+  box-shadow: -10px 0 0 -8px var(--accent);
+}
+.doc-editor .doc-agent::before {
+  content: attr(data-agent);
+  position: absolute;
+  top: -18px;
+  left: -2px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--canvas);
+  font:
+    600 10px/16px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  pointer-events: none;
+}
+.doc-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}
+.doc-toolbar .icon-button {
+  width: 28px;
+  height: 28px;
+}
+.doc-style {
+  flex: none;
+  width: 116px;
+}
+.doc-toolbar-rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--rule);
+}
+.doc-dialog textarea {
+  resize: vertical;
+}
+.doc-editor pre {
+  border: 1px solid var(--rule);
+  tab-size: 4;
 }
 
 /* Components the bot draws from ```openui blocks (frontend/src/shared/botUI.js). */

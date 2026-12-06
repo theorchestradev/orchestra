@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import createDOMPurify from 'dompurify'
+import { renderChatMarkdown } from '../src/shared/markdown.js'
+import { applyChatUpdate } from '../src/shared/chat.js'
+
+test('chat reconciles a snapshot with buffered streaming updates without duplicates', () => {
+  let state = { revision: -1, messages: [], ready: false, busy: false }
+  const first = { id: 'a', role: 'assistant', text: 'Hel' }
+  state = applyChatUpdate(state, { revision: 2, messages: [first], ready: true, busy: true })
+  state = applyChatUpdate(state, { revision: 1, message: { ...first, text: 'H' } })
+  assert.equal(state.messages[0].text, 'Hel')
+  const earlier = state
+  state = applyChatUpdate(state, { revision: 3, message: { ...first, text: 'Hello' }, ready: true, busy: true })
+  assert.equal(state.messages.length, 1)
+  assert.equal(state.messages[0].text, 'Hello')
+  assert.equal(earlier.messages[0].text, 'Hel')
+  state = applyChatUpdate(state, {
+    revision: 4,
+    message: { id: 'p', role: 'permission', status: 'pending' },
+    busy: true,
+  })
+  assert.equal(state.messages.length, 2)
+  state = applyChatUpdate(state, {
+    revision: 5,
+    message: { id: 'p', role: 'permission', status: 'answered' },
+    busy: false,
+  })
+  assert.equal(state.messages.length, 2)
+  assert.equal(state.messages[1].status, 'answered')
+  assert.equal(state.busy, false)
+})
+
+test('history eviction applies to an attached chat', () => {
+  const state = { revision: 3, messages: [{ id: 'old' }, { id: 'current' }] }
+  const update = { revision: 4, message: { id: 'new' }, dropped: ['old'] }
+  assert.deepEqual(
+    applyChatUpdate(state, update).messages.map(({ id }) => id),
+    ['current', 'new'],
+  )
+})
+
+test('agent Markdown renders code without remote media or executable HTML', () => {
+  const { window } = new JSDOM('')
+  const purifier = createDOMPurify(window)
+  const input =
+    '[Open](https://example.invalid) ![tracking](https://example.invalid/image) <input><script>alert(1)</script>'
+  const rendered = renderChatMarkdown(input, purifier)
+  assert.match(rendered, /<a href="https:\/\/example.invalid">Open<\/a>/)
+  assert.doesNotMatch(rendered, /<(img|input|script)/)
+  assert.match(renderChatMarkdown('    fmt.Println(1)', purifier), /<pre><code>fmt\.Println\(1\)/)
+  window.close()
+})
+
+test('chat lists attached files after the message', async () => {
+  const { withAttachments, fileName } = await import('../src/shared/chat.js')
+  assert.equal(withAttachments('Hi', []), 'Hi')
+  assert.equal(withAttachments('Look', ['/a/b.png', '/c d.txt']), 'Look\n\nAttached files:\n- /a/b.png\n- /c d.txt')
+  assert.equal(withAttachments('  ', ['/a/b.png']), 'Attached files:\n- /a/b.png')
+  assert.equal(fileName('/a/b.png'), 'b.png')
+})

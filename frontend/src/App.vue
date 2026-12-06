@@ -6,7 +6,7 @@ import { mac, shortcutLabel } from './shared/platform'
 import { appCommand } from './shared/shortcuts'
 import { menuKeys } from './shared/menu'
 import { sessionPath, worktreeName, appSymbol, appGroups, fileManager } from './shared/openIn'
-import { conflictTask, executionRepository, itemReference } from './shared/workItems'
+import { conflictTask, executionRepository, workItemSession } from './shared/workItems'
 import {
   workspaceTitle,
   needsGitRepository,
@@ -39,11 +39,14 @@ import {
   visibleSidebarWorkspaces,
   isTerminal,
   workspaceRows,
+  workspaceSidebarRows,
 } from './shared/appearance'
 import Icon from './components/Icon.vue'
 import Modal from './components/Modal.vue'
+import SessionFolderDialog from './components/SessionFolderDialog.vue'
 import EmojiPicker from './components/EmojiPicker.vue'
 import Settings from './components/Settings.vue'
+import BranchNaming from './components/BranchNaming.vue'
 import Automations from './components/Automations.vue'
 import UsageConsent from './components/UsageConsent.vue'
 import { track } from './shared/telemetry'
@@ -53,6 +56,10 @@ import Board from './components/Board.vue'
 import Bot from './components/Bot.vue'
 import { botColorStyle } from './shared/bot'
 import TerminalView from './components/Terminal.vue'
+import ChatView from './components/Chat.vue'
+import InterfaceChoice from './components/InterfaceChoice.vue'
+import { supportsChat } from './shared/chat'
+import SessionInterface from './components/SessionInterface.vue'
 import WorkItems from './components/WorkItems.vue'
 import Messages from './components/Messages.vue'
 import StatusBar from './components/StatusBar.vue'
@@ -61,6 +68,10 @@ import ArcSpaces from './components/ArcSpaces.vue'
 import ArcWorkspacePager from './components/ArcWorkspacePager.vue'
 import SessionDiff from './components/SessionDiff.vue'
 import FileView from './components/FileView.vue'
+import BrowserView from './components/BrowserView.vue'
+import { browserEvent, browserHost, browserLabel } from './shared/browser.js'
+import DocView from './components/DocView.vue'
+import DeckView from './components/DeckView.vue'
 import OpenInButton from './components/OpenInButton.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import { pendingUpdate } from './shared/update'
@@ -78,6 +89,7 @@ const appState = ref({
   runs: [],
   preferences: {
     appearance: 'system',
+    appIcon: 'gold',
     theme: 'system',
     fullWidthPages: false,
     terminalFontFamily: '',
@@ -88,6 +100,9 @@ const appState = ref({
     sidebarWidth: 280,
     diffPaneWidth: 440,
     diffPaneOpen: false,
+    docSplit: 0.4,
+    deckSplit: 0.4,
+    deckRailWidth: 168,
     arcMode: false,
     hideSearch: false,
     hideAutomations: false,
@@ -103,6 +118,7 @@ const appState = ref({
     attentionSound: false,
     openInApp: '',
     hideOpenInButton: false,
+    showChatTools: false,
     hideUsageStatus: false,
     usageDetailed: false,
     keepLocalMainUpdated: false,
@@ -127,6 +143,45 @@ const loading = ref(true),
   // Where the session menu's Open in submenu shows, while it is open.
   openInMenu = ref(null),
   busy = ref(false)
+const folderDialog = ref(null)
+function openFolder(mode, workspace, folder = null, session = null) {
+  folderDialog.value = { mode, workspace, folder, session }
+  openModal('folder')
+}
+function folderMenu(event, workspace, folder) {
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  menu.value = {
+    kind: 'folder',
+    workspace,
+    folder,
+    x: Math.min(event.clientX || rect.left, innerWidth - 230),
+    y: Math.min(event.clientY || rect.bottom, innerHeight - 150),
+  }
+}
+async function moveSidebarRow(p, id, index) {
+  const target = workspaceSidebarRows(p)[index]
+  if (!target || target.id === id) return
+  if (id === 'scratchpad') {
+    if (!target.folderHeader && !target.folderID)
+      await action(
+        'MoveScratchpad',
+        p.id,
+        workspaceRows(p).findIndex((row) => row.id === target.id),
+      )
+    return
+  }
+  const folderID = target.folderHeader ? target.id : target.folderID || ''
+  if ((p.sessions.find((session) => session.id === id)?.folderID || '') !== folderID) {
+    if (!(await action('SetSessionFolder', id, folderID))) return
+  }
+  if (!target.folderHeader)
+    await action(
+      'MoveSession',
+      id,
+      workspaceRows(p).findIndex((row) => row.id === target.id),
+    )
+}
 const workspaceName = ref(''),
   workspaceDescription = ref(''),
   workspaceEmoji = ref(''),
@@ -152,16 +207,22 @@ const scratchpadView = ref(null),
   quitting = ref(false),
   newWorktree = ref(true),
   sessionAgent = ref(''),
+  sessionInterfaceMode = ref(''),
   // New Session's branch name (empty names it after the session) and base (empty is the current commit).
   newBranch = ref(''),
   newBase = ref(''),
+  // The branch and worktree folder New Session would create, from NewSessionBranch.
+  newBranchPreview = ref(null),
   worktreeBranches = ref({ current: '', branches: [] }),
   // False when the New Session repository folder is not in a Git repository, so it cannot have worktrees.
   worktreeAvailable = ref(true),
   removeWorktree = ref(false),
   initializingGit = ref(false),
   gitInitialized = ref(false),
-  offerGitInit = ref(false)
+  offerGitInit = ref(false),
+  // New Deck and New Document only need a name; the user describes the rest in the conversation.
+  deckName = ref(''),
+  docName = ref('')
 const activeSessionCount = computed(
   () => appState.value.workspaces.flatMap((p) => p.sessions).filter((s) => s.running).length,
 )
@@ -176,6 +237,8 @@ const defaultSessionAgent = computed(() => workspaceAgent(modalWorkspace.value, 
 const sessionAgents = computed(() =>
   [...agents].sort((a, b) => Number(b.id === defaultSessionAgent.value) - Number(a.id === defaultSessionAgent.value)),
 )
+// Decks and documents need an agent that receives Orchestra's instructions when it starts.
+const outputAgents = computed(() => sessionAgents.value.filter((agent) => agent.initialPrompt !== false))
 const scratchpadWorkspaceID = ref('')
 const scratchpadWorkspace = computed(() => appState.value.workspaces.find((p) => p.id === scratchpadWorkspaceID.value))
 const removalWorkspaceID = ref('')
@@ -190,11 +253,17 @@ const activeFile = computed(() =>
     (file) =>
       file.id === activeFileID.value &&
       file.workspaceID === workspace.value?.id &&
-      workspace.value.sessions.some((s) => s.id === file.sessionID),
+      workspace.value.sessions.some((s) => s.id === file.sessionID && s.directoryRevision === file.directoryRevision),
   ),
 )
 const globalView = ref('')
+// Live state of each Browser view's native page, from "browser" events, keyed by view ID.
+const browserStates = ref({}),
+  browserSupported = ref(false)
 const currentDestination = computed(() => globalView.value || activeFile.value?.id || destination(workspace.value))
+const currentBrowser = computed(() =>
+  globalView.value ? undefined : workspace.value?.browsers?.find((b) => b.id === currentDestination.value),
+)
 const session = computed(() =>
   globalView.value
     ? undefined
@@ -212,16 +281,30 @@ watch(
   () => appState.value.workspaces,
   (workspaces) => {
     openedFiles.value = openedFiles.value.filter((file) =>
-      workspaces.some((p) => p.id === file.workspaceID && p.sessions.some((s) => s.id === file.sessionID)),
+      workspaces.some(
+        (p) =>
+          p.id === file.workspaceID &&
+          p.sessions.some((s) => s.id === file.sessionID && s.directoryRevision === file.directoryRevision),
+      ),
     )
   },
 )
 function openFile(path) {
   if (!session.value || !workspace.value) return
-  const id = 'file:' + JSON.stringify([session.value.id, path])
+  const id = 'file:' + JSON.stringify([session.value.id, session.value.directoryRevision, path])
   if (!openedFiles.value.some((file) => file.id === id))
-    openedFiles.value.push({ id, workspaceID: workspace.value.id, sessionID: session.value.id, path })
+    openedFiles.value.push({
+      id,
+      workspaceID: workspace.value.id,
+      sessionID: session.value.id,
+      directoryRevision: session.value.directoryRevision,
+      path,
+    })
   activeFileID.value = id
+}
+function sharedDirectoryWarning(sess) {
+  const peers = sess.sharedDirectory.map(({ id, name, status }) => `${name} (${id}, ${status})`).join(', ')
+  return `Shared directory with ${peers}. The association is advisory. Agents and other processes can still write here.`
 }
 function fileDetail(file, workspace) {
   return [worktreeName(workspace.sessions.find((s) => s.id === file.sessionID)), file.path].filter(Boolean).join(' · ')
@@ -342,7 +425,9 @@ const sidebarWorkspaces = computed(() =>
   visibleSidebarWorkspaces(appState.value.workspaces, appState.value.selectedWorkspaceID, preferences.value.arcMode),
 )
 const sidebarWidth = computed(() => preferences.value.sidebarWidth || 280)
-const showsDiff = computed(() => Boolean(preferences.value.diffPaneOpen && session.value))
+// Decks and documents already fill the window beside their conversation, so they have no side pane.
+const hasSidePane = computed(() => Boolean(session.value && !session.value.deck && !session.value.doc))
+const showsDiff = computed(() => Boolean(preferences.value.diffPaneOpen && hasSidePane.value))
 // Codex reports a user interrupt as waiting, so a session the user just typed in stays quiet.
 const lastKey = {}
 const chime = attentionSound(() => new Audio('/sounds/attention.wav').play().catch(() => {}))
@@ -394,9 +479,24 @@ function openModal(kind, p = workspace.value, initialCommand = '') {
     worktreeAvailable.value = true
     if (p) sessionWorkspaceID.value = p.id
     sessionAgent.value = sessionAgents.value[0].id
+    sessionInterfaceMode.value = ''
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
     checkWorktree(modalWorkspace.value?.id, sessionRepositoryID.value)
+  }
+  if (kind === 'doc') {
+    if (p) sessionWorkspaceID.value = p.id
+    sessionAgent.value = outputAgents.value[0].id
+    sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
+    sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
+    docName.value = ''
+  }
+  if (kind === 'deck') {
+    if (p) sessionWorkspaceID.value = p.id
+    sessionAgent.value = outputAgents.value[0].id
+    sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
+    sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
+    deckName.value = ''
   }
 }
 // Worktrees, branches and Git initialization belong to the chosen repository.
@@ -428,6 +528,31 @@ async function checkWorktree(id, repositoryID) {
 async function loadWorktreeBranches(id, repositoryID) {
   const branches = await call('WorktreeBranches', id, repositoryID).catch(() => null)
   if (branches && choosingRepository(id, repositoryID)) worktreeBranches.value = branches
+}
+// New Session shows the branch and worktree folder it would create; creating checks them again.
+let branchPreviewRequest = 0
+watch(
+  () =>
+    modal.value === 'session' && newWorktree.value && worktreeAvailable.value && modalWorkspace.value
+      ? [modalWorkspace.value.id, sessionRepositoryID.value, sessionAgent.value, newBranch.value]
+      : null,
+  async (args) => {
+    const token = ++branchPreviewRequest
+    if (!args) return (newBranchPreview.value = null)
+    // Typing a branch name waits for a pause before Git checks it.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    if (token !== branchPreviewRequest) return
+    const result = await call('NewSessionBranch', ...args.slice(0, 3), '', null, args[3]).catch(() => null)
+    if (token === branchPreviewRequest) newBranchPreview.value = result
+  },
+  { deep: true },
+)
+async function setWorkspaceBranchNaming(id, naming) {
+  try {
+    apply(await call('SetWorkspaceBranchNaming', id, naming))
+  } catch (e) {
+    error.value = String(e)
+  }
 }
 // The status bar toggle and the command switch to the opposite of what is shown, leaving System.
 function toggleAppearance() {
@@ -514,7 +639,9 @@ async function runCommand({ command: kind, item }) {
   if (kind === 'theme') return changePreferences({ ...preferences.value, theme: item.theme })
   if (kind === 'appearance') return toggleAppearance()
   if (kind === 'terminal') return newTerminal(workspace.value)
+  if (kind === 'browser') return newBrowser(workspace.value)
   if (kind === 'openIn') return openIn(session.value, item.app)
+  if (kind === 'switchInterface') return switchInterface(session.value, item.mode)
   if (kind === 'renameSession') return edit(session.value.id, session.value.name, 'Session')
   if (kind === 'copyPath') return copyPath(workspace.value, session.value)
   if (kind === 'closeSession') return closeSession(workspace.value, session.value)
@@ -547,7 +674,11 @@ function navigate(step) {
     sidebarWorkspaces.value.map((p) => ({
       ...p,
       isExpanded: preferences.value.arcMode || p.isExpanded,
-      sessions: [...p.sessions, ...openedFiles.value.filter((file) => file.workspaceID === p.id)],
+      sessions: [
+        ...p.sessions,
+        ...(p.browsers || []),
+        ...openedFiles.value.filter((file) => file.workspaceID === p.id),
+      ],
     })),
     workspace.value?.id,
     currentDestination.value,
@@ -565,7 +696,7 @@ function toggleSidebar() {
 }
 // The pane's open state is a preference, so it follows the user across sessions and restarts.
 function toggleFiles() {
-  if (modal.value || !session.value) return
+  if (modal.value || !hasSidePane.value) return
   if (showsDiff.value && sidebarTab.value === 'Files') {
     toggleDiff()
     return
@@ -574,7 +705,7 @@ function toggleFiles() {
   if (!showsDiff.value) toggleDiff()
 }
 function togglePullRequest() {
-  if (modal.value || !sessionRepository(workspace.value, session.value)?.gitHub) return
+  if (modal.value || !hasSidePane.value || !sessionRepository(workspace.value, session.value)?.gitHub) return
   if (showsDiff.value && sidebarTab.value === 'PR') {
     toggleDiff()
     return
@@ -584,7 +715,7 @@ function togglePullRequest() {
   if (!showsDiff.value) toggleDiff()
 }
 function toggleDiff() {
-  if (modal.value) return
+  if (modal.value || (session.value && !hasSidePane.value)) return
   const closing = preferences.value.diffPaneOpen,
     inPane = document.activeElement?.closest('.diff-pane')
   changePreferences({ ...preferences.value, diffPaneOpen: !closing })
@@ -628,7 +759,12 @@ async function select(p, dest) {
   const sess = p.sessions.find((s) => s.id === dest)
   if (sess) {
     visitedTerminals.value.add(sess.id)
-    if (sess.restored && (!sess.hasLaunched || sess.agentSessionID || isTerminal(sess))) await start(sess, false)
+    if (
+      sess.restored &&
+      sess.interfaceMode !== 'chat' &&
+      (!sess.hasLaunched || sess.agentSessionID || isTerminal(sess))
+    )
+      await start(sess, false)
   }
   return state
 }
@@ -650,6 +786,27 @@ async function start(sess, newConversation) {
   } finally {
     busy.value = false
   }
+}
+// A running session stops and resumes its conversation in the other interface, or with another model.
+const switchInterface = (sess, mode) => restartWith(sess, () => call('SetSessionMode', sess.id, mode))
+const changeModel = (sess, { model, effort }) =>
+  restartWith(sess, () => call('SetSessionModel', sess.id, model, effort))
+// A rejected change still resumes the session it stopped.
+async function restartWith(sess, change) {
+  let stopped = false
+  busy.value = true
+  try {
+    if (sess.running) {
+      apply(await call('StopSession', sess.id))
+      stopped = true
+    }
+    apply(await change())
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+  if (stopped) await start(sess, false)
 }
 async function chooseFolder() {
   try {
@@ -688,6 +845,7 @@ async function createSession(
   base = '',
   // Empty starts in the repository New Session chose last.
   repositoryID = '',
+  interfaceMode = '',
 ) {
   busy.value = true
   try {
@@ -706,6 +864,7 @@ async function createSession(
         profileID,
         branch,
         base,
+        interfaceMode,
       ),
     )
     visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
@@ -713,6 +872,48 @@ async function createSession(
   } catch (e) {
     formError.value = String(e)
     offerGitInit.value = needsGitRepository(e) || !worktreeAvailable.value
+  } finally {
+    busy.value = false
+  }
+}
+async function createDoc() {
+  busy.value = true
+  try {
+    const state = apply(
+      await call(
+        'CreateDoc',
+        modalWorkspace.value.id,
+        sessionRepositoryID.value,
+        sessionAgent.value,
+        docName.value,
+        sessionProfileID.value,
+      ),
+    )
+    visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
+    closeModal()
+  } catch (e) {
+    formError.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function createDeck() {
+  busy.value = true
+  try {
+    const state = apply(
+      await call(
+        'CreateDeck',
+        modalWorkspace.value.id,
+        sessionRepositoryID.value,
+        sessionAgent.value,
+        deckName.value,
+        sessionProfileID.value,
+      ),
+    )
+    visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
+    closeModal()
+  } catch (e) {
+    formError.value = String(e)
   } finally {
     busy.value = false
   }
@@ -746,6 +947,49 @@ async function newTerminal(p) {
     formError.value = ''
   }
 }
+// A new Browser view starts empty, with its address field focused.
+function newBrowser(p, address = '') {
+  menu.value = null
+  globalView.value = ''
+  activeFileID.value = ''
+  return action('CreateBrowser', p.id, address)
+}
+async function closeBrowser(b) {
+  menu.value = null
+  if (await action('CloseBrowser', b.id)) delete browserStates.value[b.id]
+}
+function browserMenu(event, p, b) {
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  menu.value = {
+    kind: 'browser',
+    workspace: p,
+    browser: b,
+    x: Math.min(event.clientX ?? rect.left, innerWidth - 230),
+    y: Math.min(event.clientY ?? rect.bottom, innerHeight - 200),
+  }
+}
+function moveBrowser(p, b, step) {
+  menu.value = null
+  const index = p.browsers.findIndex((x) => x.id === b.id) + step
+  if (index >= 0 && index < p.browsers.length) action('MoveBrowser', b.id, index)
+}
+const browserURL = (b) => browserStates.value[b.id]?.url || b.url || ''
+// Pages open only http(s) here; other addresses go to the app the system chooses for them.
+function openExternally(url) {
+  menu.value = null
+  if (!url) return
+  if (preview) window.open(url, '_blank', 'noopener,noreferrer')
+  else window.runtime.BrowserOpenURL(url)
+}
+function onBrowserEvent(e) {
+  if (e.kind === 'popup') {
+    const p = appState.value.workspaces.find((p) => p.browsers?.some((b) => b.id === e.id))
+    if (p) newBrowser(p, e.url)
+    return
+  }
+  browserEvent(browserStates.value, e)
+}
 // item is the detail Work Items or Reviews shows; its provider writes the session's task.
 function workOn(item, choice = {}) {
   const repositoryID = executionRepository(workspace.value, item, choice.repositoryID)
@@ -753,19 +997,15 @@ function workOn(item, choice = {}) {
     error.value = 'Choose an execution repository.'
     return
   }
-  return startWorkItemSession(
-    itemReference(item),
-    repositoryID,
-    item.prompt,
-    `${item.identifier} ${item.title}`,
-    choice,
-  )
+  const { name, reference } = workItemSession(item)
+  return startWorkItemSession(reference, repositoryID, item.prompt, name, choice)
 }
 // Like Review, this only starts a new session; it never types into an existing one. The
 // conflict carries the reference to the pull request that the Store gives it.
 function resolveConflicts(conflict, choice = {}) {
   const task = conflictTask(conflict)
-  return startWorkItemSession(conflict.reference, conflict.repositoryID, task.prompt, task.name, choice)
+  const reference = { ...conflict.reference, title: `Resolve conflicts ${conflict.title || ''}` }
+  return startWorkItemSession(reference, conflict.repositoryID, task.prompt, task.name, choice)
 }
 async function startWorkItemSession(reference, repositoryID, prompt, name, choice) {
   if (busy.value) return
@@ -779,7 +1019,7 @@ async function startWorkItemSession(reference, repositoryID, prompt, name, choic
     choice.model,
     choice.effort,
     choice.profileID,
-    '',
+    choice.branch || '',
     '',
     repositoryID,
   )
@@ -973,13 +1213,13 @@ async function closeSession(p, sess) {
   menu.value = null
   sessionID.value = sess.id
   sessionWorkspaceID.value = p.id
-  removeWorktree.value = preferences.value.confirmSessionClose
+  removeWorktree.value = preferences.value.confirmSessionClose && !sess.adoptedDirectory && !sess.ownedWorktreeShared
   if (preferences.value.confirmSessionClose) openModal('close')
   else await confirmClose()
 }
 async function confirmClose() {
   const id = sessionID.value
-  const result = await action('CloseSession', id, removeWorktree.value)
+  const result = await action('CloseSession', id, removeWorktree.value && !modalSession.value?.ownedWorktreeShared)
   if (result) {
     visitedTerminals.value.delete(id)
     closeModal()
@@ -1248,7 +1488,8 @@ watch(
   currentDestination,
   (value) => {
     if (gitHubViews.includes(value) && workspace.value) visitedGitHub.value.add(workspace.value.id + ':' + value)
-    if (session.value && !session.value.restored) visitedTerminals.value.add(session.value.id)
+    if (session.value && (!session.value.restored || session.value.interfaceMode === 'chat'))
+      visitedTerminals.value.add(session.value.id)
   },
   { immediate: true },
 )
@@ -1256,6 +1497,7 @@ onMounted(async () => {
   unsubs = [
     on('state', apply),
     on('command', command),
+    on('browser', onBrowserEvent),
     on('quit-request', requestQuit),
     on('update', (status) => (updateStatus.value = status)),
     on('local-main-behind', (notice) => (localMainNotice.value = notice)),
@@ -1268,6 +1510,9 @@ onMounted(async () => {
   addEventListener('focus', loadOpenInApps)
   addEventListener('focus', loadWorkspaceIcons)
   loadOpenInApps()
+  call('BrowserSupported')
+    .then((value) => (browserSupported.value = value))
+    .catch(() => {})
   try {
     setSystemPalettes(await call('SystemPalettes'))
     await loadCustomThemes()
@@ -1467,13 +1712,28 @@ onBeforeUnmount(() => {
                     >
                   </button></template
                 ><SidebarList
-                  :items="workspaceRows(p)"
+                  :items="workspaceSidebarRows(p)"
                   handle=".session-row,.scratchpad-row"
                   kind="session-sort-list"
-                  :reorder="(id, index) => move('session', id, index, p.id)"
+                  :reorder="(id, index) => moveSidebarRow(p, id, index)"
                   ><template #default="{ item: sess }"
                     ><button
-                      v-if="sess.scratchpad"
+                      v-if="sess.folderHeader"
+                      class="sidebar-row session-folder-row"
+                      :aria-expanded="!sess.collapsed"
+                      :title="sess.name"
+                      @click="action('ToggleSessionFolder', sess.id)"
+                      @contextmenu="folderMenu($event, p, sess)"
+                      @keydown.shift.f10.prevent="folderMenu($event, p, sess)"
+                    >
+                      <Icon :name="sess.collapsed ? 'chevron.right' : 'chevron.down'" :size="9" />
+                      <Icon :name="sess.collapsed ? 'folder.fill' : 'folder'" :size="15" />
+                      <span class="truncate">{{ sess.name }}</span>
+                      <span class="sidebar-item-count">{{
+                        p.sessions.filter((session) => session.folderID === sess.id).length
+                      }}</span></button
+                    ><button
+                      v-else-if="sess.scratchpad"
                       class="sidebar-row scratchpad-row"
                       :class="{ selected: workspace?.id === p.id && currentDestination === 'scratchpad' }"
                       @click="select(p, 'scratchpad')"
@@ -1486,10 +1746,13 @@ onBeforeUnmount(() => {
                     ><template v-else
                       ><button
                         class="sidebar-row session-row"
-                        :class="{ selected: workspace?.id === p.id && currentDestination === sess.id }"
+                        :class="{
+                          selected: workspace?.id === p.id && currentDestination === sess.id,
+                          'folder-session': !!sess.folderID,
+                        }"
                         :title="
                           (repositoryLabel(p, sess) ? repositoryLabel(p, sess) + ' — ' : '') +
-                          (sess.worktreeBranch ? sess.worktreeBranch + ' · ' + sess.worktreeDirectory + ' — ' : '') +
+                          (worktreeName(sess) ? sessionPath(p, sess) + ' — ' : '') +
                           sess.name +
                           ' — Profile: ' +
                           profileName(appState.profiles, sess.profileID) +
@@ -1522,7 +1785,16 @@ onBeforeUnmount(() => {
                             >{{ sessionProfile(appState.profiles, p, sess).symbol }}</span
                           ></span
                         ><span class="session-name"
-                          ><span>{{ sess.name }}</span
+                          ><span
+                            ><Icon
+                              v-if="sess.deck || sess.doc"
+                              class="session-kind"
+                              :name="sess.deck ? 'presentation' : 'doc.text'"
+                              :size="12"
+                            /><span v-if="sess.deck || sess.doc" class="visually-hidden">{{
+                              sess.deck ? 'Deck: ' : 'Document: '
+                            }}</span
+                            >{{ sess.name }}</span
                           ><span v-if="!sess.restored && sess.exitMessage" class="visually-hidden">, ended</span
                           ><small v-if="sess.restored">{{
                             !sess.hasLaunched || isTerminal(sess)
@@ -1531,8 +1803,8 @@ onBeforeUnmount(() => {
                                 ? 'Ready to resume'
                                 : 'Resume unavailable'
                           }}</small
-                          ><small v-if="repositoryLabel(p, sess) || sess.worktreeBranch" class="truncate">{{
-                            [repositoryLabel(p, sess), sess.worktreeBranch].filter(Boolean).join(' · ')
+                          ><small v-if="repositoryLabel(p, sess) || worktreeName(sess)" class="truncate">{{
+                            [repositoryLabel(p, sess), worktreeName(sess)].filter(Boolean).join(' · ')
                           }}</small></span
                         ><span
                           v-if="appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length"
@@ -1540,7 +1812,15 @@ onBeforeUnmount(() => {
                           >{{
                             appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length
                           }}</span
-                        ><i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
+                        ><span
+                          v-if="sess.sharedDirectory?.length"
+                          class="shared-directory-badge"
+                          :title="sharedDirectoryWarning(sess)"
+                        >
+                          <Icon name="exclamationmark.triangle" :size="13" />
+                          <span class="visually-hidden">{{ sharedDirectoryWarning(sess) }}</span>
+                        </span>
+                        <i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
                       ><!-- prettier-ignore-attribute @click --><button
                         v-if="sess.statusNeedsSetup"
                         class="status-help"
@@ -1551,6 +1831,40 @@ onBeforeUnmount(() => {
                     ></template
                   ></SidebarList
                 >
+                <div
+                  v-for="b in p.browsers || []"
+                  :key="b.id"
+                  class="sidebar-file-row browser-row"
+                  :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                >
+                  <button
+                    class="sidebar-row"
+                    :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                    :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
+                    :aria-current="workspace?.id === p.id && currentDestination === b.id ? 'page' : undefined"
+                    @click="select(p, b.id)"
+                    @contextmenu="browserMenu($event, p, b)"
+                    @keydown.shift.f10.prevent="browserMenu($event, p, b)"
+                  >
+                    <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
+                      v-else
+                      name="globe"
+                      :size="15"
+                    /><span class="session-name"
+                      ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
+                      ><small v-if="browserHost(browserURL(b))" class="truncate">{{ browserHost(browserURL(b)) }}</small
+                      ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
+                    >
+                  </button>
+                  <button
+                    class="icon-button"
+                    :aria-label="'Close ' + browserLabel(b, browserStates[b.id])"
+                    title="Close Browser"
+                    @click="closeBrowser(b)"
+                  >
+                    <Icon name="xmark" :size="10" />
+                  </button>
+                </div>
                 <div
                   v-for="file in openedFiles.filter((file) => file.workspaceID === p.id)"
                   :key="file.id"
@@ -1679,16 +1993,29 @@ onBeforeUnmount(() => {
             <p>Choose a repository and an agent to start a session in this workspace.</p>
             <button class="standard-button" @click="openModal('session')">New Session</button>
           </div>
+          <BrowserView
+            v-if="currentBrowser"
+            :key="currentBrowser.id"
+            :browser="currentBrowser"
+            :live="browserStates[currentBrowser.id]"
+            :supported="browserSupported"
+            :hidden="Boolean(modal || menu)"
+            @external="openExternally"
+            @dismiss="(id) => browserStates[id] && (browserStates[id].notice = null)"
+          />
           <FileView v-if="activeFile" :file="activeFile" :session="session" @close="closeFile(activeFile)" />
-          <div v-if="session?.restored && !activeFile" class="empty-state">
-            <OpenInButton
-              v-if="!preferences.hideOpenInButton"
-              :apps="openInApps"
-              :last="preferences.openInApp"
-              :visible="!modal"
-              @open="openIn(session, $event)"
-              @copy="copyPath(workspace, session)"
-            />
+          <div v-if="session?.restored && session.interfaceMode !== 'chat' && !activeFile" class="empty-state">
+            <div class="session-tools">
+              <SessionInterface :session="session" :busy="busy" @mode="switchInterface(session, $event)" />
+              <OpenInButton
+                v-if="!preferences.hideOpenInButton"
+                :apps="openInApps"
+                :last="preferences.openInApp"
+                :visible="!modal"
+                @open="openIn(session, $event)"
+                @copy="copyPath(workspace, session)"
+              />
+            </div>
             <Icon name="terminal" :size="48" />
             <h2>
               {{
@@ -1702,9 +2029,9 @@ onBeforeUnmount(() => {
             <p>
               {{
                 !session.hasLaunched
-                  ? `Start ${session.name} in ${session.worktreeBranch ? 'its worktree (' + session.worktreeBranch + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                  ? `Start ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
                   : session.agentSessionID
-                    ? `Resume ${session.name} in ${session.worktreeBranch ? 'its worktree (' + session.worktreeBranch + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                    ? `Resume ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
                     : 'Orchestra could not capture this agent’s conversation ID. Starting again creates a new conversation.'
               }}
             </p>
@@ -1726,44 +2053,91 @@ onBeforeUnmount(() => {
         <template v-for="p in appState.workspaces" :key="'terminals-' + p.id"
           ><template v-for="sess in p.sessions" :key="sess.id"
             ><section
-              v-if="visitedTerminals.has(sess.id) && !sess.restored"
+              v-if="
+                (visitedTerminals.has(sess.id) || session?.id === sess.id) &&
+                (!sess.restored || sess.interfaceMode === 'chat')
+              "
               v-show="workspace?.id === p.id && currentDestination === sess.id"
               class="terminal-pane"
             >
-              <div v-if="sess.exitMessage" class="exit-banner">
-                <span>{{ sess.exitMessage }}</span
+              <div v-if="sess.restored || sess.exitMessage" class="exit-banner">
+                <span>{{ sess.exitMessage || (sess.hasLaunched ? 'Session stopped' : 'Ready to start') }}</span
                 ><button v-if="isTerminal(sess)" class="standard-button" :disabled="busy" @click="start(sess, true)">
                   Start New Shell</button
                 ><template v-else
-                  ><button class="standard-button" :disabled="!sess.agentSessionID || busy" @click="start(sess, false)">
-                    Resume Session</button
-                  ><button v-if="!sess.agentSessionID" class="standard-button" @click="start(sess, true)">
+                  ><button
+                    v-if="!sess.hasLaunched || sess.agentSessionID"
+                    class="standard-button"
+                    :disabled="busy"
+                    @click="start(sess, false)"
+                  >
+                    {{ sess.hasLaunched ? 'Resume Session' : 'Start Session' }}</button
+                  ><button v-else class="standard-button" :disabled="busy" @click="start(sess, true)">
                     Start New Conversation
                   </button></template
                 >
               </div>
-              <div class="terminal-stack">
-                <OpenInButton
-                  v-if="!preferences.hideOpenInButton"
-                  :apps="openInApps"
-                  :last="preferences.openInApp"
-                  :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
-                  @open="openIn(sess, $event)"
-                  @copy="copyPath(p, sess)"
-                /><TerminalView
-                  :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
+              <div class="terminal-row">
+                <div class="terminal-stack">
+                  <!-- Chat keeps its view clear; the command bar switches interfaces and opens the folder. -->
+                  <div v-if="sess.interfaceMode !== 'chat'" class="session-tools">
+                    <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
+                      v-if="!preferences.hideOpenInButton"
+                      :apps="openInApps"
+                      :last="preferences.openInApp"
+                      :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
+                      @open="openIn(sess, $event)"
+                      @copy="copyPath(p, sess)"
+                    />
+                  </div>
+                  <ChatView
+                    v-if="sess.interfaceMode === 'chat'"
+                    :key="'chat-' + sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                    :session="sess"
+                    :appearance="shownPreferences.appearance"
+                    :show-tools="!!preferences.showChatTools"
+                    :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
+                    @error="error = $event"
+                    @key="lastKey[sess.id] = Date.now()"
+                    @model="changeModel(sess, $event)"
+                  /><TerminalView
+                    v-else
+                    :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
+                    :session="sess"
+                    :preferences="shownPreferences"
+                    :translucent="translucent"
+                    :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                    @error="error = $event"
+                    @key="lastKey[sess.id] = Date.now()"
+                  />
+                </div>
+                <DocView
+                  v-if="sess.doc"
                   :session="sess"
-                  :preferences="shownPreferences"
-                  :translucent="translucent"
+                  :agent="agents.find((agent) => agent.id === sess.agent)?.name || sess.agent"
                   :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                  :split="preferences.docSplit || 0.4"
+                  @resize="Object.assign(appState.preferences, $event)"
+                  @resized="changePreferences({ ...preferences })"
                   @error="error = $event"
-                  @key="lastKey[sess.id] = Date.now()"
+                />
+                <DeckView
+                  v-if="sess.deck"
+                  :session="sess"
+                  :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
+                  :split="preferences.deckSplit || 0.4"
+                  :rail-width="preferences.deckRailWidth || 168"
+                  :rail-hidden="!!preferences.deckRailHidden"
+                  @resize="Object.assign(appState.preferences, $event)"
+                  @resized="changePreferences({ ...preferences })"
+                  @error="error = $event"
                 />
               </div></section></template
         ></template>
       </div>
       <SessionDiff
         v-if="showsDiff"
+        :key="session.id + '-' + (session.directoryRevision || 0)"
         :session="session"
         :selected-path="activeFile?.path"
         :tab="sidebarTab"
@@ -1819,8 +2193,51 @@ onBeforeUnmount(() => {
           <Icon name="terminal" :size="14" />Session</button
         ><button role="menuitem" @click="newTerminal(menu.workspace)">
           <Icon name="terminal" :size="14" />Terminal</button
+        ><button role="menuitem" @click="newBrowser(menu.workspace)"><Icon name="globe" :size="14" />Browser</button
+        ><button role="menuitem" @click="openModal('doc', menu.workspace)">
+          <Icon name="doc.text" :size="14" />Document</button
+        ><button role="menuitem" @click="openModal('deck', menu.workspace)">
+          <Icon name="presentation" :size="14" />Deck</button
+        ><button role="menuitem" @click="openFolder('create', menu.workspace)">
+          <Icon name="folder" :size="14" />Folder</button
         ><button role="menuitem" @click="select(menu.workspace, 'scratchpad')">
           <Icon name="note.text" :size="14" />Scratchpad
+        </button></template
+      ><template v-else-if="menu.kind === 'folder'">
+        <button role="menuitem" @click="openFolder('rename', menu.workspace, menu.folder)">Rename Folder…</button>
+        <hr />
+        <button role="menuitem" class="destructive" @click="openFolder('delete', menu.workspace, menu.folder)">
+          Delete Folder…
+        </button> </template
+      ><template v-else-if="menu.kind === 'browser'"
+        ><button
+          role="menuitem"
+          :disabled="!browserURL(menu.browser)"
+          @click="openExternally(browserURL(menu.browser))"
+        >
+          <Icon name="arrow.up.right.square" :size="14" />Open in External Browser</button
+        ><button
+          role="menuitem"
+          :disabled="!browserURL(menu.browser)"
+          @click="copy(browserURL(menu.browser)).then(() => (menu = null))"
+        >
+          <Icon name="doc.on.doc" :size="14" />Copy Address</button
+        ><button
+          role="menuitem"
+          :disabled="menu.workspace.browsers[0]?.id === menu.browser.id"
+          @click="moveBrowser(menu.workspace, menu.browser, -1)"
+        >
+          Move Up</button
+        ><button
+          role="menuitem"
+          :disabled="menu.workspace.browsers.at(-1)?.id === menu.browser.id"
+          @click="moveBrowser(menu.workspace, menu.browser, 1)"
+        >
+          Move Down
+        </button>
+        <hr />
+        <button role="menuitem" class="destructive" @click="closeBrowser(menu.browser)">
+          <Icon name="xmark" :size="14" />Close Browser
         </button></template
       ><template v-else-if="menu.kind === 'workspace'"
         ><button
@@ -1900,6 +2317,12 @@ onBeforeUnmount(() => {
       >
       <template v-else
         ><button role="menuitem" @click="edit(menu.session.id, menu.session.name, 'Session')">Edit Session…</button
+        ><button
+          v-if="menu.workspace.folders?.length"
+          role="menuitem"
+          @click="openFolder('move', menu.workspace, null, menu.session)"
+        >
+          Move to Folder…</button
         ><template v-if="isTerminal(menu.session)"
           ><!-- prettier-ignore-attribute @click --><button
             v-if="menu.session.activity === 'ended'"
@@ -1916,7 +2339,14 @@ onBeforeUnmount(() => {
             @click="start(menu.session,false);menu=null"
           >
             Resume Session</button
-          ><button role="menuitem" @click="messages(menu.workspace, menu.session)">Messages…</button></template
+          ><button role="menuitem" @click="messages(menu.workspace, menu.session)">Messages…</button
+          ><!-- prettier-ignore-attribute @click --><button
+            v-if="menu.session.running"
+            role="menuitem"
+            @click="action('StopSession',menu.session.id);menu=null"
+          >
+            Stop Session
+          </button></template
         ><!-- prettier-ignore-attribute @click --><button
           role="menuitem"
           @click="copy(menu.session.id).catch(e=>error=String(e));menu=null"
@@ -2177,6 +2607,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </section>
+          <BranchNaming
+            :id="'workspace-branch-naming-' + editedWorkspace.id"
+            :naming="editedWorkspace.branchNaming || null"
+            :inherited="preferences.branchNaming || {}"
+            @change="setWorkspaceBranchNaming(editedWorkspace.id, $event)"
+          />
           <div>
             <WorkspaceSources
               v-if="editedWorkspace"
@@ -2260,6 +2696,7 @@ onBeforeUnmount(() => {
             newBranch,
             newBase,
             sessionRepositoryID,
+            sessionInterfaceMode,
           )
         "
       >
@@ -2291,6 +2728,7 @@ onBeforeUnmount(() => {
             <select
               id="session-agent"
               v-model="sessionAgent"
+              @change="sessionInterfaceMode = ''"
               :disabled="busy"
               :autofocus="repositories(modalWorkspace).length < 2"
             >
@@ -2299,6 +2737,18 @@ onBeforeUnmount(() => {
               </option></select
             ><Icon name="chevron.up.chevron.down" :size="10" />
           </div>
+        </div>
+        <div v-if="supportsChat(sessionAgent)" class="setting-row session-profile">
+          <div>
+            <span>Interface</span>
+            <p class="muted caption">Default: {{ preferences.chatAgents?.includes(sessionAgent) ? 'Chat' : 'CLI' }}</p>
+          </div>
+          <InterfaceChoice
+            label="New session interface"
+            :model-value="sessionInterfaceMode || (preferences.chatAgents?.includes(sessionAgent) ? 'chat' : 'cli')"
+            :disabled="busy"
+            @update:model-value="sessionInterfaceMode = $event"
+          />
         </div>
         <label class="worktree-option" for="new-worktree"
           ><input
@@ -2327,12 +2777,25 @@ onBeforeUnmount(() => {
               v-model="newBranch"
               class="session-branch"
               :disabled="busy"
-              placeholder="Named after the session"
+              :placeholder="newBranchPreview?.branch || 'Named after the session'"
               spellcheck="false"
               autocapitalize="off"
               autocomplete="off"
+              :aria-invalid="!!newBranchPreview?.error"
+              aria-describedby="session-branch-preview"
             />
           </div>
+          <p id="session-branch-preview" class="muted caption branch-preview-line" aria-live="polite">
+            <template v-if="newBranchPreview?.error"
+              ><span class="error">{{ newBranchPreview.error }}</span></template
+            ><template v-else-if="newBranchPreview"
+              ><Icon name="arrow.triangle.branch" :size="12" /><span class="visually-hidden">Branch</span
+              ><code>{{ newBranchPreview.branch }}</code
+              ><Icon name="folder" :size="12" /><span class="visually-hidden">Worktree folder</span
+              ><code :title="newBranchPreview.directory">{{ newBranchPreview.folder }}</code
+              ><span v-if="newBranchPreview.fallback">{{ newBranchPreview.fallback }}</span></template
+            >
+          </p>
           <div class="setting-row session-profile">
             <label for="session-base">Start From</label>
             <div class="theme-select general-select">
@@ -2383,6 +2846,137 @@ onBeforeUnmount(() => {
           <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
           ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent">
             Create Session
+          </button>
+        </footer>
+      </form></Modal
+    >
+    <Modal v-else-if="modal === 'doc'" label="New Document" @close="!busy && closeModal()"
+      ><form class="session-dialog doc-dialog" @submit.prevent="createDoc">
+        <h2>New Document</h2>
+        <div>
+          <p>
+            The agent writes a Markdown document that appears beside your conversation with it, where you can edit it
+            too.
+          </p>
+          <p class="muted caption workspace-path">
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/docs
+          </p>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="doc-name">Name</label>
+          <input
+            id="doc-name"
+            v-model="docName"
+            class="session-branch"
+            :disabled="busy"
+            placeholder="Editor RFC"
+            autocomplete="off"
+            autofocus
+          />
+        </div>
+        <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
+          <label for="doc-repository">Repository</label>
+          <div class="theme-select general-select">
+            <select id="doc-repository" v-model="sessionRepositoryID" :disabled="busy">
+              <option v-for="repo in repositories(modalWorkspace)" :key="repo.id" :value="repo.id">
+                {{ repo.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="doc-agent">Agent</label>
+          <div class="theme-select session-agent">
+            <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
+            <select id="doc-agent" v-model="sessionAgent" :disabled="busy">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
+                {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div v-if="appState.profiles.length" class="setting-row session-profile">
+          <label for="doc-profile">Profile</label>
+          <div class="theme-select general-select">
+            <select id="doc-profile" v-model="sessionProfileID" :disabled="busy">
+              <option value="">Default</option>
+              <option v-for="profile in appState.profiles" :key="profile.id" :value="profile.id">
+                {{ profile.emoji ? profile.emoji + ' ' : '' }}{{ profile.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+        <footer>
+          <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
+          ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent || !docName.trim()">
+            Create Document
+          </button>
+        </footer>
+      </form></Modal
+    >
+    <Modal v-else-if="modal === 'deck'" label="New Deck" @close="!busy && closeModal()"
+      ><form class="session-dialog" @submit.prevent="createDeck">
+        <h2>New Deck</h2>
+        <div>
+          <p>The agent writes one HTML file per slide, and the slides appear beside your conversation with it.</p>
+          <p class="muted caption workspace-path">
+            {{
+              repositories(modalWorkspace).find((repo) => repo.id === sessionRepositoryID)?.directory
+            }}/orchestra-outputs/decks
+          </p>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="deck-name">Name</label>
+          <input
+            id="deck-name"
+            v-model="deckName"
+            class="session-branch"
+            :disabled="busy"
+            placeholder="Quarterly Review"
+            autocomplete="off"
+            autofocus
+          />
+        </div>
+        <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
+          <label for="deck-repository">Repository</label>
+          <div class="theme-select general-select">
+            <select id="deck-repository" v-model="sessionRepositoryID" :disabled="busy">
+              <option v-for="repo in repositories(modalWorkspace)" :key="repo.id" :value="repo.id">
+                {{ repo.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div class="setting-row session-profile">
+          <label for="deck-agent">Agent</label>
+          <div class="theme-select session-agent">
+            <img :src="agentIcon(sessionAgent, shownPreferences.appearance)" alt="" />
+            <select id="deck-agent" v-model="sessionAgent" :disabled="busy">
+              <option v-for="agent in outputAgents" :key="agent.id" :value="agent.id">
+                {{ agent.name }}{{ agent.id === defaultSessionAgent ? ' (Default)' : '' }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <div v-if="appState.profiles.length" class="setting-row session-profile">
+          <label for="deck-profile">Profile</label>
+          <div class="theme-select general-select">
+            <select id="deck-profile" v-model="sessionProfileID" :disabled="busy">
+              <option value="">Default</option>
+              <option v-for="profile in appState.profiles" :key="profile.id" :value="profile.id">
+                {{ profile.emoji ? profile.emoji + ' ' : '' }}{{ profile.name }}
+              </option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+        <footer>
+          <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
+          ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent || !deckName.trim()">
+            Create Deck
           </button>
         </footer>
       </form></Modal
@@ -2440,6 +3034,7 @@ onBeforeUnmount(() => {
         </footer>
       </div></Modal
     >
+    <SessionFolderDialog v-else-if="modal === 'folder'" v-bind="folderDialog" @state="apply" @close="closeModal" />
     <Modal v-else-if="modal === 'deleteScratchpad'" label="Delete Scratchpad" @close="closeModal"
       ><div class="close-dialog">
         <h2>Delete {{ scratchpadWorkspace?.scratchpadName || 'Scratchpad' }}?</h2>
@@ -2469,11 +3064,14 @@ onBeforeUnmount(() => {
             id="close-worktree"
             v-model="removeWorktree"
             type="checkbox"
-            aria-label="Remove the worktree"
+            aria-label="Remove the owned worktree"
+            :disabled="modalSession.ownedWorktreeShared"
             aria-describedby="close-worktree-description"
           /><span
             ><strong>Remove the worktree</strong
             ><small id="close-worktree-description" class="muted"
+              ><template v-if="modalSession.ownedWorktreeShared"
+                >Another session is associated with this checkout. </template
               >Deletes the checkout at {{ modalSession.worktreeDirectory }}. Sessions with uncommitted changes stay
               open. The {{ modalSession.worktreeBranch }} branch is kept if it has unmerged commits.</small
             ></span
@@ -2493,8 +3091,7 @@ onBeforeUnmount(() => {
           background and {{ keptSessionCount === 1 ? 'reconnects' : 'reconnect' }} when you reopen Orchestra.
           <template v-if="activeSessionCount > keptSessionCount">
             {{ activeSessionCount - keptSessionCount }}
-            {{ activeSessionCount - keptSessionCount === 1 ? 'session was' : 'sessions were' }} started before that
-            setting was on and will be stopped.
+            {{ activeSessionCount - keptSessionCount === 1 ? 'session will' : 'sessions will' }} stop.
           </template>
         </p>
         <p v-else>

@@ -1,10 +1,7 @@
-<script>
-// Model catalogs come from the installed CLIs, once per agent and account per app run.
-const catalogs = new Map()
-</script>
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { call } from '../shared/api'
+import { launchOptions } from '../shared/agentModels'
 import { agents } from '../shared/appearance'
 import { modelEfforts, effortLabel } from '../shared/workItems'
 import { findProfile } from '../shared/profiles'
@@ -17,6 +14,8 @@ const props = defineProps({
   profileId: String,
   repositories: { type: Array, default: () => [] },
   repositoryId: String,
+  // { workspaceID, name, workItem } previews the session's branch and lets the user rename it.
+  session: Object,
 })
 const emit = defineEmits(['work'])
 const trigger = ref(null),
@@ -32,7 +31,9 @@ const repository = ref(''),
   customModels = ref(false),
   customEfforts = ref([]),
   loading = ref(false),
-  error = ref('')
+  error = ref(''),
+  branch = ref(''),
+  branchPreview = ref(null)
 const choices = computed(() => (props.profiles.length ? 'profile, agent, model and effort' : 'agent, model and effort'))
 const supportsPrompt = (id) => agents.find((a) => a.id === id)?.initialPrompt !== false
 const agentName = computed(() => agents.find((a) => a.id === agent.value)?.name)
@@ -40,7 +41,6 @@ const efforts = computed(() => (models.value.length ? modelEfforts(models.value,
 let request = 0
 async function loadModels() {
   const id = agent.value,
-    key = JSON.stringify([id, profile.value]),
     token = ++request
   model.value = ''
   effort.value = ''
@@ -50,15 +50,13 @@ async function loadModels() {
   error.value = ''
   loading.value = true
   try {
-    if (!catalogs.has(key)) catalogs.set(key, call('AgentLaunchOptions', id, profile.value))
-    const options = await catalogs.get(key)
+    const options = await launchOptions(id, profile.value)
     if (token === request) {
       models.value = options?.models || []
       customModels.value = !!options?.customModel
       customEfforts.value = options?.efforts || []
     }
   } catch (e) {
-    catalogs.delete(key)
     if (token === request) error.value = String(e)
   } finally {
     if (token === request) {
@@ -69,6 +67,27 @@ async function loadModels() {
   }
 }
 watch([agent, profile], loadModels)
+let branchRequest = 0
+watch(
+  () =>
+    open.value && props.session ? [repository.value || props.repositoryId || '', agent.value, branch.value] : null,
+  async (args) => {
+    const token = ++branchRequest
+    if (!args) return
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    if (token !== branchRequest) return
+    const { workspaceID, name, workItem } = props.session
+    const result = await call('NewSessionBranch', workspaceID, args[0], args[1], name, workItem, args[2]).catch(
+      () => null,
+    )
+    if (token === branchRequest) {
+      branchPreview.value = result
+      await nextTick()
+      place()
+    }
+  },
+  { deep: true },
+)
 watch(efforts, (list) => {
   if (!list.includes(effort.value)) effort.value = ''
 })
@@ -100,6 +119,8 @@ async function toggle() {
         : agents[0].id
   // Each opening starts from the workspace's profile, or Default when it was removed.
   profile.value = findProfile(props.profiles, props.profileId) ? props.profileId : ''
+  branch.value = ''
+  branchPreview.value = null
   repository.value =
     props.repositories.find((r) => r.id === props.repositoryId)?.id ||
     (props.repositories.length === 1 ? props.repositories[0].id : '')
@@ -122,6 +143,7 @@ function start() {
     model: model.value,
     effort: effort.value,
     profileID: profile.value,
+    ...(props.session ? { branch: branch.value.trim() } : {}),
     ...(props.repositories.length ? { repositoryID: repository.value } : {}),
   })
   close()
@@ -224,12 +246,35 @@ onBeforeUnmount(() => listen(false))
         <p v-if="efforts.length && !models.length" class="muted caption">
           Effort support depends on the selected model.
         </p>
+        <template v-if="session"
+          ><label
+            >Branch Name
+            <input
+              v-model="branch"
+              autocorrect="off"
+              autocapitalize="off"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="branchPreview?.branch || 'Named by Branch Naming'"
+              :aria-invalid="!!branchPreview?.error"
+              aria-describedby="work-on-branch-preview"
+            />
+          </label>
+          <p id="work-on-branch-preview" class="muted caption branch-preview-line" aria-live="polite">
+            <span v-if="branchPreview?.error" class="metadata-error">{{ branchPreview.error }}</span
+            ><template v-else-if="branchPreview"
+              ><Icon name="folder" :size="12" /><span class="visually-hidden">Worktree folder</span
+              ><code :title="branchPreview.directory">{{ branchPreview.folder }}</code
+              ><span v-if="branchPreview.fallback">{{ branchPreview.fallback }}</span></template
+            >
+          </p></template
+        >
         <footer>
           <button type="button" class="standard-button" @click="close(true)">Cancel</button
           ><button
             type="submit"
             class="standard-button primary"
-            :disabled="loading || (repositories.length > 0 && !repository)"
+            :disabled="loading || (repositories.length > 0 && !repository) || !!branchPreview?.error"
           >
             {{ label }}
           </button>

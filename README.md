@@ -12,6 +12,8 @@
   Build, Cline, omp, Kilo, Muse Code, Cursor CLI, GitHub Copilot CLI, Aider, Goose,
   Qwen Code, Kiro CLI, Factory Droid, Kimi Code CLI, Amp, or a plain shell, each in
   its own session. See [agent support](docs/agents.md) for CLI requirements and limitations.
+- **Chat or CLI:** Claude Code, Pi, Codex and Antigravity CLI can use the shared [Chat interface](docs/chat.md).
+  CLI remains the default. Set a default per agent or choose an interface per session.
 - **Workspaces:** group the repositories you work on together, such as an app, its
   website and its docs. Each session works in one of them.
 - **Worktrees:** every session can run in its own Git worktree and branch, so agents
@@ -25,6 +27,14 @@
   each session's [branch changes](docs/changes.md), including uncommitted edits.
   When the session's branch has multiple current pull requests, use the PR pane's
   selector to switch between their checks and activity.
+- **Browser views:** preview a local development server or a website beside your sessions
+  from the workspace **+** menu or **New Browser** in the command bar. See
+  [Browser views](docs/browser.md) for isolation, storage and platform limits.
+- **Session folders:** choose **Folder** from a workspace's **+** menu to group sessions.
+  Drag a session onto a folder or use **Move to Folder…** in its context menu; choose
+  **Outside folders** to move it back. Folders can be collapsed and renamed. Deleting
+  a folder moves its sessions back to the workspace without stopping or deleting them.
+- **App icon:** Settings → Appearance → App Icon switches between Gold (the default) and Octopus. The choice is saved and updates the running app icon immediately.
 - **Interface font size:** Settings → Appearance → Font size offers Smaller, Small, Default, Large and Larger. Default preserves the original text sizes. Changes apply immediately and are saved; terminal text keeps its separate font-size setting.
 - **Page layout:** Settings, Work Items, Reviews, Automations and Scratchpad use a centered column with Settings-style spacing. Turn on **Settings → Appearance → Full Width Pages** to use the wider layout.
 - **Automations:** schedule an agent and prompt once or on selected weekdays from the global Automations menu. Choose a workspace, repository and time; Orchestra must be open. Missed occurrences run once when the app reopens. Every run creates a normal session. Create or open an automation on its own page, with a breadcrumb back to Automations. Switch between Configuration and Runs to edit its settings, view persistent run history, open a linked session, inspect the original prompt or clear the records without deleting sessions. History records launch results, not agent task completion; deleted sessions leave their run records intact. Earlier versions contribute only the last known run, with its original configuration unavailable.
@@ -59,7 +69,18 @@ For the GitHub views, install the [GitHub CLI](https://cli.github.com/) and run
    **Add Repository…** menu item or in **Settings → Workspaces**. The workspace menu’s
    **Edit Workspace…** opens its settings directly.
 2. Add a session, choose its repository and an agent. **Create a new worktree** is on by default and puts
-   the session on a new branch under `~/.orchestra/worktrees/`.
+   the session on a new branch under `~/.orchestra/worktrees/`. The branch is named
+   `orchestra/<session name>` unless you choose another format in **Settings → Source
+   Control → Branch Naming**, or for one workspace in its settings: identifier and title
+   (`eng-123-fix-login-error`), `{username}/` or `{type}/` before them, or a custom
+   format with `{username}`, `{identifier}`, `{title}` and `{type}`. Work items fill
+   `{identifier}` with a GitHub number or a Linear key and `{title}` with their title;
+   other sessions use the session name as the title. You enter the username and type
+   yourself; Orchestra never reads or infers them. When a value is missing, the branch
+   falls back to `orchestra/<session name>`. The worktree folder takes the branch name
+   with `/` as `-`, and existing branches and folders get `-2`, `-3` and so on, so
+   nothing is reused or overwritten. New Session and Work on show the branch and folder
+   before creating them, and you can type another branch name there.
 3. When you close the session, **Remove the worktree** deletes a clean checkout and
    keeps any branch with unmerged commits.
 

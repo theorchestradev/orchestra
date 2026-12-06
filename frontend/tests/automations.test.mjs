@@ -73,7 +73,7 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
       )
       assert.ok(document.querySelector('textarea').value.length > 50)
       assert.equal(document.querySelector('.automation-agent-picker select').value, 'codex')
-      assert.equal(document.querySelector('.automation-context-fields select').value, 'workspace')
+      assert.equal(document.querySelector('#automation-workspace').value, 'workspace')
       assert.equal(calls.length, 0, 'Choosing a template must not save or run it')
       document.querySelector('.automation-breadcrumb button').click()
       await flush()
@@ -92,8 +92,8 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
       assert.ok(select.parentElement.querySelector('select'), 'Keep native selects for keyboard interaction')
     }
     assert.deepEqual(
-      [...document.querySelectorAll('.automation-step > legend')].map((el) => el.textContent),
-      ['Trigger', 'Action'],
+      [...document.querySelectorAll('form .settings-group-title')].map((el) => el.textContent),
+      ['General', 'Trigger', 'Action'],
     )
     const enabled = document.querySelector('[role="switch"][aria-label="Enabled"]')
     assert.equal(enabled.getAttribute('aria-checked'), 'true')
@@ -104,10 +104,7 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
     assert.equal(calls.length, 0, 'Toggling the draft must not submit the form')
     fill('input:not([type])', 'Review')
     fill('textarea', 'Review the code')
-    assert.equal(
-      document.querySelector('.automation-context-fields label:last-child select').textContent.trim(),
-      'Repository',
-    )
+    assert.equal(document.querySelector('label[for="automation-repository"]').textContent.trim(), 'Repository')
     document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
     await flush()
     assert.equal(calls[0].method, 'SaveAutomation')
@@ -126,7 +123,7 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
     button('Edit').click()
     await flush()
     assert.equal(document.querySelector('textarea').value, 'Review the code')
-    const schedule = document.querySelector('[aria-label="Schedule"]')
+    const schedule = document.querySelector('#automation-frequency')
     schedule.value = 'once'
     schedule.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
     await flush()
@@ -162,7 +159,7 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
     await flush()
     button('Edit').click()
     await flush()
-    const daily = document.querySelector('[aria-label="Schedule"]')
+    const daily = document.querySelector('#automation-frequency')
     daily.value = 'daily'
     daily.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
     await flush()
@@ -173,6 +170,35 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
     assert.deepEqual(calls[2].value.days, [0, 1, 2, 3, 4, 5, 6])
     await back()
     assert.equal(document.querySelector('.automation-schedule').textContent.trim(), 'Every day · 09:00')
+    document.querySelector('.automation-actions button').click()
+    await flush()
+    button('Edit').click()
+    await flush()
+    const interval = document.querySelector('#automation-frequency')
+    interval.value = 'interval'
+    interval.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await flush()
+    assert.equal(document.querySelector('input[type="time"]'), null)
+    assert.equal(document.querySelector('#automation-interval').min, '5')
+    const unit = document.querySelector('[aria-label="Interval unit"]')
+    unit.value = 'hours'
+    unit.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await flush()
+    assert.equal(document.querySelector('#automation-interval').min, '1')
+    fill('#automation-interval', '2')
+    document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    assert.equal(calls.at(-1).value.interval, 120)
+    await back()
+    assert.equal(document.querySelector('.automation-schedule').textContent.trim(), 'Every 2 hours')
+    document.querySelector('.automation-actions button').click()
+    await flush()
+    button('Edit').click()
+    await flush()
+    assert.equal(document.querySelector('#automation-frequency').value, 'interval')
+    assert.equal(document.querySelector('[aria-label="Interval unit"]').value, 'hours')
+    assert.equal(document.querySelector('#automation-interval').value, '2')
+    await back()
     const trigger = document.querySelector('.automation-actions button')
     trigger.click()
     await flush()
@@ -197,7 +223,7 @@ test('Automations creates weekly and one-time schedules and edits reactive saved
     await flush()
     button('Run Now').click()
     await flush()
-    assert.deepEqual(calls[3], { method: 'RunAutomation', value: 'saved' })
+    assert.deepEqual(calls.at(-1), { method: 'RunAutomation', value: 'saved' })
     assert.equal(document.querySelector('[role="status"]').textContent, 'Automation started.')
     assert.equal(document.querySelector('[role="menu"]'), null)
     trigger.click()

@@ -2,6 +2,8 @@ import { agents, themeOptions, isTerminal } from './appearance.js'
 import { hasWorkItems, hasReviews, workspaceTitle, sessionRepository, workspaceAgent } from './workspace.js'
 import { shortcut } from './shortcuts.js'
 import { appSymbol } from './openIn.js'
+import { browserHost, browserLabel } from './browser.js'
+import { supportsChat } from './chat.js'
 
 // Command bar entries. `children` opens a nested list; leaves are run by App.vue through `run`.
 export function commandItems({
@@ -16,6 +18,8 @@ export function commandItems({
   const sessionAgents = [...agents]
     .sort((a, b) => Number(b.id === defaultAgent) - Number(a.id === defaultAgent))
     .map((a) => ({ id: a.id, name: a.name, agent: a.id, detail: a.id === defaultAgent ? 'Default' : '' }))
+  // Decks and documents have no side pane, so its commands do not apply to them.
+  const sidePane = workspace && !session?.deck && !session?.doc
   const items = [
     {
       id: 'goto',
@@ -57,6 +61,16 @@ export function commandItems({
           icon: appSymbol(a),
         }))
       : []),
+    // Switching resumes the same conversation, so a launched session needs the agent's conversation ID.
+    session &&
+      supportsChat(session.agent) &&
+      !(session.hasLaunched && !session.agentSessionID) && {
+        id: 'switchInterface',
+        group: 'Session',
+        name: session.interfaceMode === 'chat' ? 'Switch to CLI' : 'Switch to Chat',
+        mode: session.interfaceMode === 'chat' ? 'cli' : 'chat',
+        icon: session.interfaceMode === 'chat' ? 'terminal' : 'text.alignleft',
+      },
     session && { id: 'renameSession', group: 'Session', name: 'Rename Session…', icon: 'square.and.pencil' },
     session && { id: 'copyPath', group: 'Session', name: 'Copy Path', icon: 'doc.on.doc' },
     session && { id: 'closeSession', group: 'Session', name: 'Close Current Session', icon: 'trash' },
@@ -78,6 +92,7 @@ export function commandItems({
       children: sessionAgents,
     },
     workspace && { id: 'terminal', group: 'Create', name: 'New Terminal', icon: 'terminal' },
+    workspace && { id: 'browser', group: 'Create', name: 'New Browser', icon: 'globe' },
     { id: 'workspace', group: 'Create', name: 'New Workspace…', icon: 'folder', shortcut: shortcut('workspace') },
     { id: 'automations', group: 'App', name: 'Automations…', icon: 'bot' },
     { id: 'settings', group: 'App', name: 'Settings…', icon: 'gearshape', shortcut: shortcut('settings') },
@@ -95,20 +110,21 @@ export function commandItems({
       icon: 'sidebar.left',
       shortcut: shortcut('sidebar'),
     },
-    workspace && {
+    sidePane && {
       id: 'diff',
       group: 'App',
       name: preferences.diffPaneOpen ? 'Hide Changes' : 'Show Changes',
       icon: 'sidebar.right',
       shortcut: shortcut('diff'),
     },
-    workspace && { id: 'files', group: 'App', name: 'Toggle Files', icon: 'folder', shortcut: shortcut('files') },
-    (session ? sessionRepository(workspace, session)?.gitHub : hasWorkItems(workspace)) && {
-      id: 'pullRequest',
-      group: 'App',
-      name: 'Toggle Pull Request',
-      icon: 'arrow.triangle.pull',
-    },
+    sidePane && { id: 'files', group: 'App', name: 'Toggle Files', icon: 'folder', shortcut: shortcut('files') },
+    sidePane &&
+      (session ? sessionRepository(workspace, session)?.gitHub : hasWorkItems(workspace)) && {
+        id: 'pullRequest',
+        group: 'App',
+        name: 'Toggle Pull Request',
+        icon: 'arrow.triangle.pull',
+      },
     {
       id: 'appearance',
       group: 'App',
@@ -168,12 +184,25 @@ export function destinations(workspaces = []) {
       ...p.sessions.map((s) => ({
         id: s.id,
         name: s.name,
-        detail: [workspaceTitle(p), p.repositories?.length > 1 && sessionRepository(p, s)?.name, s.worktreeBranch]
+        detail: [
+          s.workItem?.identifier,
+          workspaceTitle(p),
+          p.repositories?.length > 1 && sessionRepository(p, s)?.name,
+          s.adoptedDirectory || s.worktreeBranch,
+        ]
           .filter(Boolean)
           .join(' · '),
         ...(isTerminal(s) ? { icon: 'terminal' } : { agent: s.agent }),
         workspace: p,
         destination: s.id,
+      })),
+      ...(p.browsers || []).map((b) => ({
+        id: b.id,
+        name: browserLabel(b),
+        detail: [browserHost(b.url), workspaceTitle(p)].filter(Boolean).join(' · '),
+        icon: 'globe',
+        workspace: p,
+        destination: b.id,
       })),
     ]),
   ]

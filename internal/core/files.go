@@ -32,7 +32,7 @@ func (s *Store) SessionFiles(id, relative string) (SessionFiles, error) {
 		s.mu.Unlock()
 		return SessionFiles{}, err
 	}
-	repository, worktree := repo.Directory, sess.WorktreeDirectory
+	repository, worktree := repo.Directory, sess.effectiveWorktree()
 	s.mu.Unlock()
 	root, err := sessionFolder(repository, worktree)
 	if err != nil {

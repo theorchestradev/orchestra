@@ -34,6 +34,7 @@ test('command bar lists navigation, creation and app commands for the selected w
     'session',
     'worktreeSession',
     'terminal',
+    'browser',
     'workspace',
     'automations',
     'settings',
@@ -130,6 +131,31 @@ test('command search matches every word across name and detail', () => {
   assert.deepEqual(filterCommands(items, 'missing'), [])
 })
 
+test('go to finds renamed sessions by their linked work item identifier', () => {
+  const workspace = {
+    ...workspaces[0],
+    sessions: [
+      workspaces[0].sessions[0],
+      { id: 'linear', name: 'Review login', agent: 'codex', workItem: { provider: 'linear', identifier: 'ENG-123' } },
+      { id: 'github', name: 'Review login', agent: 'codex', workItem: { provider: 'github', identifier: '#42' } },
+    ],
+  }
+  const goTo = commandItems({ workspaces: [workspace], workspace }).find((item) => item.id === 'goto')
+
+  for (const [query, destination, identifier] of [
+    ['eng-123 review', 'linear', 'ENG-123'],
+    ['#42 review', 'github', '#42'],
+  ]) {
+    const matches = filterCommands(goTo.children, query)
+    assert.deepEqual(
+      matches.map((item) => item.destination),
+      [destination],
+    )
+    assert.ok(matches[0].detail.includes(identifier))
+  }
+  assert.equal(filterCommands(goTo.children, 'claude feature')[0].detail, 'Orchestra · feature')
+})
+
 test('plain terminals are not offered as agents and show the terminal symbol', () => {
   const session = commandItems({ workspaces, workspace: workspaces[1], preferences: { defaultAgent: 'claude' } }).find(
     (c) => c.id === 'session',
@@ -160,6 +186,7 @@ test('command bar opens the selected session folder in installed apps', () => {
     [
       ['openIn:zed', 'openIn', 'zed', 'Open in Zed', apps[0].icon, 'macwindow'],
       ['openIn:files', 'openIn', 'files', 'Open in Finder', undefined, 'folder'],
+      ['switchInterface', undefined, undefined, 'Switch to Chat', undefined, 'text.alignleft'],
       ['renameSession', undefined, undefined, 'Rename Session…', undefined, 'square.and.pencil'],
       ['copyPath', undefined, undefined, 'Copy Path', undefined, 'doc.on.doc'],
       ['closeSession', undefined, undefined, 'Close Current Session', undefined, 'trash'],
@@ -171,4 +198,25 @@ test('command bar opens the selected session folder in installed apps', () => {
       .length,
     0,
   )
+})
+
+test('command bar switches a session between Chat and CLI when its conversation can resume', () => {
+  const p = { id: 'p1', name: 'Orchestra', sessions: [] }
+  const command = (session) =>
+    commandItems({ workspaces: [p], workspace: p, session }).find((c) => c.id === 'switchInterface')
+  assert.deepEqual(
+    (({ name, mode }) => ({ name, mode }))(command({ id: 's1', agent: 'claude', interfaceMode: 'chat' })),
+    { name: 'Switch to CLI', mode: 'cli' },
+  )
+  assert.equal(command({ id: 's1', agent: 'claude', interfaceMode: 'cli' }).mode, 'chat')
+  assert.equal(command({ id: 's1', agent: 'claude', interfaceMode: 'chat', hasLaunched: true }), undefined)
+  assert.equal(command({ id: 's1', agent: 'shell', interfaceMode: 'cli' }), undefined)
+})
+
+test('deck and document sessions have no side pane commands', () => {
+  for (const kind of ['deck', 'doc']) {
+    const session = { id: 's3', name: 'Pitch', agent: 'claude', repositoryID: 'r1', [kind]: {} }
+    const ids = commandItems({ workspaces, workspace: workspaces[0], session, preferences: {} }).map((c) => c.id)
+    for (const id of ['diff', 'files', 'pullRequest']) assert.equal(ids.includes(id), false, `${kind} ${id}`)
+  }
 })

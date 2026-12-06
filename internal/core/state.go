@@ -19,21 +19,33 @@ import (
 )
 
 type Session struct {
+	// InterfaceMode is independent of the agent; empty preserves the CLI default.
+	InterfaceMode string        `json:"interfaceMode,omitempty"`
+	ChatMessages  []ChatMessage `json:"chatMessages,omitempty"`
+	chatRevision  int64
+
 	ID             string `json:"id"`
+	FolderID       string `json:"folderID,omitempty"`
 	Name           string `json:"name"`
 	Agent          string `json:"agent"`
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	HasLaunched    bool   `json:"hasLaunched"`
-	InitialPrompt  string `json:"initialPrompt,omitempty"`
+	// Codex does not persist a new chat thread until its first turn.
+	CodexChatUnmaterialized bool   `json:"codexChatUnmaterialized,omitempty"`
+	InitialPrompt           string `json:"initialPrompt,omitempty"`
 	// Model and Effort are passed to the agent's CLI on every launch; empty uses its defaults.
-	Model             string `json:"model,omitempty"`
-	Effort            string `json:"effort,omitempty"`
-	WorktreeDirectory string `json:"worktreeDirectory,omitempty"`
-	WorktreeBranch    string `json:"worktreeBranch,omitempty"`
-	WorktreeBase      string `json:"worktreeBase,omitempty"` // Start commit; older sessions have none.
-	Activity          string `json:"activity,omitempty"`
-	Running           bool   `json:"running,omitempty"`
-	Restored          bool   `json:"restored,omitempty"`
+	Model               string             `json:"model,omitempty"`
+	Effort              string             `json:"effort,omitempty"`
+	WorktreeDirectory   string             `json:"worktreeDirectory,omitempty"`
+	WorktreeBranch      string             `json:"worktreeBranch,omitempty"`
+	WorktreeBase        string             `json:"worktreeBase,omitempty"` // Start commit; older sessions have none.
+	AdoptedDirectory    string             `json:"adoptedDirectory,omitempty"`
+	DirectoryRevision   uint64             `json:"directoryRevision,omitempty"`
+	SharedDirectory     []directorySession `json:"sharedDirectory,omitempty"`
+	OwnedWorktreeShared bool               `json:"ownedWorktreeShared,omitempty"`
+	Activity            string             `json:"activity,omitempty"`
+	Running             bool               `json:"running,omitempty"`
+	Restored            bool               `json:"restored,omitempty"`
 	// Background is true while the session host runs the session, so it survives quitting.
 	Background bool `json:"background,omitempty"`
 	// LaunchID names the session host process last started for the session, so Store never
@@ -41,12 +53,20 @@ type Session struct {
 	LaunchID         string `json:"launchID,omitempty"`
 	ExitMessage      string `json:"exitMessage,omitempty"`
 	StatusNeedsSetup bool   `json:"statusNeedsSetup,omitempty"`
+	// Context is the live context window reading of agents that report one.
+	Context *SessionContext `json:"context,omitempty"`
 	// WorkItem links a session started from Work on or Review to its item.
 	WorkItem *WorkItemReference `json:"workItem,omitempty"`
+	// PullRequests are the pull requests seen as the session's own, oldest first, so they stay
+	// listed after a merge, a new commit on the branch or a branch switch.
+	PullRequests []LinkedPullRequest `json:"pullRequests,omitempty"`
 	// LegacyGitHubItem is the GitHub link of earlier versions, read only to migrate it.
 	LegacyGitHubItem *legacyGitHubItem `json:"gitHubItem,omitempty"`
 	// ProfileID chooses the agent accounts for the session's whole life; empty is Default.
 	ProfileID string `json:"profileID,omitempty"`
+	// CursorProfileCredentials records which store this conversation was created with.
+	// Older conversations used the CLI's ambient account even in a dedicated profile.
+	CursorProfileCredentials bool `json:"cursorProfileCredentials,omitempty"`
 	// LoginAgent makes a terminal session run that agent's login command when it first starts.
 	LoginAgent string `json:"loginAgent,omitempty"`
 	// RepositoryID is the workspace repository the session works in, fixed for its whole life.
@@ -55,6 +75,10 @@ type Session struct {
 	CreateRequestID string `json:"createRequestID,omitempty"`
 	// AgentStarted marks a session the CLI started, which counts toward the workspace's limit.
 	AgentStarted bool `json:"agentStarted,omitempty"`
+	// Deck is the slide deck folder the session builds, relative to its repository folder.
+	Deck string `json:"deck,omitempty"`
+	// Doc is the Markdown document the session writes, relative to its repository folder.
+	Doc string `json:"doc,omitempty"`
 }
 
 // WorkItemReference identifies a session's item by its provider and the item's ID there, apart
@@ -67,6 +91,9 @@ type WorkItemReference struct {
 	// Number and Review are set for numbered items, such as a GitHub issue or pull request.
 	Number int  `json:"number,omitempty"`
 	Review bool `json:"review,omitempty"`
+	// Title names a new session's branch when the branch naming format uses {title}. It is
+	// never saved, so a renamed item never disagrees with the session.
+	Title string `json:"title,omitempty"`
 }
 
 type legacyGitHubItem struct {
@@ -88,9 +115,10 @@ type Repository struct {
 // Workspace is a workspace: its repositories, sessions and Scratchpad. The UI calls it a workspace;
 // the saved state and the CLI keep the workspace name.
 type Workspace struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
+	Folders     []*SessionFolder `json:"folders,omitempty"`
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description,omitempty"`
 	// Emoji is one optional grapheme cluster shown before the name and as the Arc Mode space icon.
 	Emoji string `json:"emoji,omitempty"`
 	// Repositories is never empty; the first one provides the workspace icon.
@@ -124,11 +152,20 @@ type Workspace struct {
 	ProfileID string `json:"profileID,omitempty"`
 	// DefaultAgent overrides Preferences.DefaultAgent for new sessions; empty uses it.
 	DefaultAgent string `json:"defaultAgent,omitempty"`
+	// BranchNaming overrides Preferences.BranchNaming for new session worktrees; nil uses it.
+	BranchNaming *BranchNaming `json:"branchNaming,omitempty"`
 	// LocalMainNoticeDismissed hides the notice that local main is behind origin.
 	LocalMainNoticeDismissed bool       `json:"localMainNoticeDismissed,omitempty"`
 	Sessions                 []*Session `json:"sessions"`
+	// Browsers lists the workspace's Browser views below its sessions; SelectedBrowserID is the
+	// one shown, and empty when another destination is.
+	Browsers          []*Browser `json:"browsers,omitempty"`
+	SelectedBrowserID string     `json:"selectedBrowserID,omitempty"`
 }
 type Preferences struct {
+	// ChatAgents selects chat for new sessions of the supported agents only.
+	ChatAgents []string `json:"chatAgents,omitempty"`
+
 	// ManualErrorDismiss keeps error toasts visible until dismissed; the zero value expires them after five seconds.
 	ManualErrorDismiss  bool   `json:"manualErrorDismiss"`
 	TelemetryEnabled    bool   `json:"telemetryEnabled"`
@@ -144,6 +181,7 @@ type Preferences struct {
 	HideBoard       bool   `json:"hideBoard"`
 	HideBot         bool   `json:"hideBot"`
 	Appearance      string `json:"appearance"`
+	AppIcon         string `json:"appIcon"`
 	Theme           string `json:"theme"`
 	RoundedViewport bool   `json:"roundedViewport"`
 	// FullWidthPages uses the available width for content pages; false keeps the Settings-style inset.
@@ -158,6 +196,14 @@ type Preferences struct {
 	SidebarWidth          float64 `json:"sidebarWidth"`
 	DiffPaneWidth         float64 `json:"diffPaneWidth"`
 	DiffPaneOpen          bool    `json:"diffPaneOpen"`
+	// DeckSplit is the share of a deck session's width its terminal takes; the slides get the rest.
+	DeckSplit float64 `json:"deckSplit"`
+	// DeckRailWidth is the width of a deck's slide thumbnails.
+	DeckRailWidth float64 `json:"deckRailWidth"`
+	// DeckRailHidden hides a deck's slide thumbnails, leaving the current slide.
+	DeckRailHidden bool `json:"deckRailHidden,omitempty"`
+	// DocSplit is the share of a doc session's width its terminal takes; the document gets the rest.
+	DocSplit float64 `json:"docSplit"`
 	// SidebarTabs is the order of the session sidebar's tabs; empty means Changes, Files, PR.
 	SidebarTabs           []string `json:"sidebarTabs,omitempty"`
 	DefaultAgent          string   `json:"defaultAgent"`
@@ -186,6 +232,8 @@ type Preferences struct {
 	OpenInApp string `json:"openInApp,omitempty"`
 	// HideOpenInButton hides the session view's Open in button; the zero value shows it.
 	HideOpenInButton bool `json:"hideOpenInButton"`
+	// ShowChatTools lists the agent's tool calls in chat sessions; the zero value hides them.
+	ShowChatTools bool `json:"showChatTools"`
 	// HideStatusBar hides the whole bar; omitted preferences preserve the existing layout.
 	HideStatusBar        bool       `json:"hideStatusBar"`
 	StatusBarLayout      [][]string `json:"statusBarLayout,omitempty"`
@@ -197,6 +245,8 @@ type Preferences struct {
 	// KeepLocalMainUpdated fetches origin and fast-forwards local main, when safe, before a
 	// session worktree is created.
 	KeepLocalMainUpdated bool `json:"keepLocalMainUpdated"`
+	// BranchNaming names the branches, and so the folders, of new session worktrees.
+	BranchNaming BranchNaming `json:"branchNaming"`
 	// KeepSessionsRunning starts new sessions in the session host, so they keep running
 	// after Orchestra quits and reconnect when it opens again.
 	KeepSessionsRunning bool `json:"keepSessionsRunning"`
@@ -237,7 +287,7 @@ type Store struct {
 	log           *slog.Logger
 	track         func(string, map[string]any)
 	// closing holds sessions whose worktree CloseSession is removing without the lock.
-	closing map[string]bool
+	closing map[string]string
 	// hostDir is the session host's folder; empty when sessions always stop with the app.
 	hostDir string
 	host    *sessionhost.Client
@@ -340,7 +390,7 @@ func OpenStore(path, executable string, emit func(string, any), logger *slog.Log
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	s := &Store{path: path, worktreesDir: filepath.Join(filepath.Dir(path), "Worktrees"), executable: executable, canSave: true, terminals: map[string]*TerminalSession{}, closing: map[string]bool{}, emit: emit, log: logger}
+	s := &Store{path: path, worktreesDir: filepath.Join(filepath.Dir(path), "Worktrees"), executable: executable, canSave: true, terminals: map[string]*TerminalSession{}, closing: map[string]string{}, emit: emit, log: logger}
 	s.state = State{Version: stateVersion, Workspaces: []*Workspace{}, Preferences: defaultPreferences()}
 	migrated, linksMigrated := false, false
 	if data, err := os.ReadFile(path); err == nil {
@@ -459,6 +509,19 @@ func (s *Store) restoreLocked() {
 			p.ScratchpadMode = ""
 		}
 		for _, sess := range p.Sessions {
+			if sess.FolderID != "" && !slices.ContainsFunc(p.Folders, func(f *SessionFolder) bool { return f.ID == sess.FolderID }) {
+				sess.FolderID = ""
+			}
+			if validateSessionMode(sess.Agent, sess.InterfaceMode) != nil {
+				sess.InterfaceMode = ""
+			}
+			for i := range sess.ChatMessages {
+				m := &sess.ChatMessages[i]
+				if chatIncomplete(m.Status) {
+					m.Status = "interrupted"
+				}
+			}
+			trimChatHistory(sess, "")
 			sess.Running = false
 			sess.Restored = true
 			sess.Activity = "unknown"
@@ -494,7 +557,7 @@ func (s *Store) saveLocked() error {
 	if !s.canSave {
 		return errors.New("Saved state is unreadable; recover it before saving changes.")
 	}
-	// Persist metadata only, never live process state or terminal scrollback.
+	// Persist metadata and bounded chat display history, never live process state or terminal scrollback.
 	data, err := json.Marshal(s.state)
 	if err != nil {
 		return err
@@ -517,6 +580,9 @@ func (s *Store) saveLocked() error {
 			sess.Background = false
 			sess.ExitMessage = ""
 			sess.StatusNeedsSetup = false
+			sess.Context = nil
+			sess.SharedDirectory = nil
+			sess.OwnedWorktreeShared = false
 		}
 	}
 	data, err = json.MarshalIndent(saved, "", "  ")
@@ -531,7 +597,25 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 func (s *Store) snapshotLocked() State {
-	data, _ := json.Marshal(s.state)
+	// The chat bridge delivers display history separately from workspace state.
+	metadata := s.state
+	metadata.Workspaces = make([]*Workspace, len(s.state.Workspaces))
+	for i, p := range s.state.Workspaces {
+		workspace := *p
+		workspace.Folders = make([]*SessionFolder, len(p.Folders))
+		for j, folder := range p.Folders {
+			copy := *folder
+			workspace.Folders[j] = &copy
+		}
+		workspace.Sessions = make([]*Session, len(p.Sessions))
+		for j, sess := range p.Sessions {
+			copy := *sess
+			copy.ChatMessages = nil
+			workspace.Sessions[j] = &copy
+		}
+		metadata.Workspaces[i] = &workspace
+	}
+	data, _ := json.Marshal(metadata)
 	var state State
 	if err := json.Unmarshal(data, &state); err != nil {
 		s.log.Warn("workspace snapshot failed", "error", err)
@@ -539,8 +623,25 @@ func (s *Store) snapshotLocked() State {
 	if s.collaboration != nil {
 		state.Runs = s.collaboration.historyLocked()
 	}
+	sessions := make(map[string]*Session)
 	for _, p := range state.Workspaces {
 		p.Sources = workspaceSources(p)
+		for _, sess := range p.Sessions {
+			sess.SharedDirectory = nil
+			sessions[sess.ID] = sess
+		}
+	}
+	directories := directorySessions(state.Workspaces)
+	for _, group := range directories {
+		for _, member := range group {
+			sessions[member.ID].SharedDirectory = otherDirectorySessions(group, member.ID)
+		}
+	}
+	for _, sess := range sessions {
+		if sess.WorktreeDirectory != "" {
+			group := directories[directoryIdentity(sess.WorktreeDirectory)]
+			sess.OwnedWorktreeShared = len(otherDirectorySessions(group, sess.ID)) != 0
+		}
 	}
 	return state
 }
@@ -684,6 +785,15 @@ func (s *Store) Select(workspaceID, destination string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
+	if _, b, err := s.browserLocked(destination); err == nil {
+		if !slices.Contains(p.Browsers, b) {
+			return State{}, errors.New("Browser view unavailable in this workspace.")
+		}
+		s.selectBrowserLocked(p, b)
+		err = s.saveLocked()
+		s.changedLocked()
+		return s.snapshotLocked(), err
+	}
 	if destination != "workspace" && destination != "board" && destination != "github" && destination != "reviews" && destination != "scratchpad" {
 		_, sess, err := s.sessionLocked(destination)
 		if err != nil {
@@ -697,9 +807,15 @@ func (s *Store) Select(workspaceID, destination string) (State, error) {
 			return State{}, errors.New("Session unavailable in this workspace.")
 		}
 		p.SelectedSessionID = destination
+		for _, folder := range p.Folders {
+			if folder.ID == sess.FolderID {
+				folder.Collapsed = false
+			}
+		}
 	}
 	s.state.SelectedWorkspaceID = workspaceID
 	if destination != "workspace" {
+		p.SelectedBrowserID = ""
 		p.ShowsBoard = destination == "board"
 		p.ShowsGitHub = destination == "github"
 		p.ShowsReviews = destination == "reviews"
@@ -918,13 +1034,31 @@ func (s *Store) DeleteScratchpad(id string) (State, error) {
 // The frontend clamps the Changes pane to the same range.
 const minDiffPaneWidth, maxDiffPaneWidth = 280, 900
 
+// The deck view clamps its split and thumbnail rail to the same ranges.
+const minDeckSplit, maxDeckSplit, defaultDeckSplit = 0.2, 0.8, 0.4
+const minDeckRailWidth, maxDeckRailWidth, defaultDeckRailWidth = 96, 320, 168
+
+// The doc view clamps its split to the same range.
+const minDocSplit, maxDocSplit, defaultDocSplit = 0.2, 0.8, 0.4
+
 // Settings uses the same opacity range.
 const minWindowOpacity, maxWindowOpacity, defaultWindowOpacity = 30, 95, 78
 
 func defaultPreferences() Preferences {
-	return Preferences{Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
+	return Preferences{AppIcon: "gold", Appearance: "system", Theme: "system", TerminalFontSize: 14, TerminalFontSmoothing: true, TerminalPaddingX: 12, TerminalPaddingY: 8, SidebarWidth: 280, DiffPaneWidth: 440, DocSplit: defaultDocSplit, DeckSplit: defaultDeckSplit, DeckRailWidth: defaultDeckRailWidth, DefaultAgent: "claude", StartupView: "last", ConfirmQuit: true, ConfirmSessionClose: true, WindowOpacity: defaultWindowOpacity}
 }
 func normalizeGeneralPreferences(p Preferences) Preferences {
+	if p.AppIcon == "" {
+		p.AppIcon = "gold"
+	}
+	// Copy the caller's slice. Unsupported or repeated IDs have no effect.
+	agents := make([]string, 0, len(p.ChatAgents))
+	for _, agent := range p.ChatAgents {
+		if supportsChat(agent) && !slices.Contains(agents, agent) {
+			agents = append(agents, agent)
+		}
+	}
+	p.ChatAgents = agents
 	// Older workspaces and bridge callers have no general preferences.
 	if p.DefaultAgent == "" {
 		p.DefaultAgent = "claude"
@@ -940,6 +1074,18 @@ func normalizeGeneralPreferences(p Preferences) Preferences {
 	if p.WindowOpacity == 0 {
 		p.WindowOpacity = defaultWindowOpacity
 	}
+	if p.DeckSplit == 0 {
+		p.DeckSplit = defaultDeckSplit
+	}
+	if p.DeckRailWidth == 0 {
+		p.DeckRailWidth = defaultDeckRailWidth
+	}
+	p.DeckSplit = max(minDeckSplit, min(p.DeckSplit, maxDeckSplit))
+	p.DeckRailWidth = max(minDeckRailWidth, min(p.DeckRailWidth, maxDeckRailWidth))
+	if p.DocSplit == 0 {
+		p.DocSplit = defaultDocSplit
+	}
+	p.DocSplit = max(minDocSplit, min(p.DocSplit, maxDocSplit))
 	p.WindowOpacity = max(minWindowOpacity, min(p.WindowOpacity, maxWindowOpacity))
 	return p
 }
@@ -947,6 +1093,9 @@ func (s *Store) SetPreferences(p Preferences) (State, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p = normalizeGeneralPreferences(p)
+	if p.AppIcon != "gold" && p.AppIcon != "octopus" {
+		return State{}, errors.New("Invalid app icon.")
+	}
 	if p.UIFontSize != "" && p.UIFontSize != "default" && p.UIFontSize != "smaller" && p.UIFontSize != "small" && p.UIFontSize != "large" && p.UIFontSize != "larger" {
 		return State{}, errors.New("Invalid interface font size.")
 	}
@@ -962,6 +1111,9 @@ func (s *Store) SetPreferences(p Preferences) (State, error) {
 	}
 	if _, ok := agentSpecs[p.DefaultAgent]; !ok {
 		return State{}, errors.New("Unknown default agent.")
+	}
+	if err := p.BranchNaming.validate(); err != nil {
+		return State{}, err
 	}
 	if p.StartupView != "last" && p.StartupView != "scratchpad" && p.StartupView != "github" && p.StartupView != "reviews" {
 		return State{}, errors.New("Invalid startup view.")
@@ -1046,7 +1198,7 @@ func clampSessionName(name string) string {
 // With a worktree, branch names the new session branch, by default orchestra/<session name>,
 // and base is where it starts, by default the repository's current commit. It first keeps local main up to date when the preference is on, and
 // otherwise emits "local-main-behind" when local main lags origin.
-func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, branch, base string) (State, error) {
+func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, branch, base string, interfaceMode ...string) (State, error) {
 	if workItem != nil && workItem.Provider == "linear" && repositoryID == "" {
 		return State{}, errors.New("Choose an execution repository.")
 	}
@@ -1068,7 +1220,7 @@ func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, pro
 	}
 	// ponytail: checkout holds the Store lock; prepare outside it if large repos block navigation.
 	s.mu.Lock()
-	state, err := s.createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt, createWorktree, workItem, model, effort, profileID, "", branch, base, true)
+	state, err := s.createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt, createWorktree, workItem, model, effort, profileID, "", branch, base, true, interfaceMode...)
 	s.mu.Unlock()
 	if err == nil && notice {
 		if branch, behind, behindErr := localMainBehind(directory); behindErr == nil && behind > 0 {
@@ -1130,7 +1282,19 @@ func (s *Store) DismissLocalMainNotice(workspaceID string) (State, error) {
 	s.changedLocked()
 	return s.snapshotLocked(), nil
 }
-func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, loginAgent, branch, base string, selectSession bool) (State, error) {
+
+// defaultSessionNameLocked is "<Agent name> <n>", n counting the workspace's sessions of agent.
+func (s *Store) defaultSessionNameLocked(p *Workspace, agent string) string {
+	name, _ := sessionKindName(agent)
+	n := 1
+	for _, sess := range p.Sessions {
+		if sess.Agent == agent {
+			n++
+		}
+	}
+	return fmt.Sprintf("%s %d", name, n)
+}
+func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, loginAgent, branch, base string, selectSession bool, interfaceMode ...string) (State, error) {
 	p, err := s.workspaceLocked(workspaceID)
 	if err != nil {
 		return State{}, err
@@ -1139,12 +1303,15 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 	if err != nil {
 		return State{}, err
 	}
-	name, ok := sessionKindName(agent)
+	_, ok := sessionKindName(agent)
 	if !ok {
 		return State{}, errors.New("Unknown agent.")
 	}
 	if agent == terminalAgent {
 		prompt, createWorktree, workItem = "", false, nil
+	}
+	if !createWorktree && s.removingWorktreeLocked(directoryIdentity(repo.Directory)) {
+		return State{}, errors.New("Orchestra is removing this checkout.")
 	}
 	if spec := agentSpecs[agent]; spec != nil && spec.NoInitialPrompt && prompt != "" {
 		return State{}, fmt.Errorf("%s cannot start an interactive session with an initial prompt. Create a session and enter the request in its terminal.", spec.Name)
@@ -1163,19 +1330,27 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 	if _, err = s.profileLocked(profileID); err != nil {
 		return State{}, err
 	}
-	n := 1
-	for _, sess := range p.Sessions {
-		if sess.Agent == agent {
-			n++
-		}
-	}
 	if sessionName = clampSessionName(sessionName); sessionName == "" {
-		sessionName = fmt.Sprintf("%s %d", name, n)
+		sessionName = s.defaultSessionNameLocked(p, agent)
 	}
 	sess := &Session{ID: uuid.NewString(), Name: sessionName, Agent: agent, InitialPrompt: prompt, Model: model, Effort: effort, Activity: "unknown", ProfileID: profileID, LoginAgent: loginAgent, RepositoryID: repo.ID}
 	if workItem != nil {
 		ref := *workItem
+		ref.Title = ""
 		sess.WorkItem = &ref
+	}
+	mode := ""
+	if len(interfaceMode) > 0 {
+		mode = interfaceMode[0]
+	}
+	if mode == "" && supportsChat(agent) && slices.Contains(s.state.Preferences.ChatAgents, agent) {
+		mode = "chat"
+	}
+	if mode != "" {
+		if err := validateSessionMode(agent, mode); err != nil {
+			return State{}, err
+		}
+		sess.InterfaceMode = mode
 	}
 	if presetsID(agent) {
 		sess.AgentSessionID = sess.ID
@@ -1185,8 +1360,10 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 		if !s.canSave {
 			return State{}, errors.New("Repair or import the saved state before creating a worktree.")
 		}
+		// The branch is checked again here, under the lock, since the preview may be stale.
 		if branch = strings.TrimSpace(branch); branch == "" {
-			branch = newSessionBranch(repo.Directory, sessionName, agent)
+			branch, _ = generatedBranch(s.effectiveBranchNamingLocked(p), sessionName, agent, workItem)
+			branch = uniqueBranch(repo.Directory, branch)
 		} else if err = checkBranchName(repo.Directory, branch); err != nil {
 			return State{}, err
 		}
@@ -1243,7 +1420,7 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	if err != nil {
 		return State{}, err
 	}
-	if s.closing[id] {
+	if s.closing[id] != "" {
 		return State{}, errSessionClosing
 	}
 	directory := ""
@@ -1252,6 +1429,9 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	}
 	worktreeRoot := ""
 	if removeWorktree && sess.WorktreeDirectory != "" {
+		if len(otherDirectorySessions(directorySessions(s.state.Workspaces)[directoryIdentity(sess.WorktreeDirectory)], id)) > 0 {
+			return State{}, errors.New("The owned checkout is shared. Close the session without deleting the checkout.")
+		}
 		if worktreeRoot, err = cleanSessionWorktree(sess.WorktreeDirectory); err != nil {
 			s.log.Info("worktree kept", "session", id, "error", err)
 			return State{}, err
@@ -1271,7 +1451,7 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 	}
 	if worktreeRoot != "" {
 		branch := sess.WorktreeBranch
-		s.closing[id] = true
+		s.closing[id] = directoryIdentity(worktreeRoot)
 		s.mu.Unlock()
 		// Let the agent finish its shutdown first, so it cannot write into the worktree while Git
 		// removes it. terminate sends SIGKILL after a second, so this wait stays short.
@@ -1323,6 +1503,7 @@ func (s *Store) Shutdown() {
 	s.shuttingDown = true
 	keep := s.state.Preferences.KeepSessionsRunning && !s.stopOnQuit
 	kept := map[string]bool{}
+	chatStopped := false
 	for id, t := range s.terminals {
 		if keep && t.background && !t.stopped {
 			// readTerminal ignores the closed connection once the session is no longer listed.
@@ -1332,8 +1513,17 @@ func (s *Store) Shutdown() {
 		}
 		if _, sess, err := s.sessionLocked(id); err == nil && !t.stopped {
 			s.trackSessionEndLocked(sess, t, "killed")
+			if t.chat != nil {
+				s.finishChatMessagesLocked(sess)
+				chatStopped = true
+			}
 		}
 		t.terminate()
+	}
+	if chatStopped {
+		if err := s.saveLocked(); err != nil {
+			s.log.Warn("chat history save failed on quit", "error", err)
+		}
 	}
 	if len(kept) > 0 {
 		s.log.Info("sessions kept running", "count", len(kept))

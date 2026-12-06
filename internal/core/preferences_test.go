@@ -407,3 +407,34 @@ func TestStatusBarDropsRetiredItems(t *testing.T) {
 		t.Fatalf("retired item kept: %+v, %+v", got.HiddenStatusBarItems, got.StatusBarLayout)
 	}
 }
+
+func TestAppIconPreference(t *testing.T) {
+	if defaultPreferences().AppIcon != "gold" || normalizeGeneralPreferences(Preferences{}).AppIcon != "gold" {
+		t.Fatal("gold must be the default for new and existing workspaces")
+	}
+	s := fixtureStore(t)
+	for _, icon := range []string{"octopus", "gold", ""} {
+		prefs := s.Snapshot().Preferences
+		prefs.AppIcon = icon
+		state, err := s.SetPreferences(prefs)
+		want := icon
+		if want == "" {
+			want = "gold"
+		}
+		if err != nil || state.Preferences.AppIcon != want {
+			t.Fatalf("icon %q: %v", icon, err)
+		}
+		reopened, err := OpenStore(s.path, "", nil, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reopened.Snapshot().Preferences.AppIcon != want {
+			t.Fatal("icon was not persisted")
+		}
+	}
+	prefs := s.Snapshot().Preferences
+	prefs.AppIcon = "unknown"
+	if _, err := s.SetPreferences(prefs); err == nil {
+		t.Fatal("accepted an unknown icon")
+	}
+}

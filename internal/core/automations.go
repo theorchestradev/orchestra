@@ -24,6 +24,9 @@ type AutomationRun struct {
 	Prompt    string    `json:"prompt,omitempty"`
 }
 
+// Repeat intervals are in minutes.
+const MinAutomationInterval, MaxAutomationInterval = 5, 7 * 24 * 60
+
 // Automation schedules a fresh agent session. Times use the saved IANA time zone.
 type Automation struct {
 	ID                 string          `json:"id"`
@@ -37,7 +40,8 @@ type Automation struct {
 	Effort             string          `json:"effort"`
 	Prompt             string          `json:"prompt"`
 	Enabled            bool            `json:"enabled"`
-	Days               []int           `json:"days"` // Sunday = 0; empty means a one-time execution.
+	Days               []int           `json:"days"`     // Sunday = 0; empty means a one-time execution.
+	Interval           int             `json:"interval"` // Minutes between runs; when set, Days, Time and Date are ignored.
 	Time               string          `json:"time"`
 	Date               string          `json:"date"`
 	TimeZone           string          `json:"timeZone"`
@@ -47,7 +51,19 @@ type Automation struct {
 	LastError          string          `json:"lastError"`
 }
 
+func (a Automation) recurring() bool { return a.Interval > 0 || len(a.Days) > 0 }
+
 func (a Automation) next(after time.Time) (time.Time, error) {
+	if a.Interval != 0 {
+		if a.Interval < MinAutomationInterval {
+			return time.Time{}, fmt.Errorf("Choose an interval of at least %d minutes.", MinAutomationInterval)
+		}
+		if a.Interval > MaxAutomationInterval {
+			return time.Time{}, errors.New("Choose an interval of at most 7 days.")
+		}
+		// Missed intervals are coalesced: the next run counts from the latest one.
+		return after.Truncate(time.Second).Add(time.Duration(a.Interval) * time.Minute), nil
+	}
 	if strings.TrimSpace(a.TimeZone) == "" {
 		return time.Time{}, errors.New("Choose a valid time zone.")
 	}
@@ -127,7 +143,7 @@ func (s *Store) saveAutomationLocked(a Automation) (State, error) {
 	after := now
 	// A completed or disabled one-time schedule remains editable. Re-enabling it
 	// still requires a future time, and invalid dates/times are always rejected.
-	if !a.Enabled && len(a.Days) == 0 {
+	if !a.Enabled && !a.recurring() {
 		after = time.Time{}
 	}
 	next, err := a.next(after)
@@ -143,7 +159,7 @@ func (s *Store) saveAutomationLocked(a Automation) (State, error) {
 	if index >= 0 {
 		old := s.state.Automations[index]
 		a.LastRun, a.LastSessionID, a.LastError = old.LastRun, old.LastSessionID, old.LastError
-		if a.Enabled == old.Enabled && a.Time == old.Time && a.Date == old.Date && a.TimeZone == old.TimeZone && slices.Equal(a.Days, old.Days) {
+		if a.Enabled == old.Enabled && a.Time == old.Time && a.Date == old.Date && a.TimeZone == old.TimeZone && a.Interval == old.Interval && slices.Equal(a.Days, old.Days) {
 			a.NextRun = old.NextRun
 		}
 		a.Runs, a.HistoryInitialized = old.Runs, old.HistoryInitialized
@@ -213,7 +229,7 @@ func (s *Store) runDueAutomations(now time.Time) {
 		}
 		previous := *a
 		a.LastRun, a.LastError, a.LastSessionID = now, "", ""
-		a.Enabled = len(a.Days) > 0
+		a.Enabled = a.recurring()
 		if a.Enabled {
 			next, err := a.next(now)
 			if err != nil {

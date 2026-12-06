@@ -365,6 +365,9 @@ func ProfileLogins(ctx context.Context, p *Profile) []ProfileLogin {
 			for _, alias := range agentSpecs[result.Agent].Account.Aliases {
 				exports += "export " + alias + "=" + shellQuote(result.Folder) + "; "
 			}
+			if result.Agent == "cursor" {
+				script = cursorProfileExec(result.Folder, script, true)
+			}
 			script = exports + script
 		}
 		wg.Go(func() {

@@ -109,12 +109,12 @@ export function syntaxTokens(preferences) {
   }
 }
 export const agents = [
-  { id: 'codex', name: 'Codex', icon: 'CodexIcon', dark: true, profiles: true },
-  { id: 'claude', name: 'Claude Code', icon: 'ClaudeIcon', profiles: true },
-  { id: 'pi', name: 'Pi', icon: 'PiIcon' },
+  { id: 'codex', name: 'Codex', icon: 'CodexIcon', dark: true, profiles: true, chat: true },
+  { id: 'claude', name: 'Claude Code', icon: 'ClaudeIcon', profiles: true, chat: true },
+  { id: 'pi', name: 'Pi', icon: 'PiIcon', chat: true },
   { id: 'vibe', name: 'Mistral Vibe', icon: 'MistralIcon' },
   { id: 'opencode', name: 'OpenCode', icon: 'OpenCodeIcon', dark: true },
-  { id: 'antigravity', name: 'Antigravity CLI', icon: 'AntigravityIcon' },
+  { id: 'antigravity', name: 'Antigravity CLI', icon: 'AntigravityIcon', chat: true },
   { id: 'grok', name: 'Grok Build', icon: 'GrokIcon', dark: true },
   { id: 'cline', name: 'Cline', icon: 'ClineIcon', dark: true },
   { id: 'omp', name: 'omp', icon: 'OmpIcon' },
@@ -138,6 +138,7 @@ export function agentIcon(id, appearance) {
 }
 export function destination(workspace) {
   if (workspace?.showsBoard) return 'board'
+  if (workspace?.selectedBrowserID) return workspace.selectedBrowserID
   return workspace?.showsScratchpad
     ? 'scratchpad'
     : workspace?.showsGitHub && listsWorkItems(workspace)
@@ -172,6 +173,18 @@ export function workspaceRows(p) {
     rows.splice(Math.max(0, Math.min(p.scratchpadIndex || 0, rows.length)), 0, { id: 'scratchpad', scratchpad: true })
   return rows
 }
+// Folders are workspace metadata; sessions keep their original order within each group.
+export function workspaceSidebarRows(p) {
+  const folders = p.folders || []
+  const ids = new Set(folders.map((folder) => folder.id))
+  return [
+    ...workspaceRows(p).filter((row) => !ids.has(row.folderID)),
+    ...folders.flatMap((folder) => [
+      { ...folder, folderHeader: true },
+      ...(folder.collapsed ? [] : (p.sessions || []).filter((session) => session.folderID === folder.id)),
+    ]),
+  ]
+}
 export function sidebarItems(workspaces, workspaceID, hideBoard = false) {
   const list = (workspaces || [])
     .filter((p) => p.isExpanded)
@@ -179,7 +192,9 @@ export function sidebarItems(workspaces, workspaceID, hideBoard = false) {
       [
         ...(listsWorkItems(p) ? ['github'] : []),
         ...(listsReviews(p) ? ['reviews'] : []),
-        ...workspaceRows(p).map((s) => s.id),
+        ...workspaceSidebarRows(p)
+          .filter((row) => !row.folderHeader)
+          .map((s) => s.id),
       ].map((destination) => ({
         workspace: p,
         destination,

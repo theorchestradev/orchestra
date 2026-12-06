@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 var codexAgent = &agentSpec{
 	ID: "codex", Name: "Codex", Executable: "codex", SkillKey: "codex",
+	SystemPrompt: codexInstructions,
 	Command: func(l launch) string {
 		command := "codex"
 		if l.Resume != "" {
@@ -32,9 +34,7 @@ var codexAgent = &agentSpec{
 		Command: []string{"codex", "debug", "models"},
 		Parse:   parseCodexModels,
 		// Codex lists efforts per model, so values are only checked for shape.
-		EffortFlag: func(effort string) string {
-			return " -c " + shellQuote("model_reasoning_effort="+tomlString(effort))
-		},
+		EffortFlag: codexEffortFlag,
 	},
 
 	// Codex skills in ~/.agents/skills are shared by every profile.
@@ -43,6 +43,10 @@ var codexAgent = &agentSpec{
 		Login:  "codex login",
 		Status: "codex login status",
 	},
+}
+
+func codexEffortFlag(effort string) string {
+	return " -c " + shellQuote("model_reasoning_effort="+tomlString(effort))
 }
 
 func parseCodexModels(output []byte) ([]AgentModel, error) {
@@ -77,4 +81,11 @@ func parseCodexModels(output []byte) ([]AgentModel, error) {
 		c.add(m.Slug, name, efforts)
 	}
 	return c, nil
+}
+
+// codexInstructions adds text to Codex's developer instructions. TOML basic strings cannot hold
+// line breaks, so they are escaped after tomlString escapes backslashes and quotes.
+func codexInstructions(text string) string {
+	value := strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(tomlString(text))
+	return " -c " + shellQuote("developer_instructions="+value)
 }

@@ -9,6 +9,7 @@ import {
   effectiveAppearance,
 } from '../shared/appearance'
 import Icon from './Icon.vue'
+import InterfaceChoice from './InterfaceChoice.vue'
 import { searchSettings } from '../shared/settingsSearch'
 import { statusBarLayout, statusBarItemVisible, statusBarItemChange, moveStatusBarItem } from '../shared/statusBar'
 import Modal from './Modal.vue'
@@ -16,6 +17,7 @@ import AgentUsage from './AgentUsage.vue'
 import AgentSkill from './AgentSkill.vue'
 import Profiles from './Profiles.vue'
 import BotSettings from './BotSettings.vue'
+import BranchNaming from './BranchNaming.vue'
 import { call, openURL } from '../shared/api'
 import { privacyURL } from '../shared/telemetry'
 import { mac, shortcutLabel } from '../shared/platform'
@@ -53,6 +55,7 @@ const statusBarExamples = {
   running: { text: '6 running', icon: 'terminal' },
   update: { text: 'Update', icon: 'arrow.down.circle' },
   inbox: { text: 'Inbox 2' },
+  context: { text: 'Context 42%', agent: 'pi' },
   usage: { text: '97% · 4d 12h', agent: 'codex' },
 }
 const builtInThemes = computed(() => themeOptions().filter((t) => !t.custom))
@@ -82,6 +85,7 @@ const sections = {
   Appearance: 'paintpalette',
   Sidebar: 'sidebar.left',
   'Status Bar': 'list.bullet.rectangle',
+  'Chat Interface': 'note.text',
   Terminal: 'terminal',
   Shortcuts: 'keyboard',
   Usage: 'circle.dotted',
@@ -333,9 +337,9 @@ if (!mac)
                 <div>
                   <label for="keepSessionsRunning">Keep Sessions Running After Quitting</label>
                   <p class="muted caption">
-                    Sessions started while this is on keep running in the background when you quit Orchestra and
-                    reconnect when you open it again. While Orchestra is closed, Inbox requests are not delivered and
-                    the orchestra CLI is unavailable.
+                    CLI sessions started while this is on keep running when you quit Orchestra and reconnect when you
+                    reopen it. Chat sessions stop on quit. Inbox delivery and the orchestra CLI are available while
+                    Orchestra is open.
                   </p>
                 </div>
                 <button
@@ -576,8 +580,28 @@ if (!mac)
               </div>
             </div>
           </section>
+          <BranchNaming :naming="preferences.branchNaming || {}" @change="choose('branchNaming', $event)" />
         </div>
         <div v-else-if="section === 'Appearance'" class="settings-groups appearance-controls">
+          <section class="settings-group" aria-label="App Icon">
+            <h3 class="settings-group-title">App Icon</h3>
+            <div class="settings-card">
+              <div class="setting-row">
+                <label for="app-icon">App icon</label>
+                <div class="app-icon-choice">
+                  <img :src="`/app-icons/${preferences.appIcon || 'gold'}.png`" alt="" width="56" height="56" />
+                  <select
+                    id="app-icon"
+                    :value="preferences.appIcon || 'gold'"
+                    @change="choose('appIcon', $event.target.value)"
+                  >
+                    <option value="gold">Gold (Default)</option>
+                    <option value="octopus">Octopus</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </section>
           <section class="settings-group" aria-label="Interface">
             <h3 class="settings-group-title">Interface</h3>
             <div class="settings-card">
@@ -1004,6 +1028,63 @@ if (!mac)
             Restore Default Layout
           </button>
         </div>
+        <div v-else-if="section === 'Chat Interface'" class="settings-groups general-settings">
+          <section class="settings-group" aria-label="Chat Interface">
+            <h3 id="chat-interface" class="settings-group-title" tabindex="-1">Default Interface by Agent</h3>
+            <p class="muted">
+              Choose how new sessions open. You can also change an individual session after stopping it.
+            </p>
+            <p class="muted caption">
+              Chat sessions stop when Orchestra quits. Use CLI for interactive terminal tools, attachments, and agent
+              menus.
+            </p>
+            <div class="settings-card">
+              <div
+                v-for="agent in agents.filter((agent) => agent.chat)"
+                :key="agent.id"
+                class="setting-row chat-agent-choice"
+              >
+                <div class="chat-agent-name">
+                  <img :src="agentIcon(agent.id, shownAppearance)" alt="" /><span>{{ agent.name }}</span>
+                </div>
+                <InterfaceChoice
+                  :label="agent.name + ' default interface'"
+                  :model-value="preferences.chatAgents?.includes(agent.id) ? 'chat' : 'cli'"
+                  @update:model-value="
+                    choose(
+                      'chatAgents',
+                      $event === 'chat'
+                        ? [...(preferences.chatAgents || []), agent.id]
+                        : (preferences.chatAgents || []).filter((id) => id !== agent.id),
+                    )
+                  "
+                />
+              </div>
+            </div>
+          </section>
+          <section class="settings-group" aria-label="Conversation">
+            <h3 class="settings-group-title">Conversation</h3>
+            <div class="settings-card">
+              <div class="setting-row">
+                <div>
+                  <label for="show-chat-tools">Show Tool Calls</label>
+                  <p class="muted caption">List each command, file read and edit the agent makes in chat sessions.</p>
+                </div>
+                <button
+                  id="show-chat-tools"
+                  class="switch"
+                  :class="{ on: preferences.showChatTools }"
+                  role="switch"
+                  :aria-checked="!!preferences.showChatTools"
+                  aria-label="Show Tool Calls"
+                  @click="choose('showChatTools', !preferences.showChatTools)"
+                >
+                  <span />
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
         <div v-else-if="section === 'Terminal'" class="settings-groups terminal-settings">
           <section class="settings-group" aria-label="Typography">
             <h3 class="settings-group-title">Typography</h3>
@@ -1297,3 +1378,11 @@ if (!mac)
     </Teleport>
   </div>
 </template>
+
+<style scoped>
+.app-icon-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+</style>

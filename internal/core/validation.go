@@ -42,6 +42,7 @@ func validateState(state State) error {
 	}
 	workspaces := map[string]bool{}
 	sessions := map[string]bool{}
+	browsers := map[string]bool{}
 	repositories := map[string]bool{}
 	for _, p := range state.Workspaces {
 		if p == nil {
@@ -80,6 +81,9 @@ func validateState(state State) error {
 			if (sess.WorktreeDirectory == "") != (sess.WorktreeBranch == "") || (sess.WorktreeDirectory != "" && !filepath.IsAbs(sess.WorktreeDirectory)) {
 				return errors.New("Invalid saved session worktree.")
 			}
+			if sess.AdoptedDirectory != "" && !filepath.IsAbs(sess.AdoptedDirectory) {
+				return errors.New("Invalid session worktree association.")
+			}
 			if sess.WorktreeBase != "" && (sess.WorktreeDirectory == "" || strings.TrimLeft(sess.WorktreeBase, "0123456789abcdef") != "") {
 				return errors.New("Invalid saved session worktree base.")
 			}
@@ -98,6 +102,19 @@ func validateState(state State) error {
 		}
 		if p.SelectedSessionID != "" && !local[p.SelectedSessionID] {
 			return errors.New("Selected session is unavailable.")
+		}
+		local = map[string]bool{}
+		for _, b := range p.Browsers {
+			if b == nil || !validSavedBrowserURL(b.URL) || len(b.Title) > 4*maxBrowserTitle {
+				return errors.New("Invalid saved Browser view.")
+			}
+			if _, err := uuid.Parse(b.ID); err != nil || browsers[b.ID] || sessions[b.ID] {
+				return errors.New("Invalid or duplicate saved Browser view ID.")
+			}
+			browsers[b.ID], local[b.ID] = true, true
+		}
+		if p.SelectedBrowserID != "" && !local[p.SelectedBrowserID] {
+			return errors.New("Selected Browser view is unavailable.")
 		}
 	}
 	if state.SelectedWorkspaceID != "" && !workspaces[state.SelectedWorkspaceID] {

@@ -47,14 +47,15 @@ test('Board places sessions by activity and pull request state, opens cards and 
   const pullRequests = Vue.reactive(new Map())
   const loaded = []
   const states = { b: { state: 'open', branch: 'feat/waiting' }, c: { state: 'merged', branch: 'feat/merged' } }
-  const loadPullRequest = async (id) => {
+  const pullRequestKey = (session) => session.id
+  const loadPullRequest = async ({ id }) => {
     loaded.push(id)
     if (states[id]) pullRequests.set(id, states[id])
   }
   const source = descriptor.scriptSetup.content.replace(/^import .*$/gm, '')
   const setup = new Function(
     'computed',
-    'onMounted',
+    'watch',
     'ref',
     'defineProps',
     'defineEmits',
@@ -65,6 +66,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
     'repositoryLabel',
     'sessionRepository',
     'loadPullRequest',
+    'pullRequestKey',
     'pullRequests',
     source +
       '\nreturn { workspaceFilter, createWorkspace, columns, count, branch, place, agentName, status, agentIcon }',
@@ -78,7 +80,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
       setup: () => ({
         ...setup(
           Vue.computed,
-          Vue.onMounted,
+          Vue.watch,
           Vue.ref,
           () => props,
           () => () => {},
@@ -89,6 +91,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
           repositoryLabel,
           sessionRepository,
           loadPullRequest,
+          pullRequestKey,
           pullRequests,
         ),
         ...Vue.toRefs(props),
