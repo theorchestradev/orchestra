@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -1437,11 +1438,22 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 		directory = repo.Directory
 	}
 	worktreeRoot := ""
+	missingWorktree := false
 	if removeWorktree && sess.WorktreeDirectory != "" {
 		if len(otherDirectorySessions(directorySessions(s.state.Workspaces)[directoryIdentity(sess.WorktreeDirectory)], id)) > 0 {
 			return State{}, errors.New("The owned checkout is shared. Close the session without deleting the checkout.")
 		}
-		if worktreeRoot, err = cleanSessionWorktree(sess.WorktreeDirectory); err != nil {
+		checkout := sess.WorktreeDirectory
+		if _, statErr := os.Stat(checkout); errors.Is(statErr, fs.ErrNotExist) {
+			// Only the workspace subfolder may be gone while its checkout still has changes, so
+			// check the checkout Git registered before deciding nothing is left to protect.
+			checkout = registeredCheckoutRoot(directory, checkout)
+		}
+		if _, statErr := os.Stat(checkout); checkout == "" || errors.Is(statErr, fs.ErrNotExist) {
+			// A checkout deleted outside Orchestra has nothing left to protect, so only Git's
+			// metadata needs cleaning up.
+			missingWorktree = true
+		} else if worktreeRoot, err = cleanSessionWorktree(checkout); err != nil {
 			s.log.Info("worktree kept", "session", id, "error", err)
 			return State{}, err
 		}
@@ -1457,6 +1469,9 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 		t.terminate()
 		delete(s.terminals, id)
 		done = t.done
+	}
+	if missingWorktree && directory != "" {
+		pruneMissingWorktree(directory, sess.WorktreeBranch, s.log)
 	}
 	if worktreeRoot != "" {
 		branch := sess.WorktreeBranch

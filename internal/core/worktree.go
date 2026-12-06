@@ -270,6 +270,60 @@ func discardSessionWorktree(directory, destination, branch string, log *slog.Log
 	return nil
 }
 
+// registeredCheckoutRoot returns the checkout Git registered for a session folder, even when
+// that folder is gone. It returns "" when no registered checkout contains the folder.
+func registeredCheckoutRoot(directory, folder string) string {
+	if directory == "" {
+		return ""
+	}
+	out, err := runCommand(directory, "git", "worktree", "list", "--porcelain")
+	if err != nil {
+		return ""
+	}
+	folder = resolveExistingPrefix(folder)
+	root := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		path, ok := strings.CutPrefix(line, "worktree ")
+		if ok && strings.HasPrefix(folder, directoryIdentity(path)+string(filepath.Separator)) && len(path) > len(root) {
+			root = path
+		}
+	}
+	return root
+}
+
+// resolveExistingPrefix resolves symlinks in the part of path that exists, so a missing folder
+// compares equal to the resolved paths Git reports.
+func resolveExistingPrefix(path string) string {
+	rest := ""
+	for {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return filepath.Join(path, rest)
+		}
+		rest = filepath.Join(filepath.Base(path), rest)
+		path = parent
+	}
+}
+
+// pruneMissingWorktree drops Git's record of a checkout whose folder is already gone. It keeps
+// an unmerged branch so its commits survive. Failures only leave stale metadata behind, so
+// they are logged instead of blocking the close.
+func pruneMissingWorktree(directory, branch string, log *slog.Logger) {
+	if _, err := runCommand(directory, "git", "worktree", "prune"); err != nil {
+		log.Warn("worktree prune failed", "directory", directory, "error", err)
+		return
+	}
+	if branch == "" {
+		return
+	}
+	if _, err := runCommand(directory, "git", "branch", "-d", "--", branch); err != nil {
+		log.Debug("worktree branch kept", "branch", branch, "error", err)
+	}
+}
+
 // defaultBranch names the branch origin/HEAD points to, falling back to main, then master.
 func defaultBranch(directory string) (string, error) {
 	if head, err := runCommand(directory, "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
