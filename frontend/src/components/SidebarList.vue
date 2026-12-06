@@ -10,7 +10,7 @@ let pending,
   frame = 0
 function begin(event, item) {
   if (!pending) ignoreClick = false
-  if (event.button !== 0 || !event.target.closest(props.handle) || pending) return
+  if (!props.reorder || event.button !== 0 || !event.target.closest(props.handle) || pending) return
   const element = event.target.closest(props.handle),
     scroller = element.closest('.workspace-list')
   pending = {

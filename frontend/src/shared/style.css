@@ -426,6 +426,50 @@ hr {
   border-radius: 50%;
   background: var(--bot-color, var(--accent));
 }
+.sidebar-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* Status and PR group headings inside a workspace or the all-workspaces section. */
+.sidebar-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 2px;
+  color: var(--muted);
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  font-weight: 600;
+}
+.sidebar-sort-item:first-child > .sidebar-group-heading {
+  padding-top: 2px;
+}
+.sidebar-group-heading .sidebar-item-count {
+  margin-left: auto;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* Board column and sidebar group dots share the stage colors. */
+.stage-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.stage-dot.progress {
+  background: var(--accent);
+}
+.stage-dot.needs {
+  background: #32d74b;
+}
+.stage-dot.review {
+  background: var(--status-merged);
+}
+.stage-dot.done {
+  background: var(--status-open);
+}
 .sidebar-row > .sidebar-item-count {
   margin-left: auto;
   flex: 0 0 auto;
@@ -3728,7 +3772,7 @@ input::placeholder {
   gap: 6px;
 }
 .arc-sidebar .workspace-title {
-  max-width: calc(100% - 64px);
+  max-width: calc(100% - 92px);
   color: var(--muted);
   font-size: calc(12px * var(--ui-font-scale, 1));
   font-weight: 500;
