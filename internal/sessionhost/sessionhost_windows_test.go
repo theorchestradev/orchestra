@@ -15,7 +15,20 @@ import (
 func serveWindowsHost(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	go func() { _ = Run(dir, "test", slog.New(slog.DiscardHandler), Options{}) }()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = Run(dir, "test", slog.New(slog.DiscardHandler), Options{Idle: 200 * time.Millisecond, Retain: time.Millisecond})
+	}()
+	// Windows cannot delete the lock file while the host holds it, so TempDir's cleanup,
+	// which runs after this one, waits for the unused host to exit.
+	t.Cleanup(func() {
+		select {
+		case <-stopped:
+		case <-time.After(10 * time.Second):
+			t.Error("the session host did not exit")
+		}
+	})
 	until := time.Now().Add(5 * time.Second)
 	for {
 		c, err := Connect(dir)
