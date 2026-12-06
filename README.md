@@ -84,6 +84,17 @@ For the GitHub views, install the [GitHub CLI](https://cli.github.com/) and run
 3. When you close the session, **Remove the worktree** deletes a clean checkout and
    keeps any branch with unmerged commits.
 
+To run a session on another machine, choose a host under **Run On** in New Session and
+enter a folder there. Orchestra lists the hosts in `~/.ssh/config` and connects with your
+own `ssh`, so its keys, agent, `known_hosts` and jump hosts apply; it stores no
+credentials. The remote machine needs `tmux` and the agent's CLI, signed in there; remote
+sessions run Claude Code, Codex or a shell. The agent runs in a tmux session (on a private
+`tmux -L orchestra` server) and keeps running when the connection drops or Orchestra
+quits: Orchestra reconnects by itself after a dropped connection and offers **Reconnect**
+after reopening, attaching to the same agent without starting it again. **Stop** ends it
+on the remote machine. Remote sessions do not have worktrees, Changes, Files, profiles,
+chat or agent status yet.
+
 To use more than one Claude Code, Codex or Cursor account, add a profile in Settings → Profiles
 and choose **Log In** for each agent. Orchestra keeps a separate config folder for each
 profile under `~/.orchestra/profiles/` (through the CLI's config-folder variables), so

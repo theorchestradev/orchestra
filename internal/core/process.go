@@ -35,6 +35,8 @@ type processExit struct {
 	code   int
 	signal string
 	err    error
+	// message replaces the generic exit message when the process knows why it ended.
+	message string
 }
 
 // localProcess runs in the app and stops with it.

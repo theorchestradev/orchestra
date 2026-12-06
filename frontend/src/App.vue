@@ -230,7 +230,11 @@ const scratchpadView = ref(null),
   offerGitInit = ref(false),
   // New Deck and New Document only need a name; the user describes the rest in the conversation.
   deckName = ref(''),
-  docName = ref('')
+  docName = ref(''),
+  // New Session's SSH host ("" runs on this computer), its folder there and what remote sessions offer.
+  sessionHost = ref(''),
+  remoteDirectory = ref(''),
+  remoteOptions = ref({ hosts: [], agents: [] })
 const activeSessionCount = computed(
   () => appState.value.workspaces.flatMap((p) => p.sessions).filter((s) => s.running).length,
 )
@@ -243,10 +247,19 @@ const keptSessionCount = computed(() =>
 // New Session lists the chosen workspace's agent first.
 const defaultSessionAgent = computed(() => workspaceAgent(modalWorkspace.value, preferences.value))
 const sessionAgents = computed(() =>
-  [...agents].sort((a, b) => Number(b.id === defaultSessionAgent.value) - Number(a.id === defaultSessionAgent.value)),
+  [...agents]
+    .filter((a) => modal.value !== 'session' || !sessionHost.value || remoteOptions.value.agents.includes(a.id))
+    .sort((a, b) => Number(b.id === defaultSessionAgent.value) - Number(a.id === defaultSessionAgent.value)),
 )
 // Decks and documents need an agent that receives Orchestra's instructions when it starts.
 const outputAgents = computed(() => sessionAgents.value.filter((agent) => agent.initialPrompt !== false))
+// Remote sessions offer fewer agents, so a chosen agent missing there falls back to the first one.
+function chooseSessionHost() {
+  formError.value = ''
+  if (!sessionAgents.value.some((a) => a.id === sessionAgent.value))
+    sessionAgent.value = sessionAgents.value[0]?.id || ''
+  if (sessionHost.value) sessionInterfaceMode.value = ''
+}
 const scratchpadWorkspaceID = ref('')
 const scratchpadWorkspace = computed(() => appState.value.workspaces.find((p) => p.id === scratchpadWorkspaceID.value))
 const removalWorkspaceID = ref('')
@@ -491,6 +504,10 @@ function openModal(kind, p = workspace.value, initialCommand = '') {
     sessionInterfaceMode.value = ''
     sessionRepositoryID.value = defaultRepository(modalWorkspace.value)?.id || ''
     sessionProfileID.value = findProfile(appState.value.profiles, p?.profileID) ? p.profileID : ''
+    sessionHost.value = remoteDirectory.value = ''
+    call('RemoteOptions')
+      .then((options) => (remoteOptions.value = options))
+      .catch(() => {})
     checkWorktree(modalWorkspace.value?.id, sessionRepositoryID.value)
   }
   if (kind === 'doc') {
@@ -918,6 +935,30 @@ async function createDeck() {
         sessionAgent.value,
         deckName.value,
         sessionProfileID.value,
+      ),
+    )
+    visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
+    closeModal()
+  } catch (e) {
+    formError.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function createRemoteSession() {
+  busy.value = true
+  try {
+    const state = apply(
+      await call(
+        'CreateRemoteSession',
+        modalWorkspace.value?.id || workspace.value.id,
+        sessionRepositoryID.value,
+        sessionAgent.value,
+        '',
+        sessionHost.value,
+        remoteDirectory.value,
+        '',
+        '',
       ),
     )
     visitedTerminals.value.add(state.workspaces.find((p) => p.id === state.selectedWorkspaceID).selectedSessionID)
@@ -2037,23 +2078,29 @@ onBeforeUnmount(() => {
             <p>
               {{
                 !session.hasLaunched
-                  ? `Start ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
-                  : session.agentSessionID
-                    ? `Resume ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
-                    : 'Orchestra could not capture this agent’s conversation ID. Starting again creates a new conversation.'
+                  ? session.host
+                    ? `Start ${session.name} in ${sessionPath(workspace, session)}.`
+                    : `Start ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                  : session.host
+                    ? `Reconnect ${session.name} on ${sessionPath(workspace, session)}.`
+                    : session.agentSessionID
+                      ? `Resume ${session.name} in ${worktreeName(session) ? 'its worktree (' + worktreeName(session) + ')' : 'the ' + (sessionRepository(workspace, session)?.name || 'repository') + ' folder'}.`
+                      : 'Orchestra could not capture this agent’s conversation ID. Starting again creates a new conversation.'
               }}
             </p>
             <button
               class="standard-button"
               :disabled="busy"
-              @click="start(session, session.hasLaunched && !session.agentSessionID)"
+              @click="start(session, session.hasLaunched && !session.agentSessionID && !session.host)"
             >
               {{
                 !session.hasLaunched
                   ? 'Start Session'
-                  : session.agentSessionID
-                    ? 'Resume Session'
-                    : 'Start New Conversation'
+                  : session.host
+                    ? 'Reconnect'
+                    : session.agentSessionID
+                      ? 'Resume Session'
+                      : 'Start New Conversation'
               }}
             </button>
           </div>
@@ -2074,12 +2121,14 @@ onBeforeUnmount(() => {
                   Start New Shell</button
                 ><template v-else
                   ><button
-                    v-if="!sess.hasLaunched || sess.agentSessionID"
+                    v-if="!sess.hasLaunched || sess.agentSessionID || (sess.host && sess.restored)"
                     class="standard-button"
                     :disabled="busy"
                     @click="start(sess, false)"
                   >
-                    {{ sess.hasLaunched ? 'Resume Session' : 'Start Session' }}</button
+                    {{
+                      !sess.hasLaunched ? 'Start Session' : sess.host && sess.restored ? 'Reconnect' : 'Resume Session'
+                    }}</button
                   ><button v-else class="standard-button" :disabled="busy" @click="start(sess, true)">
                     Start New Conversation
                   </button></template
@@ -2089,8 +2138,13 @@ onBeforeUnmount(() => {
                 <div class="terminal-stack">
                   <!-- Chat keeps its view clear; the command bar switches interfaces and opens the folder. -->
                   <div v-if="sess.interfaceMode !== 'chat'" class="session-tools">
-                    <SessionInterface :session="sess" :busy="busy" @mode="switchInterface(sess, $event)" /><OpenInButton
-                      v-if="!preferences.hideOpenInButton"
+                    <SessionInterface
+                      v-if="!sess.host"
+                      :session="sess"
+                      :busy="busy"
+                      @mode="switchInterface(sess, $event)"
+                    /><OpenInButton
+                      v-if="!preferences.hideOpenInButton && !sess.host"
                       :apps="openInApps"
                       :last="preferences.openInApp"
                       :visible="workspace?.id === p.id && currentDestination === sess.id && !modal"
@@ -2144,7 +2198,7 @@ onBeforeUnmount(() => {
         ></template>
       </div>
       <SessionDiff
-        v-if="showsDiff"
+        v-if="showsDiff && !session.host"
         :key="session.id + '-' + (session.directoryRevision || 0)"
         :session="session"
         :selected-path="activeFile?.path"
@@ -2692,26 +2746,30 @@ onBeforeUnmount(() => {
       ><form
         class="session-dialog"
         @submit.prevent="
-          createSession(
-            sessionAgent,
-            '',
-            newWorktree,
-            '',
-            null,
-            '',
-            '',
-            sessionProfileID,
-            newBranch,
-            newBase,
-            sessionRepositoryID,
-            sessionInterfaceMode,
-          )
+          sessionHost
+            ? createRemoteSession()
+            : createSession(
+                sessionAgent,
+                '',
+                newWorktree,
+                '',
+                null,
+                '',
+                '',
+                sessionProfileID,
+                newBranch,
+                newBase,
+                sessionRepositoryID,
+                sessionInterfaceMode,
+              )
         "
       >
         <h2>New Session</h2>
         <div>
           <p>Choose an agent for {{ workspaceTitle(modalWorkspace) }}.</p>
-          <p class="muted caption workspace-path">{{ modalRepository?.directory }}</p>
+          <p class="muted caption workspace-path">
+            {{ sessionHost ? sessionHost + ':' + (remoteDirectory || '…') : modalRepository?.directory }}
+          </p>
         </div>
         <div v-if="repositories(modalWorkspace).length > 1" class="setting-row session-profile">
           <label for="session-repository">Repository</label>
@@ -2729,6 +2787,40 @@ onBeforeUnmount(() => {
             ><Icon name="chevron.up.chevron.down" :size="10" />
           </div>
         </div>
+        <div v-if="remoteOptions.hosts.length" class="setting-row session-profile">
+          <div>
+            <label for="session-host">Run On</label>
+            <p class="muted caption">Hosts from ~/.ssh/config</p>
+          </div>
+          <div class="theme-select general-select">
+            <select id="session-host" v-model="sessionHost" :disabled="busy" @change="chooseSessionHost">
+              <option value="">This Computer</option>
+              <option v-for="host in remoteOptions.hosts" :key="host" :value="host">{{ host }}</option></select
+            ><Icon name="chevron.up.chevron.down" :size="10" />
+          </div>
+        </div>
+        <template v-if="sessionHost">
+          <div class="setting-row session-profile">
+            <label for="session-remote-directory">Remote Folder</label>
+            <input
+              id="session-remote-directory"
+              v-model="remoteDirectory"
+              class="session-branch"
+              :disabled="busy"
+              placeholder="~/project"
+              required
+              spellcheck="false"
+              autocorrect="off"
+              autocapitalize="off"
+              autocomplete="off"
+              aria-describedby="session-remote-description"
+            />
+          </div>
+          <p id="session-remote-description" class="muted caption">
+            The agent runs in tmux on {{ sessionHost }} and keeps running if the connection drops or Orchestra quits.
+            Worktrees, Changes, Files and agent status are not available for remote sessions yet.
+          </p>
+        </template>
         <div class="setting-row session-profile">
           <label for="session-agent">Agent</label>
           <div class="theme-select session-agent">
@@ -2746,7 +2838,7 @@ onBeforeUnmount(() => {
             ><Icon name="chevron.up.chevron.down" :size="10" />
           </div>
         </div>
-        <div v-if="supportsChat(sessionAgent)" class="setting-row session-profile">
+        <div v-if="supportsChat(sessionAgent) && !sessionHost" class="setting-row session-profile">
           <div>
             <span>Interface</span>
             <p class="muted caption">Default: {{ preferences.chatAgents?.includes(sessionAgent) ? 'Chat' : 'CLI' }}</p>
@@ -2758,7 +2850,7 @@ onBeforeUnmount(() => {
             @update:model-value="sessionInterfaceMode = $event"
           />
         </div>
-        <label class="worktree-option" for="new-worktree"
+        <label v-if="!sessionHost" class="worktree-option" for="new-worktree"
           ><input
             id="new-worktree"
             v-model="newWorktree"
@@ -2776,7 +2868,7 @@ onBeforeUnmount(() => {
             ></span
           ></label
         >
-        <template v-if="newWorktree && worktreeAvailable">
+        <template v-if="newWorktree && worktreeAvailable && !sessionHost">
           <div class="setting-row session-profile">
             <label for="session-branch">Branch Name</label>
             <input
@@ -2818,7 +2910,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </template>
-        <div v-if="appState.profiles.length" class="setting-row session-profile">
+        <div v-if="appState.profiles.length && !sessionHost" class="setting-row session-profile">
           <label for="session-profile">Profile</label>
           <div class="theme-select general-select">
             <select id="session-profile" v-model="sessionProfileID" :disabled="busy">
@@ -2829,14 +2921,17 @@ onBeforeUnmount(() => {
             ><Icon name="chevron.up.chevron.down" :size="10" />
           </div>
         </div>
-        <p v-if="busy && newWorktree && !initializingGit" class="muted caption" role="status">Creating worktree…</p>
+        <p v-if="busy && newWorktree && !initializingGit && !sessionHost" class="muted caption" role="status">
+          Creating worktree…
+        </p>
+        <p v-if="busy && sessionHost" class="muted caption" role="status">Checking {{ sessionHost }}…</p>
         <p v-if="initializingGit" class="muted caption" role="status">Initializing Git…</p>
         <p v-if="gitInitialized" class="muted caption" role="status">
           Git is initialized. A worktree starts from a commit, so commit the repository’s files first, then create the
           session again.
         </p>
         <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-        <div v-if="offerGitInit" class="git-init">
+        <div v-if="offerGitInit && !sessionHost" class="git-init">
           <p class="muted caption" id="git-init-description">
             Runs git init in this repository folder. Files stay as they are, and nothing is staged or committed.
           </p>
@@ -2852,7 +2947,11 @@ onBeforeUnmount(() => {
         </div>
         <footer>
           <button type="button" class="standard-button" :disabled="busy" @click="closeModal">Cancel</button
-          ><button type="submit" class="standard-button primary" :disabled="busy || !sessionAgent">
+          ><button
+            type="submit"
+            class="standard-button primary"
+            :disabled="busy || !sessionAgent || (sessionHost && !remoteDirectory.trim())"
+          >
             Create Session
           </button>
         </footer>

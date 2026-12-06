@@ -79,6 +79,10 @@ type Session struct {
 	Deck string `json:"deck,omitempty"`
 	// Doc is the Markdown document the session writes, relative to its repository folder.
 	Doc string `json:"doc,omitempty"`
+	// Host is the ~/.ssh/config host a remote session runs on, in RemoteDirectory there.
+	// Local sessions leave both empty.
+	Host            string `json:"host,omitempty"`
+	RemoteDirectory string `json:"remoteDirectory,omitempty"`
 }
 
 // WorkItemReference identifies a session's item by its provider and the item's ID there, apart
@@ -1510,6 +1514,13 @@ func (s *Store) Shutdown() {
 	kept := map[string]bool{}
 	chatStopped := false
 	for id, t := range s.terminals {
+		// A remote session keeps running in tmux on its host; quitting only closes the connection.
+		if remote, ok := t.proc.(*remoteProcess); ok && !t.stopped {
+			remote.detach()
+			kept[id] = true
+			delete(s.terminals, id)
+			continue
+		}
 		if keep && t.background && !t.stopped {
 			// readTerminal ignores the closed connection once the session is no longer listed.
 			kept[id] = true
