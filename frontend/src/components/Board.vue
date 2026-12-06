@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { agents, agentIcon, activityLabel, isTerminal } from '../shared/appearance'
 import { repositoryLabel, sessionRepository } from '../shared/workspace'
 import { loadPullRequest, pullRequestKey, pullRequests } from './SessionPullRequest.vue'
+import { sessionStage, stageGroups } from '../shared/sessionGroups'
 import Icon from './Icon.vue'
 
 const props = defineProps({ workspaces: Array, currentWorkspaceId: String, appearance: String })
@@ -21,26 +22,12 @@ const cards = computed(() =>
       (workspace.sessions || []).filter((session) => !isTerminal(session)).map((session) => ({ workspace, session })),
     ),
 )
-// A merged or closed pull request finishes a session. Otherwise a session waiting for input comes first,
-// then a working agent, then an open pull request. Launched sessions without one stay in progress.
-function stage(session) {
-  const state = pullRequests.get(pullRequestKey(session))?.state
-  if (state === 'merged' || state === 'closed') return 'done'
-  const active = session.running && !session.restored
-  if (active && session.activity === 'waiting') return 'needs'
-  if (active && session.activity === 'working') return 'progress'
-  if (state === 'open' || state === 'draft') return 'review'
-  return !session.hasLaunched && !session.running ? 'todo' : 'progress'
-}
 const columns = computed(() => {
-  const groups = [
-    { id: 'todo', name: 'To do', sessions: [] },
-    { id: 'progress', name: 'In progress', sessions: [] },
-    { id: 'needs', name: 'Needs you', sessions: [] },
-    { id: 'review', name: 'In review', sessions: [] },
-    { id: 'done', name: 'Done', sessions: [] },
-  ]
-  for (const card of cards.value) groups.find((group) => group.id === stage(card.session)).sessions.push(card)
+  const groups = stageGroups.map((group) => ({ ...group, sessions: [] }))
+  for (const card of cards.value) {
+    const id = sessionStage(card.session, pullRequests.get(pullRequestKey(card.session))?.state)
+    groups.find((group) => group.id === id).sessions.push(card)
+  }
   return groups
 })
 const count = computed(() => cards.value.length)

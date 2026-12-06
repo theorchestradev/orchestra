@@ -12,6 +12,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
   const Vue = await import('vue')
   const appearance = await import('../src/shared/appearance.js')
   const { repositoryLabel, sessionRepository } = await import('../src/shared/workspace.js')
+  const { sessionStage, stageGroups } = await import('../src/shared/sessionGroups.js')
   const { descriptor } = parse(readFileSync(new URL('../src/components/Board.vue', import.meta.url), 'utf8'))
   const sessions = [
     {
@@ -68,6 +69,8 @@ test('Board places sessions by activity and pull request state, opens cards and 
     'loadPullRequest',
     'pullRequestKey',
     'pullRequests',
+    'sessionStage',
+    'stageGroups',
     source +
       '\nreturn { workspaceFilter, createWorkspace, columns, count, branch, place, agentName, status, agentIcon }',
   )
@@ -93,6 +96,8 @@ test('Board places sessions by activity and pull request state, opens cards and 
           loadPullRequest,
           pullRequestKey,
           pullRequests,
+          sessionStage,
+          stageGroups,
         ),
         ...Vue.toRefs(props),
       }),

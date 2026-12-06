@@ -67,6 +67,10 @@ import StatusBar from './components/StatusBar.vue'
 import SidebarList from './components/SidebarList.vue'
 import ArcSpaces from './components/ArcSpaces.vue'
 import ArcWorkspacePager from './components/ArcWorkspacePager.vue'
+import SidebarGrouping from './components/SidebarGrouping.vue'
+import { loadPullRequest, pullRequestKey, pullRequests } from './components/SessionPullRequest.vue'
+import { sidebarGroupRows, sidebarGrouping } from './shared/sessionGroups'
+import { stateIcons } from './shared/pullRequest'
 import SessionDiff from './components/SessionDiff.vue'
 import FileView from './components/FileView.vue'
 import BrowserView from './components/BrowserView.vue'
@@ -105,6 +109,7 @@ const appState = ref({
     deckSplit: 0.4,
     deckRailWidth: 168,
     arcMode: false,
+    sidebarGroupBy: '',
     hideSearch: false,
     hideAutomations: false,
     hideBoard: false,
@@ -447,6 +452,65 @@ const sidebarWorkspaces = computed(() =>
   visibleSidebarWorkspaces(appState.value.workspaces, appState.value.selectedWorkspaceID, preferences.value.arcMode),
 )
 const sidebarWidth = computed(() => preferences.value.sidebarWidth || 280)
+// Status and PR group sessions like the Board. Outside Arc Mode, any grouping but Project lists the
+// sessions of every workspace together in one section.
+const sidebarGroupBy = computed(() => sidebarGrouping(preferences.value.sidebarGroupBy, preferences.value.arcMode))
+const allWorkspacesSection = { id: 'all-workspaces', grouped: true }
+const sidebarSections = computed(() =>
+  preferences.value.arcMode
+    ? appState.value.workspaces
+    : sidebarGroupBy.value === 'project'
+      ? sidebarWorkspaces.value
+      : [allWorkspacesSection],
+)
+const sessionWorkspaces = computed(
+  () => new Map(appState.value.workspaces.flatMap((p) => (p.sessions || []).map((s) => [s.id, p]))),
+)
+const pullRequestState = (session) => pullRequests.get(pullRequestKey(session))?.state
+function sidebarRows(p) {
+  if (p.grouped) return sidebarGroupRows(appState.value.workspaces, sidebarGroupBy.value, pullRequestState)
+  if (sidebarGroupBy.value !== 'status' && sidebarGroupBy.value !== 'pr') return workspaceSidebarRows(p)
+  return [
+    ...workspaceSidebarOrder(p).filter((row) => row.view || row.scratchpad),
+    ...sidebarGroupRows([p], sidebarGroupBy.value, pullRequestState),
+  ]
+}
+// Grouped rows follow status and pull requests instead of a saved order, so they cannot be dragged.
+const sidebarRowsSorted = computed(() => sidebarGroupBy.value === 'project' || sidebarGroupBy.value === 'none')
+// Browsers and opened files of the section's workspace, or of every workspace in the grouped section.
+const sectionBrowsers = (p) =>
+  (p.grouped ? appState.value.workspaces : [p]).flatMap((w) => (w.browsers || []).map((b) => [w, b]))
+const fileWorkspace = (p, file) =>
+  p.grouped ? appState.value.workspaces.find((w) => w.id === file.workspaceID) || { sessions: [] } : p
+// The grouped section mixes workspaces, so its rows also name theirs.
+const sessionPlace = (p, w, session) =>
+  [p.grouped && w.name, repositoryLabel(w, session), worktreeName(session)].filter(Boolean).join(' · ')
+function chooseSidebarGrouping(id) {
+  // Arc Mode's None is the original sidebar, so leaving Arc Mode keeps workspace sections.
+  const value = id === 'project' || (id === 'none' && preferences.value.arcMode) ? '' : id
+  changePreferences({ ...preferences.value, sidebarGroupBy: value })
+}
+// Status and PR groups need each session's pull request. They load one at a time, like the Board's.
+watch(
+  () =>
+    sidebarGroupBy.value === 'status' || sidebarGroupBy.value === 'pr'
+      ? sidebarWorkspaces.value
+          .flatMap((p) => (p.sessions || []).filter((s) => sessionRepository(p, s)?.gitHub).map(pullRequestKey))
+          .join(',')
+      : '',
+  async (keys, _, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => (cancelled = true))
+    if (!keys) return
+    for (const p of sidebarWorkspaces.value)
+      for (const session of p.sessions || []) {
+        if (cancelled) return
+        if (sessionRepository(p, session)?.gitHub && !pullRequests.has(pullRequestKey(session)))
+          await loadPullRequest(session).catch(() => {})
+      }
+  },
+  { immediate: true },
+)
 // Decks and documents already fill the window beside their conversation, so they have no side pane.
 const hasSidePane = computed(() => Boolean(session.value && !session.value.deck && !session.value.doc))
 const showsDiff = computed(() => Boolean(preferences.value.diffPaneOpen && hasSidePane.value))
@@ -1681,14 +1745,20 @@ onBeforeUnmount(() => {
       </nav>
       <div v-if="!preferences.arcMode" class="sidebar-heading">
         <strong>Workspaces</strong
-        ><button class="icon-button" aria-label="New Workspace" title="New Workspace" @click="openModal('workspace')">
-          <Icon name="plus" :size="16" />
-        </button>
+        ><span class="sidebar-heading-actions"
+          ><SidebarGrouping :value="sidebarGroupBy" @change="chooseSidebarGrouping" /><button
+            class="icon-button"
+            aria-label="New Workspace"
+            title="New Workspace"
+            @click="openModal('workspace')"
+          >
+            <Icon name="plus" :size="16" /></button
+        ></span>
       </div>
       <div class="sidebar-workspaces" :class="{ 'workspace-list': !preferences.arcMode }">
         <component
           :is="preferences.arcMode ? ArcWorkspacePager : SidebarList"
-          :items="preferences.arcMode ? appState.workspaces : sidebarWorkspaces"
+          :items="sidebarSections"
           :selected-id="sidebarWorkspaces[0]?.id"
           handle=".workspace-title"
           kind="workspace-sort-list"
@@ -1697,8 +1767,8 @@ onBeforeUnmount(() => {
           :create-workspace="preferences.arcMode ? () => openModal('workspace') : undefined"
           :open-settings="preferences.arcMode ? () => openModal('settings') : undefined"
           ><template #default="{ item: p }"
-            ><section class="workspace-group">
-              <div class="workspace-heading">
+            ><section class="workspace-group" :class="{ 'all-workspaces': p.grouped }">
+              <div v-if="!p.grouped" class="workspace-heading">
                 <button
                   class="workspace-title"
                   :title="
@@ -1736,7 +1806,13 @@ onBeforeUnmount(() => {
                   @click.stop="workspaceMenu($event, p, 'workspace')"
                 >
                   <Icon name="ellipsis" /></button
-                ><button
+                ><SidebarGrouping
+                  v-if="preferences.arcMode"
+                  class="hover-control"
+                  :value="sidebarGroupBy"
+                  arc-mode
+                  @change="chooseSidebarGrouping"
+                /><button
                   class="icon-button hover-control"
                   :aria-label="'Add to ' + p.name"
                   @pointerdown.stop
@@ -1745,15 +1821,27 @@ onBeforeUnmount(() => {
                   <Icon name="plus" :size="14" />
                 </button>
               </div>
-              <div v-if="preferences.arcMode || p.isExpanded" class="workspace-children">
+              <div v-if="preferences.arcMode || p.grouped || p.isExpanded" class="workspace-children">
                 <SidebarList
-                  :items="workspaceSidebarRows(p)"
+                  :items="sidebarRows(p)"
                   handle=".session-row,.scratchpad-row,.session-folder-row,.github-view-row"
                   kind="session-sort-list"
-                  :reorder="(id, index) => moveSidebarRow(p, id, index)"
+                  :reorder="sidebarRowsSorted && !p.grouped ? (id, index) => moveSidebarRow(p, id, index) : undefined"
                   ><template #default="{ item: sess }"
-                    ><button
-                      v-if="sess.view"
+                    ><div v-if="sess.groupHeader" class="sidebar-group-heading" role="heading" aria-level="3">
+                      <Icon v-if="sess.by === 'pr'" :name="stateIcons[sess.group] || 'circle.slash'" :size="12" /><i
+                        v-else
+                        class="sidebar-group-dot"
+                        :class="sess.group"
+                        aria-hidden="true"
+                      /><span class="truncate">{{ sess.name }}</span
+                      ><span class="sidebar-item-count"
+                        >{{ sess.count
+                        }}<span class="visually-hidden">{{ sess.count === 1 ? ' session' : ' sessions' }}</span></span
+                      >
+                    </div>
+                    <button
+                      v-else-if="sess.view"
                       class="sidebar-row github-view-row"
                       :class="{ selected: workspace?.id === p.id && currentDestination === sess.id }"
                       @click="select(p, sess.id)"
@@ -1793,107 +1881,111 @@ onBeforeUnmount(() => {
                         p.scratchpadName || 'Scratchpad'
                       }}</span></button
                     ><template v-else
-                      ><button
-                        class="sidebar-row session-row"
-                        :class="{
-                          selected: workspace?.id === p.id && currentDestination === sess.id,
-                          'folder-session': !!sess.folderID,
-                        }"
-                        :title="
-                          (repositoryLabel(p, sess) ? repositoryLabel(p, sess) + ' — ' : '') +
-                          (worktreeName(sess) ? sessionPath(p, sess) + ' — ' : '') +
-                          sess.name +
-                          ' — Profile: ' +
-                          profileName(appState.profiles, sess.profileID) +
-                          ' — ' +
-                          (isTerminal(sess)
-                            ? sess.restored
-                              ? 'Select to start a new shell'
-                              : 'Terminal'
-                            : sess.restored
-                              ? 'Select to start or resume'
-                              : activityLabel(sess.activity))
-                        "
-                        @click="select(p, sess.id)"
-                        @contextmenu="sessionMenu($event, p, sess)"
-                        @keydown.shift.f10.prevent="sessionMenu($event, p, sess)"
-                      >
-                        <span class="session-icon"
-                          ><span class="session-glyph" :class="{ cut: sessionProfile(appState.profiles, p, sess) }"
-                            ><Icon v-if="isTerminal(sess)" name="terminal" :size="12" /><img
-                              v-else
-                              :src="agentIcon(sess.agent, shownPreferences.appearance)"
-                              alt="" /></span
-                          ><span
-                            v-if="sessionProfile(appState.profiles, p, sess)"
-                            class="profile-badge"
-                            :class="{ missing: sessionProfile(appState.profiles, p, sess).missing }"
-                            role="img"
-                            :aria-label="'Profile: ' + sessionProfile(appState.profiles, p, sess).name"
-                            :title="sessionProfile(appState.profiles, p, sess).name"
-                            >{{ sessionProfile(appState.profiles, p, sess).symbol }}</span
-                          ></span
-                        ><span class="session-name"
-                          ><span
-                            ><Icon
-                              v-if="sess.deck || sess.doc"
-                              class="session-kind"
-                              :name="sess.deck ? 'presentation' : 'doc.text'"
-                              :size="12"
-                            /><span v-if="sess.deck || sess.doc" class="visually-hidden">{{
-                              sess.deck ? 'Deck: ' : 'Document: '
-                            }}</span
-                            >{{ sess.name }}</span
-                          ><span v-if="!sess.restored && sess.exitMessage" class="visually-hidden">, ended</span
-                          ><small v-if="sess.restored">{{
-                            !sess.hasLaunched || isTerminal(sess)
-                              ? 'Ready to start'
-                              : sess.agentSessionID
-                                ? 'Ready to resume'
-                                : 'Resume unavailable'
-                          }}</small
-                          ><small v-if="repositoryLabel(p, sess) || worktreeName(sess)" class="truncate">{{
-                            [repositoryLabel(p, sess), worktreeName(sess)].filter(Boolean).join(' · ')
-                          }}</small></span
-                        ><span
-                          v-if="appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length"
-                          class="count unread"
-                          >{{
-                            appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length
-                          }}</span
-                        ><span
-                          v-if="sess.sharedDirectory?.length"
-                          class="shared-directory-badge"
-                          :title="sharedDirectoryWarning(sess)"
+                      ><template v-for="w in [p.grouped ? sessionWorkspaces.get(sess.id) : p]" :key="w.id"
+                        ><button
+                          class="sidebar-row session-row"
+                          :class="{
+                            selected: workspace?.id === w.id && currentDestination === sess.id,
+                            'folder-session': !!sess.folderID,
+                          }"
+                          :title="
+                            (repositoryLabel(w, sess) ? repositoryLabel(w, sess) + ' — ' : '') +
+                            (worktreeName(sess) ? sessionPath(w, sess) + ' — ' : '') +
+                            sess.name +
+                            ' — Profile: ' +
+                            profileName(appState.profiles, sess.profileID) +
+                            ' — ' +
+                            (isTerminal(sess)
+                              ? sess.restored
+                                ? 'Select to start a new shell'
+                                : 'Terminal'
+                              : sess.restored
+                                ? 'Select to start or resume'
+                                : activityLabel(sess.activity))
+                          "
+                          @click="select(w, sess.id)"
+                          @contextmenu="sessionMenu($event, w, sess)"
+                          @keydown.shift.f10.prevent="sessionMenu($event, w, sess)"
                         >
-                          <Icon name="exclamationmark.triangle" :size="13" />
-                          <span class="visually-hidden">{{ sharedDirectoryWarning(sess) }}</span>
-                        </span>
-                        <i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
-                      ><!-- prettier-ignore-attribute @click --><button
-                        v-if="sess.statusNeedsSetup"
-                        class="status-help"
-                        @click="sessionID=sess.id;openModal('status')"
-                      >
-                        Enable Codex status…
-                      </button></template
+                          <span class="session-icon"
+                            ><span class="session-glyph" :class="{ cut: sessionProfile(appState.profiles, w, sess) }"
+                              ><Icon v-if="isTerminal(sess)" name="terminal" :size="12" /><img
+                                v-else
+                                :src="agentIcon(sess.agent, shownPreferences.appearance)"
+                                alt="" /></span
+                            ><span
+                              v-if="sessionProfile(appState.profiles, w, sess)"
+                              class="profile-badge"
+                              :class="{ missing: sessionProfile(appState.profiles, w, sess).missing }"
+                              role="img"
+                              :aria-label="'Profile: ' + sessionProfile(appState.profiles, w, sess).name"
+                              :title="sessionProfile(appState.profiles, w, sess).name"
+                              >{{ sessionProfile(appState.profiles, w, sess).symbol }}</span
+                            ></span
+                          ><span class="session-name"
+                            ><span
+                              ><Icon
+                                v-if="sess.deck || sess.doc"
+                                class="session-kind"
+                                :name="sess.deck ? 'presentation' : 'doc.text'"
+                                :size="12"
+                              /><span v-if="sess.deck || sess.doc" class="visually-hidden">{{
+                                sess.deck ? 'Deck: ' : 'Document: '
+                              }}</span
+                              >{{ sess.name }}</span
+                            ><span v-if="!sess.restored && sess.exitMessage" class="visually-hidden">, ended</span
+                            ><small v-if="sess.restored">{{
+                              !sess.hasLaunched || isTerminal(sess)
+                                ? 'Ready to start'
+                                : sess.agentSessionID
+                                  ? 'Ready to resume'
+                                  : 'Resume unavailable'
+                            }}</small
+                            ><small v-if="sessionPlace(p, w, sess)" class="truncate">{{
+                              sessionPlace(p, w, sess)
+                            }}</small></span
+                          ><span
+                            v-if="
+                              appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length
+                            "
+                            class="count unread"
+                            >{{
+                              appState.runs.filter((r) => r.toSessionID === sess.id && r.status === 'queued').length
+                            }}</span
+                          ><span
+                            v-if="sess.sharedDirectory?.length"
+                            class="shared-directory-badge"
+                            :title="sharedDirectoryWarning(sess)"
+                          >
+                            <Icon name="exclamationmark.triangle" :size="13" />
+                            <span class="visually-hidden">{{ sharedDirectoryWarning(sess) }}</span>
+                          </span>
+                          <i v-if="!isTerminal(sess)" class="activity-dot" :class="sess.activity" /></button
+                        ><!-- prettier-ignore-attribute @click --><button
+                          v-if="sess.statusNeedsSetup"
+                          class="status-help"
+                          @click="sessionID=sess.id;openModal('status')"
+                        >
+                          Enable Codex status…
+                        </button></template
+                      ></template
                     ></template
                   ></SidebarList
                 >
                 <div
-                  v-for="b in p.browsers || []"
+                  v-for="[w, b] in sectionBrowsers(p)"
                   :key="b.id"
                   class="sidebar-file-row browser-row"
-                  :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                  :class="{ selected: workspace?.id === w.id && currentDestination === b.id }"
                 >
                   <button
                     class="sidebar-row"
-                    :class="{ selected: workspace?.id === p.id && currentDestination === b.id }"
+                    :class="{ selected: workspace?.id === w.id && currentDestination === b.id }"
                     :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
-                    :aria-current="workspace?.id === p.id && currentDestination === b.id ? 'page' : undefined"
-                    @click="select(p, b.id)"
-                    @contextmenu="browserMenu($event, p, b)"
-                    @keydown.shift.f10.prevent="browserMenu($event, p, b)"
+                    :aria-current="workspace?.id === w.id && currentDestination === b.id ? 'page' : undefined"
+                    @click="select(w, b.id)"
+                    @contextmenu="browserMenu($event, w, b)"
+                    @keydown.shift.f10.prevent="browserMenu($event, w, b)"
                   >
                     <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
                       v-else
@@ -1915,7 +2007,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <div
-                  v-for="file in openedFiles.filter((file) => file.workspaceID === p.id)"
+                  v-for="file in openedFiles.filter((file) => p.grouped || file.workspaceID === p.id)"
                   :key="file.id"
                   class="sidebar-file-row"
                   :class="{ selected: activeFile?.id === file.id }"
@@ -1923,14 +2015,14 @@ onBeforeUnmount(() => {
                   <button
                     class="sidebar-row"
                     :class="{ selected: activeFile?.id === file.id }"
-                    :title="fileDetail(file, p)"
+                    :title="fileDetail(file, fileWorkspace(p, file))"
                     :aria-current="activeFile?.id === file.id ? 'page' : undefined"
                     @click="selectFile(file)"
                   >
                     <Icon name="note.text" :size="15" /><span class="session-name"
                       ><span class="truncate">{{ file.path.split('/').at(-1) }}</span
                       ><small class="truncate">{{
-                        worktreeName(p.sessions.find((s) => s.id === file.sessionID)) || file.path
+                        worktreeName(fileWorkspace(p, file)?.sessions.find((s) => s.id === file.sessionID)) || file.path
                       }}</small></span
                     >
                   </button>
