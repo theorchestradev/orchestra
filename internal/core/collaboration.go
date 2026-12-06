@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -166,9 +167,16 @@ func newCollaboration(path string, s *Store, live map[string]sessionhost.Info) (
 			return nil, "", err
 		}
 	}
-	shim := "#!/bin/sh\nexec " + shellQuote(s.executable) + " --orchestra-cli \"$@\"\n"
+	shim := "#!/bin/sh\nexec " + shellQuote(shellPath(s.executable)) + " --orchestra-cli \"$@\"\n"
 	if err = atomicWrite(filepath.Join(s.runtimeDir, "orchestra"), []byte(shim), 0700); err != nil {
 		return nil, "", err
+	}
+	// Sessions run in Git Bash on Windows, but agents may call the CLI from PowerShell too.
+	if runtime.GOOS == "windows" {
+		cmd := "@echo off\r\n\"" + s.executable + "\" --orchestra-cli %*\r\n"
+		if err = atomicWrite(filepath.Join(s.runtimeDir, "orchestra.cmd"), []byte(cmd), 0700); err != nil {
+			return nil, "", err
+		}
 	}
 	// A runtime folder kept for the session host can hold the socket of an earlier launch.
 	_ = os.Remove(filepath.Join(s.runtimeDir, "broker.sock"))

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
@@ -45,6 +46,18 @@ func sessionKindName(agent string) (string, bool) {
 	return "", false
 }
 func loginShell() string {
+	if runtime.GOOS == "windows" {
+		// SHELL on Windows usually names an MSYS or WSL path that the app cannot run.
+		for _, shell := range []string{"pwsh.exe", "powershell.exe"} {
+			if path, err := exec.LookPath(shell); err == nil {
+				return path
+			}
+		}
+		if comspec := os.Getenv("COMSPEC"); comspec != "" {
+			return comspec
+		}
+		return "cmd.exe"
+	}
 	if shell := os.Getenv("SHELL"); shell != "" {
 		return shell
 	}
@@ -80,7 +93,7 @@ func launchCommand(sess *Session, dir string) (string, error) {
 		if command := loginCommands[sess.LoginAgent]; command != "" && !sess.HasLaunched {
 			return command, nil
 		}
-		return shellQuote(loginShell()) + " -l", nil
+		return terminalShell(), nil
 	}
 	spec, ok := agentSpecs[sess.Agent]
 	if !ok {
@@ -257,7 +270,6 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		for key, value := range folders {
 			env[key] = value
 		}
-		shell := loginShell()
 		env["TERM"] = "xterm-256color"
 		env["COLORTERM"] = "truecolor"
 		if env["LANG"] == "" {
@@ -301,7 +313,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 			}
 		}
 		// Account folders also override rc files. env bypasses rc aliases and functions.
-		setup := "export PATH=" + shellQuote(s.runtimeDir) + ":$PATH; "
+		setup := "export PATH=" + shellQuote(shellPath(s.runtimeDir)) + ":$PATH; "
 		for _, k := range slices.Sorted(maps.Keys(folders)) {
 			setup += "export " + k + "=" + shellQuote(folders[k]) + "; "
 		}
@@ -312,6 +324,10 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 			invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, false)
 		}
 		setup += "cd -- " + shellQuote(directory) + " && " + invocation
+		argv, err := loginShellArgs(setup)
+		if err != nil {
+			return TerminalOutput{}, err
+		}
 		if cols < 2 || cols > 1000 {
 			cols = 100
 		}
@@ -324,7 +340,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
 		// A reading from an earlier launch must not describe this one.
 		clearContext(sess, t)
-		if err = s.startProcessLocked(sess, t, []string{shell, "-l", "-i", "-c", setup}, directory, environmentList(env), cols, rows); err != nil {
+		if err = s.startProcessLocked(sess, t, argv, directory, environmentList(env), cols, rows); err != nil {
 			t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
 			return TerminalOutput{}, err
 		}

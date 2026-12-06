@@ -515,7 +515,7 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 // app opened from Finder starts with a minimal PATH.
 func agentExecutable(env map[string]string, agent string) string {
 	home, _ := os.UserHomeDir()
-	searchPath := env["PATH"] + ":" + filepath.Join(home, ".local", "bin") + ":/opt/homebrew/bin:/usr/local/bin"
+	searchPath := env["PATH"] + string(os.PathListSeparator) + filepath.Join(home, ".local", "bin") + extraToolPath
 	for _, directory := range filepath.SplitList(searchPath) {
 		if !filepath.IsAbs(directory) {
 			continue

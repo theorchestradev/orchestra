@@ -8,24 +8,27 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
-	"runtime"
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
-
-	"github.com/creack/pty"
 )
 
-// Options tune when an unused host exits. Zero values use the defaults.
-type Options struct {
-	// Idle is how long the host waits without clients or running sessions before it exits.
-	Idle time.Duration
-	// Retain keeps a session that exited without a client for this long, so Orchestra can
-	// still show how it ended when it opens again.
-	Retain time.Duration
+// hostProcess is a session's process and its terminal: a PTY on macOS and Linux, a
+// ConPTY in a job object on Windows.
+type hostProcess interface {
+	Pid() int
+	Read([]byte) (int, error)
+	Write([]byte) (int, error)
+	Resize(cols, rows int) error
+	// Signal delivers a Unix signal number, or its closest Windows equivalent.
+	Signal(sig syscall.Signal) error
+	// Stop asks the process to end and closes its terminal; Kill ends it for good.
+	Stop() error
+	Kill() error
+	// Wait reports how the process ended, once Read has returned an error.
+	Wait() *Exit
+	Close() error
 }
 
 type server struct {
@@ -41,8 +44,7 @@ type server struct {
 type session struct {
 	id      string
 	meta    json.RawMessage
-	cmd     *exec.Cmd
-	pty     *os.File
+	proc    hostProcess
 	started time.Time
 	buffer  []byte
 	offset  int64
@@ -86,8 +88,8 @@ func Run(dir, version string, log *slog.Logger, options Options) error {
 		return err
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err = lockFile(lock); err != nil {
+		if errors.Is(err, errLocked) {
 			log.Info("session host already running")
 			return nil
 		}
@@ -100,7 +102,7 @@ func Run(dir, version string, log *slog.Logger, options Options) error {
 		return err
 	}
 	defer os.Remove(socket)
-	if err = os.Chmod(socket, 0600); err != nil {
+	if err = restrictSocket(socket); err != nil {
 		listener.Close()
 		return err
 	}
@@ -239,7 +241,7 @@ func (s *server) handleLocked(c *client, m Message) Message {
 	if m.Op == "list" {
 		infos := []Info{}
 		for _, sess := range s.sessions {
-			infos = append(infos, Info{ID: sess.id, PID: sess.cmd.Process.Pid, Started: sess.started, End: sess.offset, Meta: sess.meta, Exit: sess.exit})
+			infos = append(infos, Info{ID: sess.id, PID: sess.proc.Pid(), Started: sess.started, End: sess.offset, Meta: sess.meta, Exit: sess.exit})
 		}
 		return Message{Sessions: infos}
 	}
@@ -254,14 +256,14 @@ func (s *server) handleLocked(c *client, m Message) Message {
 	case "attach":
 		// The reply and later events share c.out, so the client sees no gap or overlap.
 		start := min(max(m.Start, sess.offset-int64(len(sess.buffer))), sess.offset)
-		reply := Message{ID: sess.id, Data: sess.buffer[len(sess.buffer)-int(sess.offset-start):], Start: start, End: sess.offset, PID: sess.cmd.Process.Pid, Meta: sess.meta, Exit: sess.exit}
+		reply := Message{ID: sess.id, Data: sess.buffer[len(sess.buffer)-int(sess.offset-start):], Start: start, End: sess.offset, PID: sess.proc.Pid(), Meta: sess.meta, Exit: sess.exit}
 		if sess.exit == nil {
 			sess.watchers[c] = true
 		}
 		return reply
 	case "resize":
 		if sess.exit == nil && !sess.stopped {
-			if err := setSize(sess.pty, m.Cols, m.Rows); err != nil {
+			if err := sess.proc.Resize(m.Cols, m.Rows); err != nil {
 				return Message{Error: err.Error()}
 			}
 		}
@@ -288,31 +290,22 @@ func (s *server) spawnLocked(c *client, m Message) Message {
 	if len(m.Argv) == 0 {
 		return Message{Error: "Missing command."}
 	}
-	cmd := exec.Command(m.Argv[0], m.Argv[1:]...)
-	cmd.Dir = m.Dir
-	cmd.Env = m.Env
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(m.Cols), Rows: uint16(m.Rows)})
-	if err == nil {
-		if f, err = pollable(f); err != nil {
-			_ = cmd.Process.Kill()
-			go func() { _ = cmd.Wait() }()
-		}
-	}
+	proc, err := startProcess(m.Argv, m.Dir, m.Env, m.Cols, m.Rows)
 	if err != nil {
 		return Message{Error: err.Error()}
 	}
-	sess := &session{id: m.ID, meta: m.Meta, cmd: cmd, pty: f, started: time.Now(), done: make(chan struct{}), input: make(chan input, 64), watchers: map[*client]bool{c: true}}
+	sess := &session{id: m.ID, meta: m.Meta, proc: proc, started: time.Now(), done: make(chan struct{}), input: make(chan input, 64), watchers: map[*client]bool{c: true}}
 	s.sessions[m.ID] = sess
-	s.log.Info("session process started", "session", m.ID, "pid", cmd.Process.Pid)
+	s.log.Info("session process started", "session", m.ID, "pid", proc.Pid())
 	go s.read(sess)
 	go s.write(sess)
-	return Message{ID: m.ID, PID: cmd.Process.Pid}
+	return Message{ID: m.ID, PID: proc.Pid()}
 }
 
 func (s *server) read(sess *session) {
 	buf := make([]byte, 32768)
 	for {
-		n, err := sess.pty.Read(buf)
+		n, err := sess.proc.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
 			start := sess.offset
@@ -331,16 +324,8 @@ func (s *server) read(sess *session) {
 			break
 		}
 	}
-	err := sess.cmd.Wait()
-	exit := &Exit{Code: -1}
-	if state := sess.cmd.ProcessState; state == nil {
-		exit.Error = err.Error()
-	} else if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		exit.Signal = status.Signal().String()
-	} else {
-		exit.Code = state.ExitCode()
-	}
-	_ = sess.pty.Close()
+	exit := sess.proc.Wait()
+	_ = sess.proc.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess.exit = exit
@@ -354,46 +339,6 @@ func (s *server) read(sess *session) {
 	sess.watchers = map[*client]bool{}
 }
 
-// pollable replaces a PTY with a non-blocking copy. creack/pty leaves the master in
-// blocking mode, where closing it cannot end a write that waits for the terminal to read;
-// on Linux that write would never return once the session stopped.
-func pollable(f *os.File) (*os.File, error) {
-	defer f.Close()
-	syscall.ForkLock.RLock()
-	fd, err := syscall.Dup(int(f.Fd()))
-	if err == nil {
-		syscall.CloseOnExec(fd)
-	}
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		return nil, err
-	}
-	if err = syscall.SetNonblock(fd, true); err != nil {
-		syscall.Close(fd)
-		return nil, err
-	}
-	return os.NewFile(uintptr(fd), f.Name()), nil
-}
-
-// setSize resizes a PTY without f.Fd(), which would switch it back to blocking mode.
-func setSize(f *os.File, cols, rows int) error {
-	conn, err := f.SyscallConn()
-	if err != nil {
-		return err
-	}
-	size := pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}
-	var errno syscall.Errno
-	if err = conn.Control(func(fd uintptr) {
-		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCSWINSZ, uintptr(unsafe.Pointer(&size)))
-	}); err != nil {
-		return err
-	}
-	if errno != 0 {
-		return errno
-	}
-	return nil
-}
-
 // write passes input to the session in order, without the host's lock. Closing the PTY
 // ends a write that is waiting for the terminal to read.
 func (s *server) write(sess *session) {
@@ -401,7 +346,7 @@ func (s *server) write(sess *session) {
 		select {
 		case in := <-sess.input:
 			reply := Message{Seq: in.seq}
-			if _, err := sess.pty.Write(in.data); err != nil {
+			if _, err := sess.proc.Write(in.data); err != nil {
 				reply.Error = err.Error()
 			}
 			s.send(in.client, reply)
@@ -420,15 +365,14 @@ func (s *server) write(sess *session) {
 }
 
 // terminateLocked stops a session like Orchestra always has: SIGTERM to its process
-// group, then SIGKILL if it is still running a second later.
+// group, then SIGKILL if it is still running a second later. Windows ends it at once.
 func (s *server) terminateLocked(sess *session) {
 	if sess.stopped || sess.exit != nil {
 		return
 	}
 	sess.stopped = true
-	s.signalLocked(sess, syscall.SIGTERM)
-	if err := sess.pty.Close(); err != nil {
-		s.log.Debug("terminal close failed", "session", sess.id, "error", err)
+	if err := sess.proc.Stop(); err != nil {
+		s.log.Debug("session stop failed", "session", sess.id, "error", err)
 	}
 	go func() {
 		select {
@@ -436,21 +380,22 @@ func (s *server) terminateLocked(sess *session) {
 		case <-time.After(time.Second):
 			s.log.Info("session did not stop after SIGTERM; sending SIGKILL", "session", sess.id)
 			s.mu.Lock()
-			s.signalLocked(sess, syscall.SIGKILL)
+			if sess.exit == nil {
+				if err := sess.proc.Kill(); err != nil {
+					s.log.Debug("session kill failed", "session", sess.id, "error", err)
+				}
+			}
 			s.mu.Unlock()
 		}
 	}()
 }
 
-// signalLocked sends sig to the session's process group. macOS returns EPERM instead of
-// ESRCH when the group's only member is an exited leader that has not been reaped yet.
+// signalLocked sends sig to the session. A process that already exited is expected.
 func (s *server) signalLocked(sess *session, sig syscall.Signal) {
 	if sess.exit != nil {
 		return
 	}
-	if err := syscall.Kill(-sess.cmd.Process.Pid, sig); errors.Is(err, syscall.ESRCH) || runtime.GOOS == "darwin" && errors.Is(err, syscall.EPERM) {
-		s.log.Debug("session signal failed", "session", sess.id, "signal", sig.String(), "error", err)
-	} else if err != nil {
+	if err := sess.proc.Signal(sig); err != nil {
 		s.log.Warn("session signal failed", "session", sess.id, "signal", sig.String(), "error", err)
 	}
 }

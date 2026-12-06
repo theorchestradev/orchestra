@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"sort"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -102,8 +101,8 @@ func readAgentUsage(parent context.Context, agent string, folders map[string]str
 }
 
 func queryUsage(cmd *exec.Cmd, agent string) (json.RawMessage, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error { return killProcessGroup(cmd) }
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -118,7 +117,7 @@ func queryUsage(cmd *exec.Cmd, agent string) (json.RawMessage, error) {
 		input.Close()
 		return nil, err
 	}
-	defer func() { input.Close(); _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() }()
+	defer func() { input.Close(); _ = killProcessGroup(cmd); _ = cmd.Wait() }()
 	send := func(value any) error { return json.NewEncoder(input).Encode(value) }
 	request := func(id int, method string, params any) error {
 		if agent == "codex" {
