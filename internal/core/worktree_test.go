@@ -338,6 +338,44 @@ func TestCloseSessionRemovesWorktree(t *testing.T) {
 	gitWorktreeFixture(t, p.Repositories[0].Directory, "show-ref", "--verify", "refs/heads/"+unmerged.WorktreeBranch)
 }
 
+// A worktree folder deleted outside Orchestra must not block closing its session.
+func TestCloseSessionWithMissingWorktree(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	root := p.Repositories[0].Directory
+	gitWorktreeFixture(t, root, "init", "-b", "main")
+	gitWorktreeFixture(t, root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Fixture")
+	if _, err := s.CreateSession(p.ID, "", "claude", "", "", true, nil, "", "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.CreateSession(p.ID, "", "pi", "", "", true, nil, "", "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, unmerged := state.Workspaces[0].Sessions[0], state.Workspaces[0].Sessions[1]
+	gitWorktreeFixture(t, unmerged.WorktreeDirectory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Session work")
+	for _, sess := range []*Session{merged, unmerged} {
+		if err = os.RemoveAll(sess.WorktreeDirectory); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.CloseSession(sess.ID, true); err != nil {
+			t.Fatalf("closing a session with a missing worktree failed: %v", err)
+		}
+	}
+	if len(s.Snapshot().Workspaces[0].Sessions) != 0 {
+		t.Fatal("sessions with missing worktrees were kept")
+	}
+	if strings.Count(gitWorktreeFixture(t, root, "worktree", "list", "--porcelain"), "worktree ") != 1 {
+		t.Fatal("stale worktree metadata was kept")
+	}
+	if gitWorktreeFixture(t, root, "branch", "--list", merged.WorktreeBranch) != "" {
+		t.Fatal("merged branch of a missing worktree was kept")
+	}
+	gitWorktreeFixture(t, root, "show-ref", "--verify", "refs/heads/"+unmerged.WorktreeBranch)
+}
+
 // Removing a worktree runs without the Store lock, so the stopped agent is reaped and other
 // sessions keep working while Git removes it.
 func TestCloseSessionReleasesLockDuringWorktreeRemoval(t *testing.T) {

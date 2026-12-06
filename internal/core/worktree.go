@@ -266,6 +266,22 @@ func discardSessionWorktree(directory, destination, branch string, log *slog.Log
 	return nil
 }
 
+// pruneMissingWorktree drops Git's record of a checkout whose folder is already gone. It keeps
+// an unmerged branch so its commits survive. Failures only leave stale metadata behind, so
+// they are logged instead of blocking the close.
+func pruneMissingWorktree(directory, branch string, log *slog.Logger) {
+	if _, err := runCommand(directory, "git", "worktree", "prune"); err != nil {
+		log.Warn("worktree prune failed", "directory", directory, "error", err)
+		return
+	}
+	if branch == "" {
+		return
+	}
+	if _, err := runCommand(directory, "git", "branch", "-d", "--", branch); err != nil {
+		log.Debug("worktree branch kept", "branch", branch, "error", err)
+	}
+}
+
 // defaultBranch names the branch origin/HEAD points to, falling back to main, then master.
 func defaultBranch(directory string) (string, error) {
 	if head, err := runCommand(directory, "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
