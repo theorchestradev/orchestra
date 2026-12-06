@@ -476,7 +476,7 @@ function sidebarRows(p) {
   ]
 }
 // Grouped rows follow status and pull requests instead of a saved order, so they cannot be dragged.
-const sidebarRowsSorted = computed(() => sidebarGroupBy.value === 'project' || sidebarGroupBy.value === 'none')
+const sidebarCanReorder = computed(() => sidebarGroupBy.value === 'project' || sidebarGroupBy.value === 'none')
 // Browsers and opened files of the section's workspace, or of every workspace in the grouped section.
 const sectionBrowsers = (p) =>
   (p.grouped ? appState.value.workspaces : [p]).flatMap((w) => (w.browsers || []).map((b) => [w, b]))
@@ -1826,12 +1826,12 @@ onBeforeUnmount(() => {
                   :items="sidebarRows(p)"
                   handle=".session-row,.scratchpad-row,.session-folder-row,.github-view-row"
                   kind="session-sort-list"
-                  :reorder="sidebarRowsSorted && !p.grouped ? (id, index) => moveSidebarRow(p, id, index) : undefined"
+                  :reorder="sidebarCanReorder && !p.grouped ? (id, index) => moveSidebarRow(p, id, index) : undefined"
                   ><template #default="{ item: sess }"
                     ><div v-if="sess.groupHeader" class="sidebar-group-heading" role="heading" aria-level="3">
                       <Icon v-if="sess.by === 'pr'" :name="stateIcons[sess.group] || 'circle.slash'" :size="12" /><i
                         v-else
-                        class="sidebar-group-dot"
+                        class="stage-dot"
                         :class="sess.group"
                         aria-hidden="true"
                       /><span class="truncate">{{ sess.name }}</span

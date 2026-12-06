@@ -450,23 +450,24 @@ hr {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.sidebar-group-dot {
-  width: 8px;
-  height: 8px;
+/* Board column and sidebar group dots share the stage colors. */
+.stage-dot {
+  width: 9px;
+  height: 9px;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--muted);
 }
-.sidebar-group-dot.progress {
+.stage-dot.progress {
   background: var(--accent);
 }
-.sidebar-group-dot.needs {
+.stage-dot.needs {
   background: #32d74b;
 }
-.sidebar-group-dot.review {
+.stage-dot.review {
   background: var(--status-merged);
 }
-.sidebar-group-dot.done {
+.stage-dot.done {
   background: var(--status-open);
 }
 .sidebar-row > .sidebar-item-count {

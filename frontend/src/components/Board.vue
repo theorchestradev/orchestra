@@ -92,7 +92,7 @@ function status(session) {
     <div class="board-columns" tabindex="0" aria-label="Session columns">
       <section v-for="column in columns" :key="column.id" class="board-column" :aria-labelledby="'board-' + column.id">
         <header>
-          <i class="board-column-dot" :class="column.id" aria-hidden="true" />
+          <i class="stage-dot" :class="column.id" aria-hidden="true" />
           <h2 :id="'board-' + column.id">{{ column.name }}</h2>
           <span class="board-count">{{ column.sessions.length }}</span>
         </header>
@@ -206,25 +206,6 @@ function status(session) {
   font-size: 14px;
   font-weight: 500;
   overflow-wrap: anywhere;
-}
-.board-column-dot {
-  width: 9px;
-  height: 9px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.board-column-dot.progress {
-  background: var(--accent);
-}
-.board-column-dot.needs {
-  background: #32d74b;
-}
-.board-column-dot.review {
-  background: var(--status-merged);
-}
-.board-column-dot.done {
-  background: var(--status-open);
 }
 .board-count {
   color: var(--muted);
