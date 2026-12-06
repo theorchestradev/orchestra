@@ -1472,7 +1472,11 @@ func (s *Store) closeSessionLocked(id string, removeWorktree bool) (State, error
 		done = t.done
 	}
 	if missingWorktree && directory != "" {
-		pruneMissingWorktree(directory, sess.WorktreeBranch, s.log)
+		// Git runs outside the Store lock, as it does when removing a live worktree.
+		branch := sess.WorktreeBranch
+		s.mu.Unlock()
+		pruneMissingWorktree(directory, branch, s.log)
+		s.mu.Lock()
 	}
 	if worktreeRoot != "" {
 		branch := sess.WorktreeBranch
