@@ -472,6 +472,22 @@ func (a *App) CreateSession(workspace, repository, agent, name, prompt string, c
 	return state, err
 }
 
+// RemoteOptions lists the ~/.ssh/config hosts and the agents New Session offers for remote sessions.
+func (a *App) RemoteOptions() (core.RemoteOptions, error) {
+	if err := a.ready(); err != nil {
+		return core.RemoteOptions{}, err
+	}
+	return a.store.RemoteOptions(), nil
+}
+
+// CreateRemoteSession adds a session that runs on an SSH host in a folder there.
+func (a *App) CreateRemoteSession(workspace, repository, agent, name, host, directory, model, effort string) (core.State, error) {
+	if err := a.ready(); err != nil {
+		return core.State{}, err
+	}
+	return a.store.CreateRemoteSession(workspace, repository, agent, name, host, directory, model, effort)
+}
+
 // CanCreateWorktree reports whether new sessions in the repository can start in a worktree.
 func (a *App) CanCreateWorktree(workspace, repository string) (bool, error) {
 	if err := a.ready(); err != nil {

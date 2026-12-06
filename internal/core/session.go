@@ -203,12 +203,15 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 			return TerminalOutput{}, errors.New("The session is still stopping.")
 		}
 	}
-	if sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID == "" && !newConversation {
+	// A remote session without a conversation ID can still attach to its running agent.
+	if sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID == "" && !newConversation && sess.Host == "" {
 		return TerminalOutput{}, errors.New("Conversation ID unavailable. Choose Start New Conversation explicitly.")
 	}
-	directory, err := sessionFolder(repo.Directory, sess.effectiveWorktree())
-	if err != nil {
-		return TerminalOutput{}, err
+	directory := sess.RemoteDirectory
+	if sess.Host == "" {
+		if directory, err = sessionFolder(repo.Directory, sess.effectiveWorktree()); err != nil {
+			return TerminalOutput{}, err
+		}
 	}
 	previous := *sess
 	if newConversation {
@@ -238,88 +241,95 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 	if err != nil {
 		return TerminalOutput{}, err
 	}
-	env := environmentMap()
-	// The profile's config folders select the agent accounts. A resumed session uses the same
-	// folders, because the agent keeps the conversation there.
-	folders, err := profileEnvironment(profile)
-	if err != nil {
-		return TerminalOutput{}, err
-	}
-	for key, value := range folders {
-		env[key] = value
-	}
-	shell := loginShell()
-	env["TERM"] = "xterm-256color"
-	env["COLORTERM"] = "truecolor"
-	if env["LANG"] == "" {
-		env["LANG"] = "en_US.UTF-8"
-	}
-	statusFile, idFile := sessionFiles(s.runtimeDir, id)
-	t = &TerminalSession{statusFile: statusFile, idFile: idFile, contextFile: sessionContextFile(s.runtimeDir, id), done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
-	env["ORCHESTRA_AGENT_KIND"] = sess.Agent
-	env["ORCHESTRA_STATUS_FILE"] = t.statusFile
-	env["ORCHESTRA_AGENT_ID_FILE"] = t.idFile
-	env["ORCHESTRA_CONTEXT_FILE"] = t.contextFile
-	collab, err := s.collaboration.environmentLocked(id)
-	if err != nil {
-		return TerminalOutput{}, err
-	}
-	for k, v := range collab {
-		env[k] = v
-	}
-	beforePrepare := maps.Clone(env)
-	if spec, ok := agentSpecs[sess.Agent]; ok && spec.Prepare != nil {
-		if err = spec.Prepare(s, sess, t, env); err != nil {
+	isolatedCursor := false
+	if sess.Host != "" {
+		if t, err = s.startRemoteLocked(id, sess, command, cols, rows); err != nil {
 			return TerminalOutput{}, err
 		}
-	}
-	// Export launch overlays after rc files too: a saved GOOSE_MODEL or inline
-	// OpenCode config must not discard the user's choice or Orchestra's plugin.
-	for key, value := range env {
-		if previous, ok := beforePrepare[key]; !ok || previous != value {
-			folders[key] = value
+	} else {
+		env := environmentMap()
+		// The profile's config folders select the agent accounts. A resumed session uses the same
+		// folders, because the agent keeps the conversation there.
+		folders, err := profileEnvironment(profile)
+		if err != nil {
+			return TerminalOutput{}, err
 		}
-	}
-	if spec := agentSpecs[sess.Agent]; spec != nil {
-		keys := slices.Clone(spec.OverrideEnv)
-		if sess.Model != "" && spec.Model != nil && spec.Model.Env != "" {
-			keys = append(keys, spec.Model.Env)
+		for key, value := range folders {
+			env[key] = value
 		}
-		for _, key := range keys {
-			if value, ok := env[key]; ok {
+		shell := loginShell()
+		env["TERM"] = "xterm-256color"
+		env["COLORTERM"] = "truecolor"
+		if env["LANG"] == "" {
+			env["LANG"] = "en_US.UTF-8"
+		}
+		statusFile, idFile := sessionFiles(s.runtimeDir, id)
+		t = &TerminalSession{statusFile: statusFile, idFile: idFile, contextFile: sessionContextFile(s.runtimeDir, id), done: make(chan struct{}), launched: time.Now(), log: s.log.With("session", id)}
+		env["ORCHESTRA_AGENT_KIND"] = sess.Agent
+		env["ORCHESTRA_STATUS_FILE"] = t.statusFile
+		env["ORCHESTRA_AGENT_ID_FILE"] = t.idFile
+		env["ORCHESTRA_CONTEXT_FILE"] = t.contextFile
+		collab, err := s.collaboration.environmentLocked(id)
+		if err != nil {
+			return TerminalOutput{}, err
+		}
+		for k, v := range collab {
+			env[k] = v
+		}
+		beforePrepare := maps.Clone(env)
+		if spec, ok := agentSpecs[sess.Agent]; ok && spec.Prepare != nil {
+			if err = spec.Prepare(s, sess, t, env); err != nil {
+				return TerminalOutput{}, err
+			}
+		}
+		// Export launch overlays after rc files too: a saved GOOSE_MODEL or inline
+		// OpenCode config must not discard the user's choice or Orchestra's plugin.
+		for key, value := range env {
+			if previous, ok := beforePrepare[key]; !ok || previous != value {
 				folders[key] = value
 			}
 		}
+		if spec := agentSpecs[sess.Agent]; spec != nil {
+			keys := slices.Clone(spec.OverrideEnv)
+			if sess.Model != "" && spec.Model != nil && spec.Model.Env != "" {
+				keys = append(keys, spec.Model.Env)
+			}
+			for _, key := range keys {
+				if value, ok := env[key]; ok {
+					folders[key] = value
+				}
+			}
+		}
+		// Account folders also override rc files. env bypasses rc aliases and functions.
+		setup := "export PATH=" + shellQuote(s.runtimeDir) + ":$PATH; "
+		for _, k := range slices.Sorted(maps.Keys(folders)) {
+			setup += "export " + k + "=" + shellQuote(folders[k]) + "; "
+		}
+		invocation := "exec /usr/bin/env " + command
+		isolatedCursor = accountAgent == "cursor" && folders["CURSOR_CONFIG_DIR"] != "" &&
+			(!sess.HasLaunched || sess.CursorProfileCredentials)
+		if isolatedCursor {
+			invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, false)
+		}
+		setup += "cd -- " + shellQuote(directory) + " && " + invocation
+		if cols < 2 || cols > 1000 {
+			cols = 100
+		}
+		if rows < 2 || rows > 1000 {
+			rows = 32
+		}
+		if sess.InterfaceMode == "chat" {
+			t.chat = &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}, rpc: rpcChatState{cwd: directory}}
+		}
+		t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
+		// A reading from an earlier launch must not describe this one.
+		clearContext(sess, t)
+		if err = s.startProcessLocked(sess, t, []string{shell, "-l", "-i", "-c", setup}, directory, environmentList(env), cols, rows); err != nil {
+			t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
+			return TerminalOutput{}, err
+		}
+		t.log.Info("session started", "agent", sess.Agent, "worktree", sess.effectiveWorktree() != "", "resume", t.resumed, "background", t.background)
 	}
-	// Account folders also override rc files. env bypasses rc aliases and functions.
-	setup := "export PATH=" + shellQuote(s.runtimeDir) + ":$PATH; "
-	for _, k := range slices.Sorted(maps.Keys(folders)) {
-		setup += "export " + k + "=" + shellQuote(folders[k]) + "; "
-	}
-	invocation := "exec /usr/bin/env " + command
-	isolatedCursor := accountAgent == "cursor" && folders["CURSOR_CONFIG_DIR"] != "" &&
-		(!sess.HasLaunched || sess.CursorProfileCredentials)
-	if isolatedCursor {
-		invocation = cursorProfileExec(folders["CURSOR_CONFIG_DIR"], invocation, false)
-	}
-	setup += "cd -- " + shellQuote(directory) + " && " + invocation
-	if cols < 2 || cols > 1000 {
-		cols = 100
-	}
-	if rows < 2 || rows > 1000 {
-		rows = 32
-	}
-	if sess.InterfaceMode == "chat" {
-		t.chat = &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}, rpc: rpcChatState{cwd: directory}}
-	}
-	t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
-	// A reading from an earlier launch must not describe this one.
-	clearContext(sess, t)
-	if err = s.startProcessLocked(sess, t, []string{shell, "-l", "-i", "-c", setup}, directory, environmentList(env), cols, rows); err != nil {
-		t.log.Warn("session start failed", "agent", sess.Agent, "error", err)
-		return TerminalOutput{}, err
-	}
-	t.log.Info("session started", "agent", sess.Agent, "worktree", sess.effectiveWorktree() != "", "resume", t.resumed, "background", t.background)
 	s.terminals[id] = t
 	go s.readTerminal(id, t)
 	if newConversation {
@@ -449,6 +459,8 @@ func (s *Store) readTerminal(id string, t *TerminalSession) {
 	switch {
 	case sess.ExitMessage != "":
 		// Preserve errors already surfaced by the chat adapter.
+	case exit.message != "" && !requestedStop:
+		sess.ExitMessage = exit.message
 	case code == 127 && spec != nil:
 		sess.ExitMessage = fmt.Sprintf("Could not start %s. Check that the %s CLI is in your shell’s PATH.", spec.Name, spec.Executable)
 	case code != 0 && t.resumed && time.Since(t.launched) < resumeFailureWindow && spec != nil && spec.ResumeFailed != nil &&

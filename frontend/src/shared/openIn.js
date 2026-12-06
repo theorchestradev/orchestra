@@ -6,14 +6,19 @@ export const fileManager = 'files'
 
 // The folder a session runs in, for Copy Path.
 export const sessionPath = (workspace, session) =>
-  session?.adoptedDirectory || session?.worktreeDirectory || sessionRepository(workspace, session)?.directory || ''
+  session?.host
+    ? session.host + ':' + session.remoteDirectory
+    : session?.adoptedDirectory || session?.worktreeDirectory || sessionRepository(workspace, session)?.directory || ''
 
+// Remote sessions show their host and folder where local ones show their worktree.
 export const worktreeName = (session) =>
-  session?.adoptedDirectory
-    ? session.adoptedDirectory.split('/').filter(Boolean).at(-1)
-    : session?.worktreeDirectory
-      ? session.worktreeBranch || session.worktreeDirectory.split('/').filter(Boolean).at(-1)
-      : ''
+  session?.host
+    ? session.host + ':' + (session.remoteDirectory.split('/').filter(Boolean).at(-1) || session.remoteDirectory)
+    : session?.adoptedDirectory
+      ? session.adoptedDirectory.split('/').filter(Boolean).at(-1)
+      : session?.worktreeDirectory
+        ? session.worktreeBranch || session.worktreeDirectory.split('/').filter(Boolean).at(-1)
+        : ''
 
 // The last app used, while it is still installed.
 export const lastApp = (apps = [], id = '') => (id && apps.find((a) => a.id === id)) || null
