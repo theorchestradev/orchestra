@@ -970,6 +970,7 @@ func (a *App) CancelBotRoutine(id string) (core.BotState, error) {
 	}
 	return a.bot.CancelRoutine(id)
 }
+
 // SetBotMemory adds a memory when id is "", or changes one.
 func (a *App) SetBotMemory(id, text string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {

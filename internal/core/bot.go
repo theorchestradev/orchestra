@@ -146,6 +146,7 @@ func OpenBot(ctx context.Context, path string, emit func(string, any)) (*Bot, er
 		}
 	}
 	b.memories = loadMemories(b.memoryDir())
+	pruneJournal(b.journalDir(), time.Now())
 	go b.runRoutines(ctx)
 	return b, nil
 }
@@ -257,7 +258,7 @@ func (b *Bot) systemPromptLocked() string {
 	if prompt == "" {
 		prompt = BotDefaultPrompt
 	}
-	system := "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + botRoutinesPrompt + "\n\n" + botMemoryPrompt
+	system := "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + botRoutinesPrompt + "\n\n" + botMemoryPrompt + "\n\n" + botJournalPrompt
 	if len(b.data.Connectors) > 0 {
 		names := make([]string, len(b.data.Connectors))
 		for i, name := range b.data.Connectors {
@@ -478,7 +479,10 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 	case m.Text == "":
 		m.Error = "Claude returned an empty reply."
 	}
-	// A routine with nothing to report leaves no trace.
+	if m.Routine != "" {
+		b.journalRoutineLocked(m, ctx.Err() != nil)
+	}
+	// A routine with nothing to report leaves no trace in the chat.
 	if m.Routine != "" && m.Error == "" && strings.TrimSpace(m.Text) == botSilent {
 		b.data.Messages = slices.Delete(b.data.Messages, i, i+1)
 		_, _ = b.changedLocked()
