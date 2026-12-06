@@ -289,6 +289,7 @@ type Store struct {
 	canSave       bool
 	terminals     map[string]*TerminalSession
 	collaboration *Collaboration
+	browserFiles  *browserFileServer
 	runtimeDir    string
 	worktreesDir  string
 	executable    string
@@ -1531,6 +1532,12 @@ func (s *Store) Shutdown() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.shuttingDown = true
+	if s.browserFiles != nil {
+		_ = s.browserFiles.server.Close()
+		for _, root := range s.browserFiles.roots {
+			_ = root.Close()
+		}
+	}
 	keep := s.state.Preferences.KeepSessionsRunning && !s.stopOnQuit
 	kept := map[string]bool{}
 	chatStopped := false

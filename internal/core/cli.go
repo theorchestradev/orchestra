@@ -28,6 +28,7 @@ var Version = "dev"
 
 // cliOptions lists each command's options, so a misplaced one fails instead of being ignored.
 var cliOptions = map[string][]string{
+	"browser.open":      nil,
 	"automation.list":   {"--workspace"},
 	"automation.show":   nil,
 	"automation.create": {"--name", "--agent", "--model", "--effort", "--prompt", "--prompt-file", "--stdin", "--repository", "--time", "--date", "--timezone", "--days", "--every", "--enabled", "--disabled", "--workspace"},
@@ -54,6 +55,7 @@ const cliHelp = `Orchestra CLI
 
 orchestra guide
 orchestra --version
+orchestra browser open URL_OR_HTML_PATH
 orchestra automation list [--workspace ID_OR_NAME]
 orchestra automation show AUTOMATION_ID
 orchestra automation create --name NAME --agent AGENT (--prompt TEXT | --prompt-file PATH | --stdin) (--every DURATION | --time HH:MM (--days daily|mon,wed,... | --date YYYY-MM-DD)) [--timezone IANA_ZONE] [--workspace ID_OR_NAME] [--repository ID] [--model MODEL] [--effort EFFORT] [--enabled]
@@ -106,6 +108,11 @@ resolve from the CLI’s current directory. Use --force to acknowledge a shared 
 session create starts the agent only with --start, which needs Let Agents Start Sessions turned on in Settings. --worktree gives
 the session its own branch and folder, and a repeated --request-id returns the same session.
 Receiving messages never starts an agent or injects terminal input.
+
+browser open shows an HTTP(S) URL or local HTML file in this session's workspace.
+Relative file paths resolve from the CLI's current directory and must stay inside
+the session's checkout. Start your dev server and wait for it before opening localhost.
+The command returns the Browser entry as JSON; it does not inspect or test the page.
 `
 
 func CallBroker(path string, request WireRequest) (json.RawMessage, error) {
@@ -191,7 +198,7 @@ func saveAgentID(in io.Reader, path string) error {
 }
 func runCLI(args []string, out io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("Expected session, run, automation or scratchpad command. Use orchestra help.")
+		return errors.New("Expected session, run, browser, automation or scratchpad command. Use orchestra help.")
 	}
 	method := args[0] + "." + args[1]
 	options, valid := cliOptions[method]
@@ -222,10 +229,24 @@ func runCLI(args []string, out io.Writer) error {
 	index := 2
 	if method != "session.list" && method != "session.inbox" && method != "session.create" && method != "automation.create" && method != "automation.list" && args[0] != "scratchpad" {
 		if len(args) <= index || strings.HasPrefix(args[index], "--") {
+			if method == "browser.open" {
+				return errors.New("Specify a URL or HTML file: orchestra browser open localhost:5173")
+			}
 			return errors.New("A session, request or automation ID is required.")
 		}
 		request.Target = args[index]
 		index++
+	}
+	if method == "browser.open" {
+		// Existing paths win over host names; explicit paths retain useful missing-file errors.
+		ext := strings.ToLower(filepath.Ext(request.Target))
+		if _, err := os.Stat(request.Target); err == nil || filepath.IsAbs(request.Target) || strings.HasPrefix(request.Target, ".") || (!strings.Contains(request.Target, ":") && (ext == ".html" || ext == ".htm")) {
+			var err error
+			request.Path, err = filepath.Abs(request.Target)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	timeout := 120 * time.Second
 	textSet, printJSON := false, false

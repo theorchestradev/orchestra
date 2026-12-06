@@ -3,7 +3,8 @@
 
 export function browserHost(url) {
   try {
-    return new URL(url).host
+    const address = new URL(url)
+    return address.protocol === 'file:' ? decodeURIComponent(address.pathname.split('/').pop()) : address.host
   } catch {
     return ''
   }

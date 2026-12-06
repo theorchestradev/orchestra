@@ -49,6 +49,37 @@ commands.
 
 ## Common flows
 
+### Show a dev server or generated HTML
+
+Orchestra has a built-in browser on macOS and Linux. Its CLI works with any agent
+that can run terminal commands, independently of its provider or prompt flags.
+When the user asks to see
+what you built, open it in the workspace with:
+
+```sh
+orchestra browser open http://localhost:5173
+orchestra browser open ./orchestra-outputs/report.html
+```
+
+For a dev server, start it through your normal terminal tools, keep it running and
+wait until its URL responds before opening it. Orchestra does not start the server.
+The browser is on the same computer as the app; remote sessions and port forwarding
+are not supported by this command yet.
+
+For an HTML file, relative paths resolve from the CLI's current directory. Files
+must be inside your session's checkout, including after resolving symlinks. Orchestra
+serves the file and assets from its directory over a temporary loopback URL; no extra
+server command is needed. Parent directories, hidden files and symlinks escaping that
+directory are not served. Keep the file on disk; reload the browser after editing it.
+
+The command returns the Browser entry as JSON, opens it in your session's workspace
+and reuses an entry with the same address. It does not start another agent or send
+terminal input. Opening the page presents it to the user; this command supplies no
+screenshots, DOM, console or browser automation, so do not claim visual verification.
+If opening fails, report the error instead of silently switching to an external browser.
+
+### Work with other sessions
+
 Ask another session for a review and wait for the answer:
 
 ```sh

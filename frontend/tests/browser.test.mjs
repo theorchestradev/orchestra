@@ -16,6 +16,7 @@ import { commandItems, destinations } from '../src/shared/commands.js'
 test('Browser views are named after their page, then host', () => {
   assert.equal(browserLabel({ url: '' }), 'New Browser')
   assert.equal(browserLabel({ url: 'http://localhost:5173/app' }), 'localhost:5173')
+  assert.equal(browserLabel({ url: 'file:///tmp/report%20%231.html' }), 'report #1.html')
   assert.equal(browserLabel({ url: 'http://localhost:5173', title: 'Saved' }), 'Saved')
   assert.equal(browserLabel({ title: 'Saved' }, { title: 'Live', url: 'https://example.com' }), 'Live')
   assert.equal(browserHost('not a url'), '')

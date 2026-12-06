@@ -673,6 +673,8 @@ func (c *Collaboration) handleLocked(req WireRequest) (any, error) {
 		return nil, errors.New("Workspace selection is only supported by session create, rename and close.")
 	}
 	switch req.Method {
+	case "browser.open":
+		return c.store.openSessionBrowserLocked(p, req)
 	case "session.create":
 		p, err = c.createWorkspaceLocked(p, req.Workspace)
 		if err != nil {

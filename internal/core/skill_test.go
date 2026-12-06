@@ -64,6 +64,10 @@ func TestSkillStubPointsToGuide(t *testing.T) {
 	if !strings.HasPrefix(string(data), "---\nname: orchestra\ndescription: ") || !strings.Contains(string(data), "orchestra guide") {
 		t.Fatalf("unexpected stub: %s", data)
 	}
+	metadata, _, _ := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---")
+	if !strings.Contains(metadata, "browser") || !strings.Contains(metadata, "localhost") || !strings.Contains(string(data), "orchestra browser open") {
+		t.Fatal("the shared skill does not advertise browser previews")
+	}
 }
 
 func TestSkillCommand(t *testing.T) {

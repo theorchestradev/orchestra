@@ -30,17 +30,18 @@ func deckContract(folder string) string {
 // outputsFolder holds everything decks and documents write in a repository.
 const outputsFolder = "orchestra-outputs"
 
-// sessionContract is what a deck or document session's agent must know about Orchestra's view
-// of its files. Agents that can take extra system instructions get it there on every launch;
-// the others get it as their first message.
+// sessionContract combines Orchestra's capability note with a deck or document's
+// file contract. Agents accepting system instructions receive it on launch/resume;
+// output agents without that option receive the contract as their first message.
 func sessionContract(sess *Session) string {
+	note := browserAgentNote(sess)
 	switch {
 	case sess.Deck != "":
-		return deckContract(sess.Deck)
+		return note + deckContract(sess.Deck)
 	case sess.Doc != "":
-		return docContract(sess.Doc)
+		return note + docContract(sess.Doc)
 	}
-	return ""
+	return strings.TrimSpace(note)
 }
 
 // outputAgent checks that agent can receive the contract, and returns the first message that

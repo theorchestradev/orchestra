@@ -20,6 +20,9 @@ var browserViews = struct {
 // and title in Store, so they are restored after quitting.
 func (a *App) startBrowsers() {
 	browser.SetHandler(func(e browser.Event) {
+		if a.store != nil {
+			e.URL = a.store.BrowserDisplayURL(e.URL)
+		}
 		if e.Kind == "state" && e.URL != "" && a.store != nil {
 			if err := a.store.SetBrowserPage(e.ID, e.URL, e.Title); err != nil {
 				a.log.Debug("browser page not recorded", "error", err)
@@ -115,7 +118,11 @@ func (a *App) BrowserNavigate(id, input string) (string, error) {
 	created := browserViews.created[id]
 	browserViews.Unlock()
 	if created {
-		browser.Navigate(id, address)
+		loaded, err := a.store.BrowserURL(id)
+		if err != nil {
+			return "", err
+		}
+		browser.Navigate(id, loaded)
 	}
 	return address, nil
 }

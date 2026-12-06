@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -20,12 +21,18 @@ type Browser struct {
 const maxBrowserTitle, maxBrowserURL = 300, 8192
 
 // NormalizeBrowserURL turns what the user typed into an address the Browser view loads. A bare
-// host or host:port is HTTP for local hosts and HTTPS otherwise. Only HTTP and HTTPS are loaded;
-// the error explains what to do with any other scheme.
+// host or host:port is HTTP for local hosts and HTTPS otherwise. Local HTML paths
+// are saved as file URLs and served over loopback when the native view opens them.
 func NormalizeBrowserURL(input string) (string, error) {
 	input = strings.TrimSpace(input)
+	if len(input) > maxBrowserURL {
+		return "", errors.New("The web address is too long.")
+	}
 	if input == "" {
 		return "", errors.New("Enter a web address.")
+	}
+	if filepath.IsAbs(input) || strings.HasPrefix(input, "file:") {
+		return normalizeBrowserFile(input)
 	}
 	if strings.ContainsAny(input, " \t\r\n") {
 		return "", errors.New("Enter a web address, such as localhost:3000 or example.com.")
@@ -103,8 +110,12 @@ func localHost(hostPort string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast())
 }
 
-// validSavedBrowserURL accepts an empty address or an HTTP(S) one, as NormalizeBrowserURL returns.
+// Saved file addresses are checked without touching disk: a deleted document must
+// not make the rest of the workspace state unreadable.
 func validSavedBrowserURL(value string) bool {
+	if _, ok := browserFilePath(value); ok {
+		return len(value) <= maxBrowserURL
+	}
 	if value == "" {
 		return true
 	}
@@ -182,10 +193,11 @@ func (s *Store) CloseBrowser(id string) (State, error) {
 }
 
 // SetBrowserPage records the address and title the view shows, so they are restored after
-// quitting. Only HTTP(S) addresses are kept; others leave the saved address unchanged.
+// quitting. Temporary file-preview addresses are translated back to file paths.
 func (s *Store) SetBrowserPage(id, address, title string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	address = s.browserDisplayURLLocked(address)
 	_, b, err := s.browserLocked(id)
 	if err != nil {
 		return err
@@ -227,7 +239,7 @@ func (s *Store) MoveBrowser(id string, index int) (State, error) {
 	return s.snapshotLocked(), err
 }
 
-// BrowserURL returns the view's saved address.
+// BrowserURL returns the address for the native view, serving local HTML on demand.
 func (s *Store) BrowserURL(id string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -235,7 +247,7 @@ func (s *Store) BrowserURL(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.URL, nil
+	return s.serveBrowserFileLocked(b.URL)
 }
 
 // BrowserIDs lists every saved Browser view, for cleaning up native views whose entry is gone.
