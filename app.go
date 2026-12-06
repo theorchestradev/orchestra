@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"github.com/theorchestradev/orchestra/internal/appearance"
@@ -214,6 +215,19 @@ func (a *App) ChooseFiles() ([]string, error) {
 		return nil, err
 	}
 	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Attach Files"})
+}
+
+// SavePastedImage saves an image pasted into a chat message and returns the path to attach.
+// The image arrives as base64, which the bridge carries as a plain string.
+func (a *App) SavePastedImage(id, data string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	image, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", errors.New("The clipboard image could not be read.")
+	}
+	return a.store.SavePastedImage(id, image)
 }
 
 type usageReading struct {
