@@ -4,6 +4,30 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.41.0 — 2026-12-05
+
+### New
+
+- **Session folders** group sessions inside a workspace. Choose **Folder** from a
+  workspace's **+** menu, then drag a session onto the folder or use **Move to Folder…**
+  in its context menu. Folders can be collapsed, renamed and deleted; deleting a folder
+  moves its sessions back to the workspace without stopping them.
+
+### Changed
+
+- A new chat starts with the message box centered in the view, and it moves to the
+  bottom once the conversation begins.
+- Dragging files over the chat message box highlights it and shows **Drop files to
+  attach**.
+- The chat message box no longer autocorrects or autocapitalizes what you type.
+- A document's outline card is more compact and more translucent.
+
+### Fixed
+
+- A Codex chat that was opened but never sent a message starts a new conversation
+  instead of failing to resume one.
+- Agent error output in chat no longer shows raw terminal color codes.
+
 ## 0.40.0 — 2026-12-04
 
 ### New
