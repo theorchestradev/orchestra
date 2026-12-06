@@ -1499,6 +1499,7 @@ export const backend = {
     await new Promise((r) => setTimeout(r, 300))
     return '/tmp/' + session(target).doc.split('/').pop()
   },
+  OpenExportedFile: (path, reveal) => console.debug('Preview: open export', path, reveal),
   ExportDeckPPTX: async (target) => {
     await new Promise((r) => setTimeout(r, 800))
     return '/tmp/' + session(target).name + '.pptx'

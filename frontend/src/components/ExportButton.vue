@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { menuKeys } from '../shared/menu'
 import Icon from './Icon.vue'
 // Export with a menu of formats ({ id, label, icon, detail }); the parent saves the chosen one.
-const props = defineProps({ formats: Array, disabled: Boolean, visible: Boolean, title: String })
+const props = defineProps({ formats: Array, disabled: Boolean, visible: Boolean, title: String, busy: String })
 const emit = defineEmits(['choose'])
 const trigger = ref(null),
   menu = ref(null),
@@ -27,7 +27,7 @@ function listen(on) {
   window[method]('resize', place)
 }
 async function show() {
-  if (open.value || props.disabled) return
+  if (open.value || props.disabled || props.busy) return
   open.value = true
   listen(true)
   await nextTick()
@@ -53,8 +53,8 @@ function keys(event) {
   else menuKeys(event)
 }
 watch(
-  () => [props.visible, props.disabled],
-  ([visible, disabled]) => (!visible || disabled) && close(),
+  () => [props.visible, props.disabled, props.busy],
+  ([visible, disabled, busy]) => (!visible || disabled || busy) && close(),
 )
 onBeforeUnmount(() => listen(false))
 </script>
@@ -62,14 +62,18 @@ onBeforeUnmount(() => listen(false))
   <button
     ref="trigger"
     class="standard-button export-button"
-    :disabled="disabled"
+    :disabled="disabled || !!busy"
+    :aria-busy="!!busy"
     :title="title"
     aria-haspopup="menu"
     :aria-expanded="open"
     @click="open ? close() : show()"
     @keydown.down.prevent="show"
   >
-    <Icon name="square.and.arrow.up" :size="13" />Export<Icon name="chevron.down" :size="10" />
+    <span v-if="busy" class="spinner" aria-hidden="true" />
+    <Icon v-else name="square.and.arrow.up" :size="13" />
+    <span role="status">{{ busy ? 'Exporting ' + busy + '…' : 'Export' }}</span>
+    <Icon v-if="!busy" name="chevron.down" :size="10" />
   </button>
   <Teleport to=".app-shell"
     ><div

@@ -6024,6 +6024,50 @@ input::placeholder {
   gap: 6px;
   flex: none;
 }
+.export-button .spinner {
+  width: 13px;
+  height: 13px;
+}
+.deck-export-notice {
+  position: absolute;
+  top: 48px;
+  right: 10px;
+  z-index: 4;
+  width: 320px;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 24px #0002;
+}
+.deck-export-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.deck-export-result > .symbol {
+  flex: none;
+}
+.deck-export-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.deck-export-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .export-label {
   display: flex;
   flex-direction: column;
