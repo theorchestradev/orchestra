@@ -4,6 +4,25 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.44.0 — 2026-12-06
+
+### New
+
+- Group sidebar sessions by status or pull request state. Outside Arc Mode, choose
+  Project for the original layout, or None to list sessions across workspaces.
+- Open local HTML files in Browser views, including their relative assets. Agents
+  can open pages and local previews in their workspace with `orchestra browser open`.
+
+### Changed
+
+- Slide exports show progress and completion feedback, with actions to open the
+  exported file or reveal it in its folder.
+
+### Fixed
+
+- **Create Session** is enabled again when running on **This Computer**. The remote
+  folder requirement now applies only when a remote host is selected.
+
 ## 0.43.0 — 2026-12-06
 
 ### New
