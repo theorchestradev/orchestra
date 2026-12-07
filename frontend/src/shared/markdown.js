@@ -216,6 +216,10 @@ function renderMath(source, display) {
   return `<math xmlns="http://www.w3.org/1998/Math/MathML" display="${display ? 'block' : 'inline'}">${body}</math>`
 }
 
+// Inline math follows Pandoc: no space inside the dollars and no digit after the closing
+// one, so prices and shell variables such as $5 or $HOME stay text.
+const chatMathPattern = /\$\$([\s\S]+?)\$\$|\$(?![\s$])([^\n$]*?[^\s$])\$(?!\d)/g
+
 function renderChatMath(source) {
   let output = ''
   let index = 0
@@ -225,17 +229,13 @@ function renderChatMath(source) {
     const end = start + match[0].length
     const parsed = source
       .slice(index, start)
-      .replace(/\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g, (whole, block, inline) =>
-        renderMath(block ?? inline, block !== undefined),
-      )
+      .replace(chatMathPattern, (whole, block, inline) => renderMath(block ?? inline, block !== undefined))
     output += parsed + match[0]
     index = end
   }
   const code = source
     .slice(index)
-    .replace(/\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g, (whole, block, inline) =>
-      renderMath(block ?? inline, block !== undefined),
-    )
+    .replace(chatMathPattern, (whole, block, inline) => renderMath(block ?? inline, block !== undefined))
   return output + code
 }
 

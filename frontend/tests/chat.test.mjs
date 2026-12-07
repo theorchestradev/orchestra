@@ -96,6 +96,16 @@ $$`
   window.close()
 })
 
+test('chat keeps prices and shell variables as text but renders inline math', () => {
+  const { window } = new JSDOM('')
+  const purifier = createDOMPurify(window)
+  for (const text of ['It costs $5 a month and $10 a year.', 'Export $PATH and then echo $HOME.']) {
+    assert.doesNotMatch(renderChatMarkdown(text, purifier), /<math/)
+  }
+  assert.match(renderChatMarkdown('Area is $x^2$ here.', purifier), /<math[^>]*display="inline"/)
+  window.close()
+})
+
 test('chat lists attached files after the message', async () => {
   const { withAttachments, fileName } = await import('../src/shared/chat.js')
   assert.equal(withAttachments('Hi', []), 'Hi')
