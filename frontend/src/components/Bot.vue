@@ -659,7 +659,7 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
   min-height: 0;
-  padding: 0 24px 20px;
+  padding: 0 0 20px;
 }
 /* The bot's name floats over the conversation and toggles the details panel. */
 .bot-main {
@@ -1396,7 +1396,7 @@ onBeforeUnmount(() => {
     padding: 0 16px 16px;
   }
   .bot-main {
-    padding: 0 16px 16px;
+    padding: 0 0 16px;
   }
   .bot-panel {
     order: -1;
