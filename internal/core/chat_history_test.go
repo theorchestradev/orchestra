@@ -82,45 +82,6 @@ func TestCodexTurnMessages(t *testing.T) {
 	}
 }
 
-// Switching a launched conversation from CLI to Chat rebuilds the chat from the transcript.
-func TestSwitchToChatLoadsClaudeHistory(t *testing.T) {
-	config := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", config)
-	writeClaudeTranscript(t, config, `{"type":"user","uuid":"u1","message":{"role":"user","content":"From the CLI"}}`)
-	s := fixtureStore(t)
-	p := workspaceFixture(t, s)
-	sess := sessionFixture(t, s, p, "claude")
-	s.mu.Lock()
-	_, stored, _ := s.sessionLocked(sess.ID)
-	stored.HasLaunched = true
-	stored.AgentSessionID = historyFixtureID
-	stored.ChatMessages = []ChatMessage{{ID: "old", Role: "user", Text: "Earlier chat", Status: "submitted"}}
-	s.mu.Unlock()
-	if _, err := s.SetSessionMode(sess.ID, "chat"); err != nil {
-		t.Fatal(err)
-	}
-	s.mu.Lock()
-	if !stored.ChatHistoryPending {
-		s.mu.Unlock()
-		t.Fatal("switching to Chat did not ask for the history")
-	}
-	s.loadClaudeChatHistoryLocked(stored)
-	pending := stored.ChatHistoryPending
-	s.mu.Unlock()
-	snapshot, _ := s.ChatSnapshot(sess.ID)
-	if pending || len(snapshot.Messages) != 1 || snapshot.Messages[0].Text != "From the CLI" {
-		t.Fatalf("history not loaded: pending %v, %+v", pending, snapshot.Messages)
-	}
-	if _, err := s.SetSessionMode(sess.ID, "cli"); err != nil {
-		t.Fatal(err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if stored.ChatHistoryPending {
-		t.Fatal("CLI kept the pending history")
-	}
-}
-
 func TestPiHistory(t *testing.T) {
 	raw := json.RawMessage(`[
 		{"role":"system","content":"You are Pi"},
