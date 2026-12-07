@@ -18,6 +18,9 @@ type rpcChatState struct {
 	cwd, sessionID, turnID, promptID string
 	cancelRequested                  bool
 	configured                       []string
+	// history collects the conversation an agent replays while it loads a session.
+	history []ChatMessage
+	loading bool
 }
 
 type chatRPCMessage struct {

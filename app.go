@@ -14,6 +14,7 @@ import (
 	"github.com/theorchestradev/orchestra/internal/telemetry"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -1316,6 +1317,16 @@ func (a *App) OpenExportedFile(path string, reveal bool) error {
 		return errors.New("The exported file is not a regular file.")
 	}
 	return apps.OpenFile(path, reveal)
+}
+
+// OpenURL opens an http(s) address in the system browser. Wails' own opener rejects
+// addresses containing characters such as parentheses or semicolons.
+func (a *App) OpenURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("Only http and https addresses can be opened.")
+	}
+	return apps.OpenFile(u.String(), false)
 }
 
 // WriteDeckSlide saves a slide whose text the user edited in the deck view.

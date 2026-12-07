@@ -64,10 +64,7 @@ func handleCodexChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 			ID    string
 			Error *struct{ Message string }
 		} `json:"turn"`
-		Item struct {
-			ID, Type, Text, Command, Cwd, Status, AggregatedOutput, Name, Server, Tool, Query string
-			Changes, Arguments, Result                                                        json.RawMessage
-		} `json:"item"`
+		Item codexItem `json:"item"`
 	}
 	if err := json.Unmarshal(frame.Params, &event); err != nil {
 		if len(frame.ID) != 0 {
@@ -105,14 +102,8 @@ func handleCodexChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 				s.chatMessageLocked(sess, ChatMessage{ID: item.ID, Role: "assistant", Text: item.Text, Status: "complete"})
 			}
 		case "commandExecution":
-			text := item.Command
-			if item.Cwd != "" {
-				text += "\nWorking directory: " + item.Cwd
-			}
-			if item.AggregatedOutput != "" {
-				text += "\n\n" + item.AggregatedOutput
-			}
-			s.chatMessageLocked(sess, ChatMessage{ID: "tool-" + item.ID, Role: "tool", Title: "Command", Text: text, Status: rpcToolStatus(item.Status)})
+			m, _ := codexItemMessage(item)
+			s.chatMessageLocked(sess, m)
 		case "fileChange":
 			s.rpcToolLocked(sess, item.ID, "File changes", rpcToolStatus(item.Status), jsonText(item.Changes))
 		case "mcpToolCall", "dynamicToolCall":
@@ -210,16 +201,26 @@ func handleCodexResponse(s *Store, sess *Session, t *TerminalSession, frame chat
 		if t.resumed {
 			method = "thread/resume"
 			params["threadId"] = sess.AgentSessionID
-			params["excludeTurns"] = true
+			// Turns are needed only to rebuild the records after the conversation went on in CLI.
+			params["excludeTurns"] = !sess.ChatHistoryPending
 		}
 		_ = writeChat(t, chatRPC(false, rpcSession, method, params))
 	case rpcSession:
-		var result struct{ Thread struct{ ID string } }
+		var result struct {
+			Thread struct {
+				ID    string
+				Turns []struct{ Items []codexItem }
+			}
+		}
 		if json.Unmarshal(frame.Result, &result) != nil {
 			s.failRPCChatStartupLocked(sess, t, "Codex Chat returned an invalid thread.")
 			return
 		}
 		if s.rpcChatSessionLocked(sess, t, result.Thread.ID) {
+			// An empty result keeps the records rather than clearing a conversation it did not return.
+			if messages := codexTurnMessages(result.Thread.Turns); t.resumed && sess.ChatHistoryPending && len(messages) > 0 {
+				s.replaceChatHistoryLocked(sess, messages)
+			}
 			s.readyChatLocked(sess, t)
 		}
 	case st.promptID:

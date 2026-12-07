@@ -160,6 +160,10 @@ func TestChatRPCAdapters(t *testing.T) {
 				t.Fatal(err)
 			}
 			start()
+			out, _ := s.ChatSnapshot(sess.ID)
+			if len(out.Messages) != 2 || out.Messages[0].Text != "From the CLI" || out.Messages[1].Text != "CLI reply" {
+				t.Fatalf("history after CLI: %+v", out.Messages)
+			}
 			if _, err := s.StopSession(sess.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -226,15 +230,37 @@ func TestChatRPCFixtureProcess(t *testing.T) {
 		}
 		switch frame.Method {
 		case "initialize":
-			reply(frame.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}}}})
+			reply(frame.ID, map[string]any{"protocolVersion": 1, "agentCapabilities": map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}, "load": map[string]any{}}}})
 		case "thread/start", "thread/resume":
 			if !strings.Contains(string(frame.Params), `"model":"fixture-model"`) ||
 				frame.Method == "thread/resume" && !strings.Contains(string(frame.Params), rpcFixtureID) {
 				os.Exit(4)
 			}
-			reply(frame.ID, map[string]any{"thread": map[string]string{"id": rpcFixtureID}})
+			thread := map[string]any{"id": rpcFixtureID}
+			// The conversation continued in CLI comes back as turns when Chat asks for them.
+			if strings.Contains(string(frame.Params), `"excludeTurns":false`) {
+				thread["turns"] = []any{map[string]any{"id": "cli", "items": []any{
+					map[string]any{"type": "userMessage", "id": "cli-user", "content": []any{map[string]string{"type": "text", "text": "From the CLI"}}},
+					map[string]any{"type": "agentMessage", "id": "cli-reply", "text": "CLI reply"},
+				}}}
+			}
+			reply(frame.ID, map[string]any{"thread": thread})
 		case "session/new":
 			reply(frame.ID, map[string]any{"sessionId": rpcFixtureID, "configOptions": acpConfig("default-model")})
+		case "session/load":
+			if !strings.Contains(string(frame.Params), rpcFixtureID) {
+				os.Exit(4)
+			}
+			update := func(kind, text string) {
+				emit(chatRPC(true, nil, "session/update", map[string]any{"sessionId": rpcFixtureID, "update": map[string]any{
+					"sessionUpdate": kind, "content": map[string]string{"type": "text", "text": text},
+				}}))
+			}
+			update("user_message_chunk", "From the CLI")
+			update("agent_thought_chunk", "Thinking")
+			update("agent_message_chunk", "CLI ")
+			update("agent_message_chunk", "reply")
+			reply(frame.ID, map[string]any{"configOptions": acpConfig("fixture-model")})
 		case "session/resume":
 			if !strings.Contains(string(frame.Params), rpcFixtureID) {
 				os.Exit(4)

@@ -706,6 +706,14 @@ function command(kind) {
     toggleFiles()
     return
   }
+  if (kind === 'switchInterface') {
+    // Switching resumes the same conversation, so a launched session needs the agent's conversation ID.
+    const sess = session.value
+    if (!sess || modal.value || busy.value || !supportsChat(sess.agent) || (sess.hasLaunched && !sess.agentSessionID))
+      return
+    switchInterface(sess, sess.interfaceMode === 'chat' ? 'cli' : 'chat')
+    return
+  }
   if (kind === 'pullRequest') {
     togglePullRequest()
     return
@@ -1095,7 +1103,7 @@ function openExternally(url) {
   menu.value = null
   if (!url) return
   if (preview) window.open(url, '_blank', 'noopener,noreferrer')
-  else window.runtime.BrowserOpenURL(url)
+  else call('OpenURL', url)
 }
 function onBrowserEvent(e) {
   if (e.kind === 'popup') {
@@ -2347,15 +2355,18 @@ onBeforeUnmount(() => {
           <Icon name="terminal" :size="14" />Session</button
         ><button role="menuitem" @click="newTerminal(menu.workspace)">
           <Icon name="terminal" :size="14" />Terminal</button
-        ><button role="menuitem" @click="newBrowser(menu.workspace)"><Icon name="globe" :size="14" />Browser</button
-        ><button role="menuitem" @click="openModal('doc', menu.workspace)">
+        ><button role="menuitem" @click="newBrowser(menu.workspace)"><Icon name="globe" :size="14" />Browser</button>
+        <hr />
+        <button role="menuitem" @click="openModal('doc', menu.workspace)">
           <Icon name="doc.text" :size="14" />Document</button
         ><button role="menuitem" @click="openModal('deck', menu.workspace)">
           <Icon name="presentation" :size="14" />Deck</button
-        ><button role="menuitem" @click="openFolder('create', menu.workspace)">
-          <Icon name="folder" :size="14" />Folder</button
         ><button role="menuitem" @click="select(menu.workspace, 'scratchpad')">
           <Icon name="note.text" :size="14" />Scratchpad
+        </button>
+        <hr />
+        <button role="menuitem" @click="openFolder('create', menu.workspace)">
+          <Icon name="folder" :size="14" />Folder
         </button></template
       ><template v-else-if="menu.kind === 'folder'">
         <button role="menuitem" @click="openFolder('rename', menu.workspace, menu.folder)">Rename Folder…</button>

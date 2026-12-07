@@ -1,0 +1,55 @@
+//go:build !windows
+
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// A fake Pi answers get_state and get_messages, and never contacts an agent service.
+func TestPiChatLoadsHistoryAfterCLI(t *testing.T) {
+	s := fixtureStore(t)
+	p := workspaceFixture(t, s)
+	sess := sessionFixture(t, s, p, "pi")
+	dir := t.TempDir()
+	files := map[string]string{
+		"shell": "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = \"-c\" ]; then shift; exec /bin/sh -c \"$1\"; fi\n shift\ndone\n",
+		"pi": `#!/bin/sh
+session_id="$2"
+while IFS= read -r line; do
+case "$line" in
+*orchestra-init*) printf '{"type":"response","id":"orchestra-init","command":"get_state","success":true,"data":{"sessionId":"%s"}}\n' "$session_id" ;;
+*orchestra-history*) printf '%s\n' '{"type":"response","id":"orchestra-history","command":"get_messages","success":true,"data":{"messages":[{"role":"user","content":"From the CLI"},{"role":"assistant","content":[{"type":"text","text":"CLI reply"}]}]}}' ;;
+esac
+done
+`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("SHELL", filepath.Join(dir, "shell"))
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	s.mu.Lock()
+	_, stored, _ := s.sessionLocked(sess.ID)
+	stored.HasLaunched = true
+	stored.AgentSessionID = sess.ID
+	s.mu.Unlock()
+	if _, err := s.SetSessionMode(sess.ID, "chat"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartSession(sess.ID, false, 100, 32); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { out, _ := s.ChatSnapshot(sess.ID); return out.Ready })
+	out, _ := s.ChatSnapshot(sess.ID)
+	if len(out.Messages) != 2 || out.Messages[0].Text != "From the CLI" || out.Messages[1].Text != "CLI reply" {
+		t.Fatalf("history after CLI: %+v", out.Messages)
+	}
+	if _, err := s.StopSession(sess.ID); err != nil {
+		t.Fatal(err)
+	}
+}
