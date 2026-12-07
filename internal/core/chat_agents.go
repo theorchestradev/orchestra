@@ -304,9 +304,10 @@ func handlePiChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 			Delta string `json:"delta"`
 		} `json:"assistantMessageEvent"`
 		Data struct {
-			SessionID   string `json:"sessionId"`
-			SessionFile string `json:"sessionFile"`
-			Disposition string `json:"disposition"`
+			SessionID   string          `json:"sessionId"`
+			SessionFile string          `json:"sessionFile"`
+			Disposition string          `json:"disposition"`
+			Messages    json.RawMessage `json:"messages"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(line, &e); err != nil {
@@ -329,6 +330,15 @@ func handlePiChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 	c := t.chat
 	switch e.Type {
 	case "response":
+		// The history requested at startup rebuilds the records after CLI use. Without it, the
+		// chat starts with the records it has.
+		if e.ID == "orchestra-history" {
+			if messages := piHistory(e.Data.Messages); e.Success && len(messages) > 0 {
+				s.replaceChatHistoryLocked(sess, messages)
+			}
+			s.readyChatLocked(sess, t)
+			return
+		}
 		if !e.Success {
 			s.chatMessageLocked(sess, ChatMessage{Role: "error", Text: e.Error})
 			if e.ID == "orchestra-init" {
@@ -340,6 +350,9 @@ func handlePiChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
 			if e.Data.SessionID != sess.AgentSessionID || e.Data.SessionID == "" {
 				sess.ExitMessage = "Pi could not confirm the saved conversation ID. Session stopped."
 				t.terminate()
+				return
+			}
+			if sess.ChatHistoryPending && writeChat(t, map[string]any{"type": "get_messages", "id": "orchestra-history"}) == nil {
 				return
 			}
 			s.readyChatLocked(sess, t)

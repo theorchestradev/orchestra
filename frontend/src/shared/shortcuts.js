@@ -21,6 +21,7 @@ export const shortcuts = [
   { id: 'sidebar', group: 'View', name: 'Toggle Sidebar', keys: '⌘B', terminal: null, app: true },
   { id: 'diff', group: 'View', name: 'Toggle Changes', keys: '⇧⌘B', app: true },
   { id: 'files', group: 'View', name: 'Toggle Files', keys: '⇧⌘E', app: true },
+  { id: 'switchInterface', group: 'Session', name: 'Switch Between Chat and CLI', keys: '⇧⌘S', app: true },
   { id: 'copy', group: 'Terminal', name: 'Copy', keys: '⌘C', terminal: '⇧⌘C', inTerminal: true },
   { id: 'paste', group: 'Terminal', name: 'Paste', keys: '⌘V', terminal: '⇧⌘V', inTerminal: true },
   { id: 'scratchpadMode', group: 'Scratchpad', name: 'Switch Between Edit and Read', keys: '⌘E' },
@@ -71,6 +72,7 @@ export function appCommand(event) {
     return event.code === 'ArrowRight' ? 'nextWorkspace' : 'previousWorkspace'
   if (event.shiftKey && event.code === 'KeyB') return 'diff'
   if (event.shiftKey && event.code === 'KeyE') return 'files'
+  if (event.shiftKey && event.code === 'KeyS') return 'switchInterface'
   const key = event.key.toLowerCase()
   if (key === 'b' && !event.shiftKey) return 'sidebar'
   if (key === 'k') return 'command'
@@ -94,9 +96,12 @@ export function terminalKeeps(e, isMac = mac) {
     return !(
       e.metaKey &&
       (['n', 'k', ',', 'b'].includes(e.key.toLowerCase()) ||
-        (e.shiftKey && ['KeyB', 'KeyE', 'BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(e.code)))
+        (e.shiftKey &&
+          ['KeyB', 'KeyE', 'KeyS', 'BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(e.code)))
     )
   if (!e.ctrlKey) return true
   if (!e.shiftKey) return e.key !== ','
-  return !['KeyN', 'KeyK', 'KeyB', 'KeyE', 'BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(e.code)
+  return !['KeyN', 'KeyK', 'KeyB', 'KeyE', 'KeyS', 'BracketLeft', 'BracketRight', 'ArrowLeft', 'ArrowRight'].includes(
+    e.code,
+  )
 }

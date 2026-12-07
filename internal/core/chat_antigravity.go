@@ -75,7 +75,12 @@ func handleAntigravityChat(s *Store, sess *Session, t *TerminalSession, line []b
 		ToolCall  acpTool         `json:"toolCall"`
 		Options   []struct{ OptionID, Kind string }
 	}
-	if json.Unmarshal(frame.Params, &event) != nil || event.SessionID == "" || event.SessionID != t.chat.rpc.sessionID || !t.chat.busy {
+	invalid := json.Unmarshal(frame.Params, &event) != nil
+	if st := &t.chat.rpc; !invalid && st.loading && frame.Method == "session/update" && event.SessionID == sess.AgentSessionID {
+		st.history = acpHistory(st.history, event.Update)
+		return
+	}
+	if invalid || event.SessionID == "" || event.SessionID != t.chat.rpc.sessionID || !t.chat.busy {
 		if len(frame.ID) != 0 {
 			rejectChatRPC(t, true, frame.ID)
 		}
@@ -167,6 +172,12 @@ func handleAntigravityResponse(s *Store, sess *Session, t *TerminalSession, fram
 	st := &t.chat.rpc
 	id := rpcResponseID(frame.ID)
 	if frame.Error != nil {
+		// A conversation that cannot be loaded may still resume, without its earlier records.
+		if id == rpcSession && st.loading {
+			st.loading, st.history = false, nil
+			_ = writeChat(t, chatRPC(true, rpcSession, "session/resume", map[string]any{"cwd": st.cwd, "mcpServers": []any{}, "sessionId": sess.AgentSessionID}))
+			return
+		}
 		switch id {
 		case rpcInit, rpcSession, rpcConfig:
 			message := "Antigravity Chat: " + frame.Error.Message
@@ -201,6 +212,11 @@ func handleAntigravityResponse(s *Store, sess *Session, t *TerminalSession, fram
 			}
 			method = "session/resume"
 			params["sessionId"] = sess.AgentSessionID
+			// Loading replays the conversation, which rebuilds the records after CLI use.
+			if sess.ChatHistoryPending && result.AgentCapabilities.SessionCapabilities["load"] != nil {
+				method = "session/load"
+				t.chat.rpc.loading = true
+			}
 		}
 		_ = writeChat(t, chatRPC(true, rpcSession, method, params))
 	case rpcSession, rpcConfig:
@@ -220,6 +236,11 @@ func handleAntigravityResponse(s *Store, sess *Session, t *TerminalSession, fram
 			if !s.rpcChatSessionLocked(sess, t, result.SessionID) {
 				return
 			}
+			st.loading = false
+			if len(st.history) > 0 {
+				s.replaceChatHistoryLocked(sess, st.history)
+			}
+			st.history = nil
 		}
 		s.configureAntigravityChatLocked(sess, t, result.ConfigOptions)
 	case st.promptID:
