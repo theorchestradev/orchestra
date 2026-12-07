@@ -4,6 +4,28 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.45.0 — 2026-12-06
+
+### New
+
+- Switch the current session between Chat and CLI with **Shift+Command+S** on
+  macOS or **Ctrl+Shift+S** elsewhere. Chat imports the existing conversation
+  from supported agents when their history is available.
+
+### Changed
+
+- The bot opens at the newest 40 messages. Scroll up to load earlier messages
+  while keeping your place in the conversation.
+- The workspace add menu groups sessions, terminals and browsers separately
+  from documents, decks and the scratchpad.
+- Text fields turn off automatic spelling corrections and suggestions by default.
+  The bot's one-line composer now aligns with the send button.
+
+### Fixed
+
+- **Open in External Browser** handles web addresses containing characters such
+  as parentheses and semicolons.
+
 ## 0.44.0 — 2026-12-06
 
 ### New
