@@ -45,5 +45,5 @@ export async function paste() {
 export function openURL(url) {
   if (!/^https?:\/\//i.test(url)) return
   if (preview) window.open(url, '_blank', 'noopener,noreferrer')
-  else window.runtime.BrowserOpenURL(url)
+  else call('OpenURL', url)
 }

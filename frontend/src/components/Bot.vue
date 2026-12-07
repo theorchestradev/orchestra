@@ -798,9 +798,12 @@ onBeforeUnmount(() => {
 }
 .bot-composer textarea {
   flex: 1;
-  min-height: 24px;
+  box-sizing: border-box;
+  /* One line is as tall as the send button, so the text sits centered beside it. */
+  min-height: 30px;
   max-height: 200px;
   padding: 4px 0;
+  line-height: 22px;
   border: 0;
   outline: none;
   resize: none;
