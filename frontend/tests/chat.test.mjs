@@ -41,6 +41,24 @@ test('history eviction applies to an attached chat', () => {
   )
 })
 
+test('rebuilt history replaces the records a chat showed before it', () => {
+  // The view attached before the agent was ready, then the history rebuilt from the transcript arrives.
+  let state = { revision: -1, messages: [], ready: false, busy: false }
+  state = applyChatUpdate(state, { revision: 1, messages: [{ id: 'u1', text: 'Saved' }], ready: false })
+  state = applyChatUpdate(state, {
+    revision: 2,
+    messages: [
+      { id: 'u1', text: 'From the CLI' },
+      { id: 'a1', text: 'CLI reply' },
+    ],
+  })
+  state = applyChatUpdate(state, { revision: 3, messages: null, ready: true })
+  assert.deepEqual(
+    state.messages.map(({ text }) => text),
+    ['From the CLI', 'CLI reply'],
+  )
+})
+
 test('agent Markdown renders code without remote media or executable HTML', () => {
   const { window } = new JSDOM('')
   const purifier = createDOMPurify(window)
