@@ -4,6 +4,20 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.46.0 — 2026-12-07
+
+### New
+
+- Chat renders LaTeX math written between `$` or `$$`, including matrices and
+  determinants. Math inside code stays literal, and prices or shell variables
+  such as `$5` or `$HOME` stay plain text.
+
+### Fixed
+
+- Switching a session from CLI to Chat keeps the rebuilt conversation history
+  instead of leaving an open Chat empty.
+- The bot's conversation scrollbar sits at the edge of the view.
+
 ## 0.45.0 — 2026-12-06
 
 ### New
