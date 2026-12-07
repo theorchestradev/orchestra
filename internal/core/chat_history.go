@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,18 +18,19 @@ import (
 // agent's own conversation history, so the chat shows what the CLI showed.
 
 // replaceChatHistory swaps the display records for ones rebuilt from the agent's history.
+// The event carries the whole list, so an open view replaces what it showed instead of
+// only dropping the old records, which may share IDs with the rebuilt ones.
 func (s *Store) replaceChatHistoryLocked(sess *Session, messages []ChatMessage) {
-	dropped := make([]string, 0, len(sess.ChatMessages))
-	for _, m := range sess.ChatMessages {
-		dropped = append(dropped, m.ID)
-	}
-	sess.ChatMessages = sess.ChatMessages[:0:0]
+	sess.ChatMessages = []ChatMessage{}
 	for _, m := range messages {
 		sess.ChatMessages = append(sess.ChatMessages, limitChatMessage(m))
 	}
 	trimChatHistory(sess, "")
 	sess.ChatHistoryPending = false
-	s.emitChatLocked(sess, nil, dropped...)
+	sess.chatRevision++
+	out := s.chatSnapshotLocked(sess)
+	out.Messages = slices.Clone(sess.ChatMessages)
+	s.emit("chat", out)
 	s.saveChatLocked(sess)
 }
 

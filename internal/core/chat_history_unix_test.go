@@ -66,7 +66,14 @@ func TestSwitchToChatLoadsClaudeHistory(t *testing.T) {
 	_, stored, _ := s.sessionLocked(sess.ID)
 	stored.HasLaunched = true
 	stored.AgentSessionID = historyFixtureID
-	stored.ChatMessages = []ChatMessage{{ID: "old", Role: "user", Text: "Earlier chat", Status: "submitted"}}
+	// An earlier Chat run rebuilt the same transcript record, so the IDs match.
+	stored.ChatMessages = []ChatMessage{{ID: "u1", Role: "user", Text: "From the CLI", Status: "submitted"}}
+	var events []ChatSnapshot
+	s.emit = func(name string, value any) {
+		if name == "chat" {
+			events = append(events, value.(ChatSnapshot))
+		}
+	}
 	s.mu.Unlock()
 	if _, err := s.SetSessionMode(sess.ID, "chat"); err != nil {
 		t.Fatal(err)
@@ -82,6 +89,11 @@ func TestSwitchToChatLoadsClaudeHistory(t *testing.T) {
 	snapshot, _ := s.ChatSnapshot(sess.ID)
 	if pending || len(snapshot.Messages) != 1 || snapshot.Messages[0].Text != "From the CLI" {
 		t.Fatalf("history not loaded: pending %v, %+v", pending, snapshot.Messages)
+	}
+	// An open view applies the event, so it must carry the rebuilt records, not only drop
+	// the ones it showed.
+	if len(events) != 1 || len(events[0].Dropped) != 0 || len(events[0].Messages) != 1 || events[0].Messages[0].Text != "From the CLI" {
+		t.Fatalf("history event: %+v", events)
 	}
 	if _, err := s.SetSessionMode(sess.ID, "cli"); err != nil {
 		t.Fatal(err)
