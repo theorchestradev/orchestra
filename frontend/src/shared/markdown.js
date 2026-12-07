@@ -19,16 +19,245 @@ const marked = new Marked({ gfm: true, async: false }).use({
   },
 })
 
+// Chat math is converted to MathML before sanitizing. The small renderer supports the
+// common notation used in agent answers without evaluating arbitrary TeX commands.
+const mathTags = [
+  'math',
+  'semantics',
+  'annotation',
+  'mrow',
+  'mi',
+  'mn',
+  'mo',
+  'mtext',
+  'mfrac',
+  'msqrt',
+  'mroot',
+  'msup',
+  'msub',
+  'msubsup',
+  'mtable',
+  'mtr',
+  'mtd',
+]
+const mathCommands = {
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  epsilon: 'ϵ',
+  theta: 'θ',
+  lambda: 'λ',
+  mu: 'μ',
+  pi: 'π',
+  rho: 'ρ',
+  sigma: 'σ',
+  phi: 'ϕ',
+  omega: 'ω',
+  Gamma: 'Γ',
+  Delta: 'Δ',
+  Theta: 'Θ',
+  Lambda: 'Λ',
+  Pi: 'Π',
+  Sigma: 'Σ',
+  Phi: 'Φ',
+  Omega: 'Ω',
+  times: '×',
+  cdot: '·',
+  pm: '±',
+  le: '≤',
+  leq: '≤',
+  ge: '≥',
+  geq: '≥',
+  neq: '≠',
+  infty: '∞',
+  right: '→',
+  left: '←',
+  rightarrow: '→',
+  approx: '≈',
+}
+
+function escapeMath(value) {
+  return value.replace(
+    /[&<>"']/g,
+    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char],
+  )
+}
+
+function mathRow(source) {
+  const nodes = []
+  const push = (tag, value) => nodes.push(`<${tag}>${value}</${tag}>`)
+  const readGroup = (input, start) => {
+    if (input[start] !== '{') return [input[start] || '', start + 1]
+    let depth = 1
+    for (let i = start + 1; i < input.length; i++) {
+      if (input[i] === '{') depth++
+      if (input[i] === '}' && --depth === 0) return [input.slice(start + 1, i), i + 1]
+    }
+    return [input.slice(start + 1), input.length]
+  }
+  for (let i = 0; i < source.length;) {
+    const char = source[i]
+    if (/\s/.test(char)) {
+      i++
+      continue
+    }
+    if (char === '\\') {
+      const command = source.slice(i + 1).match(/^[A-Za-z]+/)?.[0]
+      if (command) {
+        i += command.length + 1
+        if (command === 'frac' || command === 'dfrac' || command === 'tfrac') {
+          const [numerator, next] = readGroup(source, i)
+          const [denominator, end] = readGroup(source, next)
+          nodes.push(`<mfrac>${mathRow(numerator)}${mathRow(denominator)}</mfrac>`)
+          i = end
+          continue
+        }
+        if (command === 'sqrt') {
+          const [body, end] = readGroup(source, i)
+          nodes.push(`<msqrt>${mathRow(body)}</msqrt>`)
+          i = end
+          continue
+        }
+        if (command === 'text' || command === 'mathrm' || command === 'mathbf') {
+          const [body, end] = readGroup(source, i)
+          push(command === 'text' ? 'mtext' : 'mi', escapeMath(body))
+          i = end
+          continue
+        }
+        if (command === 'left' || command === 'right') continue
+        if (command === '\\') {
+          nodes.push('</mtd></mtr><mtr><mtd>')
+          continue
+        }
+        if (mathCommands[command]) {
+          push('mo', mathCommands[command])
+          continue
+        }
+        push('mtext', escapeMath(`\\${command}`))
+        continue
+      }
+      const escaped = source[i + 1] || ''
+      push('mo', escapeMath(escaped))
+      i += 2
+      continue
+    }
+    if (char === '^' || char === '_') {
+      const previous = nodes.pop() || '<mi></mi>'
+      const [argument, end] = readGroup(source, i + 1)
+      const tag = char === '^' ? 'msup' : 'msub'
+      nodes.push(`<${tag}>${previous}${mathRow(argument)}</${tag}>`)
+      i = end
+      continue
+    }
+    if (char === '&') {
+      nodes.push('</mtd><mtd>')
+      i++
+      continue
+    }
+    if (char === '{' || char === '}') {
+      i++
+      continue
+    }
+    if (/[0-9]/.test(char)) {
+      const value = source.slice(i).match(/^[0-9]+(?:\.[0-9]+)?/)?.[0] || char
+      push('mn', value)
+      i += value.length
+      continue
+    }
+    if (/[A-Za-z]/.test(char)) {
+      const value = source.slice(i).match(/^[A-Za-z]+/)?.[0] || char
+      push('mi', escapeMath(value))
+      i += value.length
+      continue
+    }
+    push('mo', escapeMath(char))
+    i++
+  }
+  return `<mrow>${nodes.join('')}</mrow>`
+}
+
+function renderMath(source, display) {
+  const matrix = source.match(/\\begin\{(v?matrix|Vmatrix|bmatrix|pmatrix|array)\}([\s\S]*?)\\end\{\1\}/)
+  let body = mathRow(source)
+  if (matrix) {
+    const rows = matrix[2].trim().split(/\\\\\s*/)
+    const table = rows
+      .map(
+        (row) =>
+          `<mtr>${row
+            .split('&')
+            .map((cell) => `<mtd>${mathRow(cell)}</mtd>`)
+            .join('')}</mtr>`,
+      )
+      .join('')
+    const left =
+      matrix[1] === 'vmatrix'
+        ? '|'
+        : matrix[1] === 'Vmatrix'
+          ? '‖'
+          : matrix[1] === 'bmatrix'
+            ? '['
+            : matrix[1] === 'pmatrix'
+              ? '('
+              : ''
+    const right =
+      matrix[1] === 'vmatrix'
+        ? '|'
+        : matrix[1] === 'Vmatrix'
+          ? '‖'
+          : matrix[1] === 'bmatrix'
+            ? ']'
+            : matrix[1] === 'pmatrix'
+              ? ')'
+              : ''
+    body = `<mrow>${left ? `<mo fence="true">${left}</mo>` : ''}<mtable>${table}</mtable>${right ? `<mo fence="true">${right}</mo>` : ''}</mrow>`
+  }
+  return `<math xmlns="http://www.w3.org/1998/Math/MathML" display="${display ? 'block' : 'inline'}">${body}</math>`
+}
+
+function renderChatMath(source) {
+  let output = ''
+  let index = 0
+  const codePattern = /(`+)[\s\S]*?\1|^ {4}[^\n]*(?:\n {4}[^\n]*)*/gm
+  for (const match of source.matchAll(codePattern)) {
+    const start = match.index
+    const end = start + match[0].length
+    const parsed = source
+      .slice(index, start)
+      .replace(/\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g, (whole, block, inline) =>
+        renderMath(block ?? inline, block !== undefined),
+      )
+    output += parsed + match[0]
+    index = end
+  }
+  const code = source
+    .slice(index)
+    .replace(/\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g, (whole, block, inline) =>
+      renderMath(block ?? inline, block !== undefined),
+    )
+  return output + code
+}
+
 export function renderMarkdown(text, purifier = DOMPurify) {
   return sanitize(marked.parse(text || ''), purifier)
 }
 
 // Agent output can include remote media. Chat only renders text and links users can open.
 export function renderChatMarkdown(text, purifier = DOMPurify) {
+  const allowedMathPurifier = {
+    sanitize(html, config) {
+      return purifier.sanitize(html, {
+        ...config,
+        ADD_TAGS: [...mathTags],
+        ADD_ATTR: ['xmlns', 'display'],
+      })
+    },
+  }
   return sanitize(
-    marked.parse(text || ''),
-    purifier,
-    ['img', 'picture', 'audio', 'video', 'source', 'svg', 'math'],
+    marked.parse(renderChatMath(text || '')),
+    allowedMathPurifier,
+    ['img', 'picture', 'audio', 'video', 'source', 'svg'],
     ['ping'],
   )
 }

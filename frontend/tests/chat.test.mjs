@@ -71,6 +71,31 @@ test('agent Markdown renders code without remote media or executable HTML', () =
   window.close()
 })
 
+test('chat renders a LaTeX determinant as display math while code stays literal', () => {
+  const { window } = new JSDOM('')
+  const purifier = createDOMPurify(window)
+  const determinant = String.raw`$$
+\begin{vmatrix}
+1 & 2 & -3 & 4 \\
+0 & 1 & 0 & 0 \\
+0 & 9 & 2 & 0 \\
+0 & -10 & 5 & 5
+\end{vmatrix}
+$$`
+  const rendered = renderChatMarkdown(
+    `${determinant}\n\nInline: \`$x^2$\` and:\n\n\`\`\`tex\n$$y^2$$\n\`\`\``,
+    purifier,
+  )
+  assert.match(rendered, /<math[^>]*display="block"/)
+  assert.match(rendered, /<mtable>/)
+  assert.equal((rendered.match(/<mtr>/g) || []).length, 4)
+  assert.equal((rendered.match(/<mtd>/g) || []).length, 16)
+  assert.match(rendered, /<mo>-<\/mo>/)
+  assert.match(rendered, /<code>\$x\^2\$<\/code>/)
+  assert.match(rendered, /<pre><code class="language-tex">\$\$y\^2\$\$\n<\/code><\/pre>/)
+  window.close()
+})
+
 test('chat lists attached files after the message', async () => {
   const { withAttachments, fileName } = await import('../src/shared/chat.js')
   assert.equal(withAttachments('Hi', []), 'Hi')
