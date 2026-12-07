@@ -600,7 +600,9 @@ const bot = {
     },
   ],
 }
-const botState = () => structuredClone(bot)
+const botPageSize = 40
+const botState = () =>
+  structuredClone({ ...bot, messages: bot.messages.slice(-botPageSize), messageCount: bot.messages.length })
 const botChanged = () => {
   emitPreview('bot', botState())
   return botState()
@@ -672,6 +674,10 @@ export const backend = {
     return changed()
   },
   BotState: () => botState(),
+  BotMessagesBefore: (id) => {
+    const end = bot.messages.findIndex((message) => message.id === id)
+    return end > 0 ? structuredClone(bot.messages.slice(Math.max(0, end - botPageSize), end)) : []
+  },
   SendBotMessage: (text) => {
     if (bot.paused) throw Error('The bot is paused. Resume it to send messages.')
     const reply = { id: id(), role: 'assistant', text: '', createdAt: Date.now() }

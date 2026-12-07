@@ -1072,6 +1072,12 @@ func (a *App) BotState() (core.BotState, error) {
 	}
 	return a.bot.Snapshot(), nil
 }
+func (a *App) BotMessagesBefore(id string) ([]core.BotMessage, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return a.bot.MessagesBefore(id), nil
+}
 func (a *App) SendBotMessage(text string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err

@@ -29,17 +29,26 @@ const draft = ref('')
 const error = ref('')
 const busy = ref(false)
 const thread = ref(null)
+const loadingHistory = ref(false)
 const composer = ref(null)
 let stick = true
 
 const status = computed(() => botStatus(bot.value))
-const groups = computed(() =>
-  botGroups((bot.value?.messages || []).filter((m) => botMessageVisible(m, bot.value.replying))),
+const timeline = computed(() =>
+  botGroups((bot.value?.messages || []).filter((m) => botMessageVisible(m, bot.value.replying))).flatMap((group) =>
+    group.messages.map((message, index) => ({ message, at: index === 0 ? group.at : null })),
+  ),
 )
+const hasOlder = computed(() => bot.value?.messages.length < bot.value?.messageCount)
 const modelName = computed(() => bot.value?.models.find((m) => m.id === bot.value.model)?.name || 'Claude')
 
 function apply(state) {
-  bot.value = { ...state, messages: state.messages || [], models: state.models || [] }
+  const recent = state.messages || []
+  const previous = bot.value?.messages || []
+  const overlap = previous.findIndex((m) => m.id === recent[0]?.id)
+  const messageCount = state.messageCount ?? recent.length
+  const messages = overlap > 0 ? [...previous.slice(0, overlap), ...recent].slice(-messageCount) : recent
+  bot.value = { ...state, messages, messageCount, models: state.models || [] }
   follow()
 }
 async function run(fn) {
@@ -59,7 +68,36 @@ async function run(fn) {
 // Keep the newest reply in view unless the user scrolled up to read.
 function scrolled() {
   const el = thread.value
-  if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+  if (!el) return
+  stick = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+  if (!stick && el.scrollTop < 48) loadOlder()
+}
+function scrollUp(event) {
+  const el = thread.value
+  // A short page has no scrollbar, so an upward gesture may not emit a scroll event.
+  if (event.deltaY < 0 && el.scrollTop <= 0) loadOlder()
+}
+async function loadOlder() {
+  if (!hasOlder.value || loadingHistory.value) return
+  const before = bot.value.messages[0].id
+  loadingHistory.value = true
+  error.value = ''
+  try {
+    const older = await call('BotMessagesBefore', before)
+    const el = thread.value
+    if (!older?.length || !el || bot.value.messages[0]?.id !== before) return
+
+    const anchor = el.querySelector('.bot-message')
+    const top = anchor?.getBoundingClientRect().top
+    stick = false
+    bot.value.messages = [...older, ...bot.value.messages].slice(-bot.value.messageCount)
+    await nextTick()
+    if (anchor?.isConnected) el.scrollTop += anchor.getBoundingClientRect().top - top
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    loadingHistory.value = false
+  }
 }
 function follow(force = false) {
   if (!force && !stick) return
@@ -306,7 +344,9 @@ onBeforeUnmount(() => {
           role="log"
           aria-live="polite"
           aria-label="Conversation"
+          tabindex="0"
           @scroll="scrolled"
+          @wheel.passive="scrollUp"
           @click="linkClick"
         >
           <div v-if="!bot.messages.length" class="bot-empty">
@@ -321,11 +361,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <template v-for="group in groups" :key="group.id">
-            <p class="bot-time">{{ time(group.at) }}</p>
+          <template v-for="{ message: m, at } in timeline" :key="m.id">
+            <p v-if="at != null" class="bot-time">{{ time(at) }}</p>
             <article
-              v-for="m in group.messages"
-              :key="m.id"
               class="bot-message"
               :class="[m.role, { failed: m.error, rich: rich(m) }]"
               :aria-label="m.role === 'user' ? 'You' : bot.name"
@@ -697,6 +735,7 @@ onBeforeUnmount(() => {
      the messages in a centered 760px column. */
   padding: 60px max(4px, calc((100% - 760px) / 2)) 16px;
   overflow-y: auto;
+  overflow-anchor: none;
 }
 .bot-time {
   margin: 16px 0 4px;

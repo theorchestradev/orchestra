@@ -60,11 +60,12 @@ test('bot settings contains memory, journal and access and saves memories', asyn
   }
 })
 
-test('bot panel toggles between the pill and expanded identity, including during screen viewing', async () => {
+test('bot view pages the conversation and toggles the details panel', async () => {
   const dom = new JSDOM('<div id="root"></div>')
   for (const key of ['window', 'document', 'Document', 'Element', 'HTMLElement', 'SVGElement'])
     globalThis[key] = dom.window[key]
   globalThis.botSettingsCalls = []
+  globalThis.botEvents = {}
   const { descriptor } = parse(readFileSync(new URL('../src/components/Bot.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'bot-panel-test', inlineTemplate: true })
   const dir = mkdtempSync(new URL('../node_modules/.bot-panel-test-', import.meta.url))
@@ -74,12 +75,13 @@ test('bot panel toggles between the pill and expanded identity, including during
       .replace(
         /import \{ call, on, openURL \} from ['"]\.\.\/shared\/api['"]/,
         `
-        const on = () => () => {}
+        const on = (event, handler) => { globalThis.botEvents[event] = handler; return () => {} }
+        const message = (id) => ({ id, role: 'user', text: id, createdAt: 1 })
         const openURL = () => {}
         const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return method === 'BotState' ? {
-          name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
+          name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [message('recent')], messageCount: 2, memory: [], routines: [],
           computer: { status: 'off' }, desktop: { status: 'off' }
-        } : method === 'SetBotMemory' ? null : [] }`,
+        } : method === 'BotMessagesBefore' ? [message('older')] : [] }`,
       )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
       .replace(/import \{ Renderer \} from ['"]@openuidev\/vue-lang['"]/, 'const Renderer = { render: () => null }')
@@ -98,6 +100,38 @@ test('bot panel toggles between the pill and expanded identity, including during
     const instance = app.mount('#root')
     const flush = () => new Promise((resolve) => setImmediate(resolve))
     await flush()
+    const thread = document.querySelector('.bot-thread')
+    const recent = thread.querySelector('article')
+    assert.equal(recent.textContent.trim(), 'recent')
+    recent.getBoundingClientRect = () => ({ top: thread.querySelector('article') === recent ? 100 : 200 })
+    Object.defineProperty(thread, 'scrollHeight', { value: 600 })
+    thread.dispatchEvent(new dom.window.Event('scroll'))
+    thread.dispatchEvent(new dom.window.Event('scroll'))
+    await flush()
+    assert.deepEqual(
+      globalThis.botSettingsCalls.filter(([method]) => method === 'BotMessagesBefore'),
+      [['BotMessagesBefore', 'recent']],
+    )
+    assert.deepEqual(
+      [...thread.querySelectorAll('article')].map((article) => article.textContent.trim()),
+      ['older', 'recent'],
+    )
+    assert.equal(thread.querySelectorAll('article')[1], recent)
+    assert.equal(thread.scrollTop, 100)
+    thread.scrollTop = 0
+    thread.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -10 }))
+    await flush()
+    assert.equal(globalThis.botSettingsCalls.filter(([method]) => method === 'BotMessagesBefore').length, 1)
+    globalThis.botEvents.bot({
+      name: 'Bot',
+      models: [],
+      messages: [{ id: 'recent', role: 'user', text: 'recent', createdAt: 1 }],
+      messageCount: 2,
+      computer: { status: 'off' },
+      desktop: { status: 'off' },
+    })
+    await flush()
+    assert.equal(thread.querySelectorAll('article').length, 2)
     assert.ok(document.querySelector('.bot-panel .bot-orb'))
     assert.equal(document.querySelector('.bot-header').style.display, 'none')
     instance.togglePanel()

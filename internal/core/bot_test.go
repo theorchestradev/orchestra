@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -245,6 +246,25 @@ func TestBotStateEncodesEmptyLists(t *testing.T) {
 	data, _ := json.Marshal(b.Snapshot())
 	if !strings.Contains(string(data), `"messages":[]`) {
 		t.Fatalf("state = %s", data)
+	}
+}
+
+func TestBotMessageHistoryPages(t *testing.T) {
+	b, _ := testBot(t, nil)
+	for i := range botMessagePageSize + 2 {
+		b.data.Messages = append(b.data.Messages, BotMessage{ID: strconv.Itoa(i)})
+	}
+
+	state := b.Snapshot()
+	if state.MessageCount != botMessagePageSize+2 || len(state.Messages) != botMessagePageSize || state.Messages[0].ID != "2" {
+		t.Fatalf("unexpected recent page: %d of %d messages, starting at %q", len(state.Messages), state.MessageCount, state.Messages[0].ID)
+	}
+	older := b.MessagesBefore(state.Messages[0].ID)
+	if len(older) != 2 || older[0].ID != "0" || older[1].ID != "1" {
+		t.Fatalf("unexpected older page: %+v", older)
+	}
+	if len(b.MessagesBefore("0")) != 0 || len(b.MessagesBefore("missing")) != 0 {
+		t.Fatal("expected empty history before the first or an unknown message")
 	}
 }
 

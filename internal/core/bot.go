@@ -29,10 +29,11 @@ import (
 // Store stays the only writer of state.json.
 
 const (
-	maxBotMessages    = 500
-	maxBotMessageSize = 32 << 10
-	maxBotNameSize    = 40
-	maxBotPromptSize  = 16 << 10
+	maxBotMessages     = 500
+	botMessagePageSize = 40
+	maxBotMessageSize  = 32 << 10
+	maxBotNameSize     = 40
+	maxBotPromptSize   = 16 << 10
 	// BotDefaultPrompt is the bot's personality until the user writes their own in Settings.
 	BotDefaultPrompt = "You are the user's personal assistant inside Orchestra, a desktop app for running coding agents. Answer clearly and concisely in the user's language. Use Markdown when it helps."
 	// botComputerPrompt always follows the user's prompt, so the bot keeps knowing its tools.
@@ -64,6 +65,7 @@ type BotState struct {
 	Routines      []BotRoutine `json:"routines"`           // Tasks the bot scheduled.
 	Memory        []BotMemory  `json:"memory"`             // What the bot remembers about the user.
 	Messages      []BotMessage `json:"messages"`
+	MessageCount  int          `json:"messageCount"`
 	Computer      vm.State     `json:"computer"`
 	Desktop       vm.State     `json:"desktop"`
 }
@@ -171,16 +173,25 @@ func (b *Bot) snapshotLocked() BotState {
 		Connectors:    append([]string{}, b.data.Connectors...),
 		Routines:      append([]BotRoutine{}, b.data.Routines...),
 		Memory:        append([]BotMemory{}, b.memories...),
-		Messages:      b.messagesLocked(),
+		Messages:      b.messagePageLocked(len(b.data.Messages)),
+		MessageCount:  len(b.data.Messages),
 		Computer:      b.computerState,
 		Desktop:       b.desktopState,
 	}
 }
 
-// messagesLocked copies the messages, never null for the view, so a snapshot stays fixed
-// while a reply keeps changing them.
-func (b *Bot) messagesLocked() []BotMessage {
-	messages := append([]BotMessage{}, b.data.Messages...)
+// MessagesBefore returns one page ending just before the given message.
+func (b *Bot) MessagesBefore(id string) []BotMessage {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	end := slices.IndexFunc(b.data.Messages, func(m BotMessage) bool { return m.ID == id })
+	return b.messagePageLocked(max(0, end))
+}
+
+// Copy the page and its steps so subsequent updates cannot change a returned snapshot.
+func (b *Bot) messagePageLocked(end int) []BotMessage {
+	start := max(0, end-botMessagePageSize)
+	messages := append([]BotMessage{}, b.data.Messages[start:end]...)
 	for i := range messages {
 		messages[i].Steps = slices.Clone(messages[i].Steps)
 	}
