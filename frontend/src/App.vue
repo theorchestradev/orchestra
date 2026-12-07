@@ -706,6 +706,14 @@ function command(kind) {
     toggleFiles()
     return
   }
+  if (kind === 'switchInterface') {
+    // Switching resumes the same conversation, so a launched session needs the agent's conversation ID.
+    const sess = session.value
+    if (!sess || modal.value || busy.value || !supportsChat(sess.agent) || (sess.hasLaunched && !sess.agentSessionID))
+      return
+    switchInterface(sess, sess.interfaceMode === 'chat' ? 'cli' : 'chat')
+    return
+  }
   if (kind === 'pullRequest') {
     togglePullRequest()
     return

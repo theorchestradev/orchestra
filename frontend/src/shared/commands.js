@@ -70,6 +70,7 @@ export function commandItems({
         name: session.interfaceMode === 'chat' ? 'Switch to CLI' : 'Switch to Chat',
         mode: session.interfaceMode === 'chat' ? 'cli' : 'chat',
         icon: session.interfaceMode === 'chat' ? 'terminal' : 'text.alignleft',
+        shortcut: shortcut('switchInterface'),
       },
     session && { id: 'renameSession', group: 'Session', name: 'Rename Session…', icon: 'square.and.pencil' },
     session && { id: 'copyPath', group: 'Session', name: 'Copy Path', icon: 'doc.on.doc' },

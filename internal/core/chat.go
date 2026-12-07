@@ -152,7 +152,7 @@ func (s *Store) emitChatLocked(sess *Session, message *ChatMessage, dropped ...s
 	}
 	s.emit("chat", out)
 }
-func (s *Store) chatMessageLocked(sess *Session, message ChatMessage) {
+func limitChatMessage(message ChatMessage) ChatMessage {
 	if message.ID == "" {
 		message.ID = uuid.NewString()
 	}
@@ -162,6 +162,10 @@ func (s *Store) chatMessageLocked(sess *Session, message ChatMessage) {
 	if len(message.Title) > 2048 {
 		message.Title = strings.ToValidUTF8(message.Title[:2048], "") + "…"
 	}
+	return message
+}
+func (s *Store) chatMessageLocked(sess *Session, message ChatMessage) {
+	message = limitChatMessage(message)
 	index := slices.IndexFunc(sess.ChatMessages, func(old ChatMessage) bool { return old.ID == message.ID })
 	if index < 0 {
 		sess.ChatMessages = append(sess.ChatMessages, message)
@@ -233,6 +237,9 @@ func (s *Store) readyChatLocked(sess *Session, t *TerminalSession) {
 	}
 	t.chat.ready = true
 	sess.Activity = "waiting"
+	if sess.Agent == "claude" {
+		s.loadClaudeChatHistoryLocked(sess)
+	}
 	if !t.resumed && sess.InitialPrompt != "" {
 		if err := s.sendChatLocked(sess, t, sess.InitialPrompt); err != nil {
 			s.chatMessageLocked(sess, ChatMessage{Role: "error", Text: err.Error()})
@@ -578,10 +585,13 @@ func (s *Store) SetSessionMode(id, mode string) (State, error) {
 			return State{}, err
 		}
 	}
-	previous := sess.InterfaceMode
+	previous, previousPending := sess.InterfaceMode, sess.ChatHistoryPending
 	sess.InterfaceMode = mode
+	// The CLI may have continued the conversation, so Chat rebuilds its records on start.
+	sess.ChatHistoryPending = mode == "chat" && (previous != "chat" || previousPending) && sess.HasLaunched &&
+		slices.Contains([]string{"claude", "codex", "pi", "antigravity"}, sess.Agent)
 	if err = s.saveLocked(); err != nil {
-		sess.InterfaceMode = previous
+		sess.InterfaceMode, sess.ChatHistoryPending = previous, previousPending
 		return State{}, err
 	}
 	s.changedLocked()

@@ -23,7 +23,10 @@ type Session struct {
 	// InterfaceMode is independent of the agent; empty preserves the CLI default.
 	InterfaceMode string        `json:"interfaceMode,omitempty"`
 	ChatMessages  []ChatMessage `json:"chatMessages,omitempty"`
-	chatRevision  int64
+	// ChatHistoryPending asks the next chat start to rebuild ChatMessages from the agent's
+	// own history, after the conversation was continued in CLI.
+	ChatHistoryPending bool `json:"chatHistoryPending,omitempty"`
+	chatRevision       int64
 
 	ID             string `json:"id"`
 	FolderID       string `json:"folderID,omitempty"`
