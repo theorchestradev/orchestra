@@ -4,6 +4,24 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.48.0 — 2026-12-07
+
+### New
+
+- Choose from ten bot mascots in **Settings → Bot**. The bot uses its regular
+  icon until you choose a mascot, and shows its name below its avatar in Chat.
+
+### Changed
+
+- The button that expands slides and hides the conversation is now on the left
+  side of the deck toolbar.
+
+### Fixed
+
+- Changing the Claude Code model before the first message in a new deck keeps
+  the session usable. After the first turn, model changes resume the conversation
+  with its history.
+
 ## 0.47.0 — 2026-12-07
 
 ### New
