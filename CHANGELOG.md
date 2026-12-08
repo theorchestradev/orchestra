@@ -4,6 +4,13 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.48.3 — 2026-12-08
+
+### Fixed
+
+- The bot mascot in the sidebar is back to the size of the other sidebar icons,
+  so the bot row no longer stands taller than Search, Automations and Board.
+
 ## 0.48.2 — 2026-12-08
 
 ### Changed
