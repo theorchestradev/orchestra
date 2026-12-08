@@ -4,6 +4,30 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.47.0 — 2026-12-07
+
+### New
+
+- Slides have a floating **Properties** panel to edit the selected element's
+  text, typography, position, size and appearance.
+- **Comment** on a slide element to add a change request about it to the
+  session's prompt, ready for you to review and send.
+- When a connector tool would change something, such as sending an email or
+  creating an event, the bot asks you to allow or deny that action instead of
+  refusing it. Routines stay read-only.
+- Click a bot routine to view and edit its title, prompt and repeat interval.
+
+### Changed
+
+- Swiping between workspaces in Arc Mode needs a longer, firmer gesture.
+
+### Fixed
+
+- In Arc Mode, the workspace header stays in place while its sessions scroll.
+- **Open in External Browser** opens local HTML pages, uses your default
+  browser on macOS, and shows an error when it can't open the page.
+- Opening the bot no longer shows a focus ring on its header.
+
 ## 0.46.0 — 2026-12-07
 
 ### New
