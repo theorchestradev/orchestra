@@ -37,6 +37,17 @@ const thread = ref(null)
 const loadingHistory = ref(false)
 const composer = ref(null)
 let stick = true
+// The composer floats over the conversation, which keeps room for it below the last message.
+const dock = ref(null)
+const dockHeight = ref(0)
+const dockObserver = new ResizeObserver(([entry]) => {
+  dockHeight.value = entry.target.offsetHeight
+  follow()
+})
+watch(dock, (element, previous) => {
+  if (previous) dockObserver.unobserve(previous)
+  if (element) dockObserver.observe(element)
+})
 
 const status = computed(() => botStatus(bot.value))
 const timeline = computed(() =>
@@ -352,6 +363,7 @@ onBeforeUnmount(() => {
   clearInterval(screenTimer)
   clearInterval(thumbTimer)
   clearInterval(clock)
+  dockObserver.disconnect()
 })
 </script>
 
@@ -387,6 +399,7 @@ onBeforeUnmount(() => {
           ref="thread"
           class="bot-thread"
           :class="{ 'with-identity': !panelOpen || screenOpen }"
+          :style="{ '--dock-height': dockHeight + 'px' }"
           role="log"
           aria-live="polite"
           aria-label="Conversation"
@@ -471,42 +484,44 @@ onBeforeUnmount(() => {
             </article>
           </template>
         </div>
-        <p v-if="error" class="error bot-alert" role="alert">{{ error }}</p>
-        <div v-if="bot.paused" class="bot-paused">
-          <button class="standard-button" :disabled="busy" @click="run(() => call('SetBotPaused', false))">
-            <Icon name="play.fill" :size="12" />Resume
-          </button>
+        <div ref="dock" class="bot-dock">
+          <p v-if="error" class="error bot-alert" role="alert">{{ error }}</p>
+          <div v-if="bot.paused" class="bot-paused">
+            <button class="standard-button" :disabled="busy" @click="run(() => call('SetBotPaused', false))">
+              <Icon name="play.fill" :size="12" />Resume
+            </button>
+          </div>
+          <form v-else class="bot-composer" @submit.prevent="send">
+            <textarea
+              ref="composer"
+              v-model="draft"
+              rows="1"
+              aria-label="Message the bot"
+              :placeholder="`Message ${bot.name}…`"
+              @keydown="composerKey"
+            />
+            <button
+              v-if="bot.replying"
+              type="button"
+              class="bot-send"
+              aria-label="Stop Reply"
+              title="Stop Reply"
+              @click="run(() => call('StopBotReply'))"
+            >
+              <Icon name="stop" :size="14" />
+            </button>
+            <button
+              v-else
+              type="submit"
+              class="bot-send"
+              aria-label="Send"
+              title="Send"
+              :disabled="!draft.trim() || busy"
+            >
+              <Icon name="arrow.up" :size="15" />
+            </button>
+          </form>
         </div>
-        <form v-else class="bot-composer" @submit.prevent="send">
-          <textarea
-            ref="composer"
-            v-model="draft"
-            rows="1"
-            aria-label="Message the bot"
-            :placeholder="`Message ${bot.name}…`"
-            @keydown="composerKey"
-          />
-          <button
-            v-if="bot.replying"
-            type="button"
-            class="bot-send"
-            aria-label="Stop Reply"
-            title="Stop Reply"
-            @click="run(() => call('StopBotReply'))"
-          >
-            <Icon name="stop" :size="14" />
-          </button>
-          <button
-            v-else
-            type="submit"
-            class="bot-send"
-            aria-label="Send"
-            title="Send"
-            :disabled="!draft.trim() || busy"
-          >
-            <Icon name="arrow.up" :size="15" />
-          </button>
-        </form>
       </template>
     </div>
     <section v-if="bot && screenOpen" class="bot-screen" :aria-label="`${bot.name}'s computer`">
@@ -781,7 +796,6 @@ onBeforeUnmount(() => {
   align-items: center;
   min-width: 0;
   min-height: 0;
-  padding: 0 0 20px;
 }
 /* The bot's name floats over the conversation and toggles the details panel. */
 .bot-main {
@@ -859,7 +873,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   /* The thread spans the column so its scrollbar sits at the edge, and the padding keeps
      the messages in a centered 760px column. */
-  padding: 20px max(4px, calc((100% - 760px) / 2)) 16px;
+  padding: 20px max(4px, calc((100% - 760px) / 2)) calc(var(--dock-height, 80px) + 16px);
   overflow-y: auto;
   overflow-anchor: none;
 }
@@ -958,7 +972,9 @@ onBeforeUnmount(() => {
   padding: 8px 8px 8px 16px;
   border: 1px solid var(--rule);
   border-radius: 20px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
 }
 .bot-composer:focus-within {
   border-color: var(--accent);
@@ -999,13 +1015,34 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Like the session Chat composer, the dock floats over the conversation, which scrolls
+   behind its translucent field instead of ending at a hard edge. */
+.bot-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 max(4px, calc((100% - 760px) / 2)) 20px;
+  pointer-events: none;
+}
+.bot-dock > * {
+  pointer-events: auto;
+}
 .bot-paused {
   padding: 8px;
 }
 .bot-alert {
+  box-sizing: border-box;
   width: 100%;
   max-width: 760px;
   margin: 0 0 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
 }
 .bot-empty {
   display: flex;
@@ -1633,8 +1670,8 @@ onBeforeUnmount(() => {
   .bot-screen {
     padding: 0 16px 16px;
   }
-  .bot-main {
-    padding: 0 0 16px;
+  .bot-dock {
+    padding-bottom: 16px;
   }
   .bot-panel {
     order: -1;
