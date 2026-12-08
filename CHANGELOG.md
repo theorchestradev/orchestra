@@ -4,6 +4,13 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.48.2 — 2026-12-08
+
+### Changed
+
+- Bot mascots are 50% larger in Chat, the details panel, the sidebar and the
+  mascot picker. The images now appear on transparent backgrounds.
+
 ## 0.48.1 — 2026-12-08
 
 ### Fixed
