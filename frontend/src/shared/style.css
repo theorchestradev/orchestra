@@ -422,6 +422,13 @@ hr {
 .sidebar-row > span {
   min-width: 0;
 }
+.sidebar-bot-mascot {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  object-fit: cover;
+}
 .sidebar-row > .bot-unread {
   margin-left: auto;
   flex: 0 0 auto;
@@ -6044,8 +6051,7 @@ input::placeholder {
 :is(.deck-view, .doc-view).maximized {
   border-left: 0;
 }
-/* Decks and documents have no header: their actions float over the top right, and the slide
-   list or outline floats as a card on the left. */
+/* Deck and document controls share the same button styles. */
 .float-button {
   width: 28px;
   height: 28px;
@@ -6070,6 +6076,17 @@ input::placeholder {
   align-items: center;
   gap: 6px;
   max-width: calc(100% - 20px);
+}
+.float-actions.deck-actions {
+  position: static;
+  max-width: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 8px 10px 0;
+}
+.deck-maximize {
+  flex: none;
+  margin-right: auto;
 }
 .float-actions [role='status'] {
   min-width: 0;

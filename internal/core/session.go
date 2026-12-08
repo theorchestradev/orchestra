@@ -103,7 +103,7 @@ func launchCommand(sess *Session, dir string) (string, error) {
 	if contract := sessionContract(sess); contract != "" && spec.SystemPrompt != nil {
 		l.Flags += spec.SystemPrompt(contract)
 	}
-	if sess.HasLaunched {
+	if sess.HasLaunched && !sess.ClaudeChatUnmaterialized {
 		l.Resume = sess.AgentSessionID
 	}
 	if l.Resume == "" && sess.InitialPrompt != "" {
@@ -337,7 +337,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		if sess.InterfaceMode == "chat" {
 			t.chat = &chatRuntime{requests: map[string]chatRequest{}, blocks: map[int]string{}, rpc: rpcChatState{cwd: directory}}
 		}
-		t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != ""
+		t.resumed = sess.Agent != terminalAgent && sess.HasLaunched && sess.AgentSessionID != "" && !sess.ClaudeChatUnmaterialized
 		// A reading from an earlier launch must not describe this one.
 		clearContext(sess, t)
 		if err = s.startProcessLocked(sess, t, argv, directory, environmentList(env), cols, rows); err != nil {
@@ -352,6 +352,7 @@ func (s *Store) startSessionLocked(id string, newConversation bool, cols, rows i
 		sess.ChatMessages = nil
 	}
 	sess.HasLaunched = true
+	sess.ClaudeChatUnmaterialized = sess.Agent == "claude" && t.chat != nil && !t.resumed
 	if sess.Agent == "cursor" {
 		sess.CursorProfileCredentials = isolatedCursor
 	}

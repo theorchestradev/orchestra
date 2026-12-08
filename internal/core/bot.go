@@ -53,6 +53,7 @@ type BotMessage struct {
 
 type BotState struct {
 	Name          string       `json:"name"`
+	Mascot        string       `json:"mascot,omitempty"`
 	Color         string       `json:"color,omitempty"`  // A #rrggbb color; "" follows the theme's accent.
 	Prompt        string       `json:"prompt,omitempty"` // The user's system prompt; "" uses the default.
 	DefaultPrompt string       `json:"defaultPrompt"`
@@ -78,6 +79,7 @@ type BotProfile struct {
 }
 
 type botFile struct {
+	Mascot string `json:"mascot,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Color  string `json:"color,omitempty"`
 	Prompt string `json:"prompt,omitempty"`
@@ -164,6 +166,7 @@ func (b *Bot) Snapshot() BotState {
 func (b *Bot) snapshotLocked() BotState {
 	return BotState{
 		Name:          b.nameLocked(),
+		Mascot:        b.data.Mascot,
 		Color:         b.data.Color,
 		Prompt:        b.data.Prompt,
 		DefaultPrompt: BotDefaultPrompt,
@@ -255,6 +258,24 @@ func (b *Bot) SetProfile(p BotProfile) (BotState, error) {
 	defer b.mu.Unlock()
 	b.data.Name, b.data.Color, b.data.Prompt = p.Name, strings.ToLower(p.Color), p.Prompt
 	return b.changedLocked()
+}
+
+func (b *Bot) SetMascot(mascot string) (BotState, error) {
+	switch mascot {
+	case "classic", "octopus", "fox", "marble", "astronaut", "origami",
+		"black-cat", "blob", "terminal", "wizard", "block-bot":
+	default:
+		return BotState{}, errors.New("Choose an available mascot.")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	previous := b.data.Mascot
+	b.data.Mascot = mascot
+	state, err := b.changedLocked()
+	if err != nil {
+		b.data.Mascot = previous
+	}
+	return state, err
 }
 
 // botUIPrompt teaches the bot the components Orchestra draws for ```openui blocks. It is

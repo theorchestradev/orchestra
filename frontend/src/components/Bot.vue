@@ -5,6 +5,7 @@ import { renderMarkdown } from '../shared/markdown'
 import {
   botColorStyle,
   botGroups,
+  botMascot,
   botMessageVisible,
   botStatus,
   computerLabel,
@@ -28,6 +29,7 @@ const replyParts = (m) => (m.role === 'assistant' ? splitReply(m.text) : [{ kind
 const rich = (m) => m.role === 'assistant' && m.text.includes('```openui')
 
 const bot = ref(null)
+const mascot = computed(() => botMascot(bot.value?.mascot))
 const draft = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -369,8 +371,11 @@ onBeforeUnmount(() => {
           :disabled="!bot || screenOpen"
           @click="setPanel(!panelOpen)"
         >
-          <span class="bot-avatar tiny" :class="{ busy: bot?.replying }"><Icon name="bot.message" :size="12" /></span
-          ><span class="bot-identity-name">{{ bot?.name || 'Bot' }}</span>
+          <span class="bot-avatar" :class="{ busy: bot?.replying }">
+            <img v-if="mascot.image" :src="mascot.image" alt="" draggable="false" />
+            <Icon v-else name="bot.message" :size="23" />
+          </span>
+          <span class="bot-identity-name truncate">{{ bot?.name || 'Bot' }}</span>
         </button>
       </h1>
       <div v-if="!bot" class="bot-empty">
@@ -381,6 +386,7 @@ onBeforeUnmount(() => {
         <div
           ref="thread"
           class="bot-thread"
+          :class="{ 'with-identity': !panelOpen || screenOpen }"
           role="log"
           aria-live="polite"
           aria-label="Conversation"
@@ -390,7 +396,6 @@ onBeforeUnmount(() => {
           @click="linkClick"
         >
           <div v-if="!bot.messages.length" class="bot-empty">
-            <span class="bot-orb"><Icon name="bot.message" :size="30" /></span>
             <h2>Hi, I'm {{ bot.name }}</h2>
             <p class="muted">
               I work on my own computer and can check things for you later. Replies come from {{ modelName }}.
@@ -592,9 +597,10 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <header class="bot-identity">
-        <span class="bot-orb" :class="{ busy: bot.replying, paused: bot.paused }"
-          ><Icon name="bot.message" :size="30"
-        /></span>
+        <span class="bot-orb" :class="{ busy: bot.replying, paused: bot.paused }">
+          <img v-if="mascot.image" :src="mascot.image" alt="" draggable="false" />
+          <Icon v-else name="bot.message" :size="30" />
+        </span>
         <strong class="truncate bot-identity-name">{{ bot.name }}</strong>
         <span class="bot-status" :class="{ busy: bot.replying, paused: bot.paused }" role="status">{{ status }}</span>
       </header>
@@ -815,22 +821,26 @@ onBeforeUnmount(() => {
 }
 .bot-title {
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  max-width: 280px;
-  padding: 5px 14px 5px 6px;
+  max-width: min(280px, calc(100% - 24px));
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+}
+.bot-title .bot-identity-name {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 3px 12px;
   border: 1px solid var(--rule);
   border-radius: 999px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
-  font: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  background: var(--surface);
 }
-.bot-title:not(:disabled):hover {
+.bot-title:not(:disabled):hover .bot-identity-name {
+  background: var(--selection);
   border-color: var(--bot-color, var(--accent));
 }
 .bot-title:disabled {
@@ -849,9 +859,12 @@ onBeforeUnmount(() => {
   min-height: 0;
   /* The thread spans the column so its scrollbar sits at the edge, and the padding keeps
      the messages in a centered 760px column. */
-  padding: 60px max(4px, calc((100% - 760px) / 2)) 16px;
+  padding: 20px max(4px, calc((100% - 760px) / 2)) 16px;
   overflow-y: auto;
   overflow-anchor: none;
+}
+.bot-thread.with-identity {
+  padding-top: 100px;
 }
 .bot-time {
   margin: 16px 0 4px;
@@ -1054,13 +1067,23 @@ onBeforeUnmount(() => {
   place-items: center;
   color: var(--on-bot-color, var(--on-accent));
   background: var(--bot-color, var(--accent));
-}
-.bot-avatar.tiny {
-  width: 22px;
-  height: 22px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
 }
-.bot-avatar.tiny.busy {
+.bot-avatar:has(img),
+.bot-orb:has(img) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.bot-avatar img,
+.bot-orb img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.bot-avatar.busy {
   animation: bot-breathe 1.6s ease-in-out infinite;
 }
 /* The bot's orb glows in its color and breathes while it works. */
@@ -1114,7 +1137,7 @@ onBeforeUnmount(() => {
     animation: none;
     opacity: 0.7;
   }
-  .bot-avatar.tiny.busy {
+  .bot-avatar.busy {
     animation: none;
   }
   .bot-suggestion {

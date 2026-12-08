@@ -343,19 +343,19 @@ func (s *Store) sendChatLocked(sess *Session, t *TerminalSession, text string) e
 	}
 	// Persist the accepted input before sending it. A crash never replays it.
 	previous := sess.ChatMessages
-	previousUnmaterialized := sess.CodexChatUnmaterialized
-	sess.CodexChatUnmaterialized = false
+	previousCodex, previousClaude := sess.CodexChatUnmaterialized, sess.ClaudeChatUnmaterialized
+	sess.CodexChatUnmaterialized, sess.ClaudeChatUnmaterialized = false, false
 	message := ChatMessage{ID: uuid.NewString(), Role: "user", Text: text, Status: "submitted"}
 	sess.ChatMessages = append(slices.Clone(previous), message)
 	dropped := trimChatHistory(sess, message.ID)
 	if err := s.saveLocked(); err != nil {
 		sess.ChatMessages = previous
-		sess.CodexChatUnmaterialized = previousUnmaterialized
+		sess.CodexChatUnmaterialized, sess.ClaudeChatUnmaterialized = previousCodex, previousClaude
 		return err
 	}
 	if err := writeChat(t, agentSpecs[sess.Agent].Chat.prompt(t, text)); err != nil {
 		sess.ChatMessages = previous
-		sess.CodexChatUnmaterialized = previousUnmaterialized
+		sess.CodexChatUnmaterialized, sess.ClaudeChatUnmaterialized = previousCodex, previousClaude
 		s.saveChatLocked(sess)
 		return err
 	}
@@ -588,7 +588,7 @@ func (s *Store) SetSessionMode(id, mode string) (State, error) {
 	previous, previousPending := sess.InterfaceMode, sess.ChatHistoryPending
 	sess.InterfaceMode = mode
 	// The CLI may have continued the conversation, so Chat rebuilds its records on start.
-	sess.ChatHistoryPending = mode == "chat" && (previous != "chat" || previousPending) && sess.HasLaunched &&
+	sess.ChatHistoryPending = mode == "chat" && (previous != "chat" || previousPending) && sess.HasLaunched && !sess.ClaudeChatUnmaterialized &&
 		slices.Contains([]string{"claude", "codex", "pi", "antigravity"}, sess.Agent)
 	if err = s.saveLocked(); err != nil {
 		sess.InterfaceMode, sess.ChatHistoryPending = previous, previousPending

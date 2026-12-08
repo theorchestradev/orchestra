@@ -1110,6 +1110,12 @@ func (a *App) SetBotProfile(profile core.BotProfile) (core.BotState, error) {
 	}
 	return a.bot.SetProfile(profile)
 }
+func (a *App) SetBotMascot(mascot string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetMascot(mascot)
+}
 func (a *App) BotConnectors() ([]core.BotConnector, error) {
 	if err := a.readyBot(); err != nil {
 		return nil, err

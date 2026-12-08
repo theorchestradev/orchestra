@@ -55,7 +55,7 @@ import CommandBar from './components/CommandBar.vue'
 import Scratchpad from './components/Scratchpad.vue'
 import Board from './components/Board.vue'
 import Bot from './components/Bot.vue'
-import { botColorStyle } from './shared/bot'
+import { botColorStyle, botMascot } from './shared/bot'
 import TerminalView from './components/Terminal.vue'
 import ChatView from './components/Chat.vue'
 import InterfaceChoice from './components/InterfaceChoice.vue'
@@ -661,10 +661,16 @@ function openAutomations() {
   nextTick(() => document.querySelector('.automations-page h1')?.focus())
 }
 // The sidebar shows the bot by the name and color chosen in Settings, with its unread replies.
-const botProfile = ref({ name: 'Bot', color: '', unread: false })
+const botProfile = ref({ name: 'Bot', color: '', mascot: '', unread: false })
+const sidebarBotMascot = computed(() => botMascot(botProfile.value.mascot))
 function applyBotProfile(bot) {
   if (!bot) return
-  botProfile.value = { name: bot.name || 'Bot', color: bot.color || '', unread: Boolean(bot.unread) }
+  botProfile.value = {
+    name: bot.name || 'Bot',
+    color: bot.color || '',
+    mascot: bot.mascot || '',
+    unread: Boolean(bot.unread),
+  }
   readBot()
 }
 // Replies count as read once the bot is on screen in the focused window.
@@ -1755,7 +1761,9 @@ onBeforeUnmount(() => {
           :aria-label="botProfile.unread ? `${botProfile.name}, unread reply` : undefined"
           @click="openBot"
         >
+          <img v-if="sidebarBotMascot.image" class="sidebar-bot-mascot" :src="sidebarBotMascot.image" alt="" />
           <Icon
+            v-else
             name="bot.message"
             :size="15"
             :style="botProfile.color ? { color: botProfile.color } : undefined"

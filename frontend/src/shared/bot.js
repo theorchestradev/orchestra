@@ -93,6 +93,24 @@ export function screenPoint(event, image) {
 // Colors offered for the bot in Settings; "" follows the theme's accent.
 export const botColors = ['#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6']
 
+export const botMascots = [
+  { id: 'classic', name: 'None' },
+  { id: 'octopus', name: 'Octopus', image: '/mascots/octopus.webp' },
+  { id: 'fox', name: 'Fox', image: '/mascots/fox.webp' },
+  { id: 'marble', name: 'Marble', image: '/mascots/marble.webp' },
+  { id: 'astronaut', name: 'Astronaut', image: '/mascots/astronaut.webp' },
+  { id: 'origami', name: 'Origami', image: '/mascots/origami.webp' },
+  { id: 'black-cat', name: 'Black Cat', image: '/mascots/black-cat.webp' },
+  { id: 'blob', name: 'Blob', image: '/mascots/blob.webp' },
+  { id: 'terminal', name: 'Terminal', image: '/mascots/terminal.webp' },
+  { id: 'wizard', name: 'Wizard', image: '/mascots/wizard.webp' },
+  { id: 'block-bot', name: 'Block Bot', image: '/mascots/block-bot.webp' },
+]
+
+export function botMascot(id) {
+  return botMascots.find((mascot) => mascot.id === id) || botMascots[0]
+}
+
 // botColorStyle sets --bot-color and a readable --on-bot-color for a #rrggbb color.
 export function botColorStyle(color) {
   if (!/^#[0-9a-f]{6}$/i.test(color || '')) return {}

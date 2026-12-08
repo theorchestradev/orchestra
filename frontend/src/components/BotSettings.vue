@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import { call, on } from '../shared/api'
-import { botColors, botColorStyle, routineSchedule, journalDayLabel } from '../shared/bot'
+import { botColors, botColorStyle, botMascot, botMascots, routineSchedule, journalDayLabel } from '../shared/bot'
 
 // The bot's name, color and system prompt. Each change is saved as soon as it is made, and
 // the next reply uses it.
@@ -20,6 +20,20 @@ function load(state) {
   if (first) {
     name.value = state.name
     prompt.value = state.prompt || state.defaultPrompt
+  }
+}
+const savingMascot = ref(false)
+async function saveMascot(id) {
+  if (savingMascot.value || botMascot(bot.value.mascot).id === id) return
+  savingMascot.value = true
+  error.value = saved.value = ''
+  try {
+    load(await call('SetBotMascot', id))
+    saved.value = 'Mascot saved.'
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    savingMascot.value = false
   }
 }
 const customColor = computed(() => !!bot.value?.color && !botColors.includes(bot.value.color))
@@ -196,10 +210,29 @@ onBeforeUnmount(() => stop?.())
               @keydown.enter="$event.target.blur()"
             />
           </div>
+          <div class="setting-row bot-mascot-setting">
+            <span id="bot-mascot" tabindex="-1">Mascot</span>
+            <div class="bot-mascot-options" role="group" aria-labelledby="bot-mascot">
+              <button
+                v-for="mascot in botMascots"
+                :key="mascot.id"
+                class="bot-mascot-option"
+                :aria-pressed="botMascot(bot.mascot).id === mascot.id"
+                :aria-disabled="savingMascot"
+                @click="saveMascot(mascot.id)"
+              >
+                <span class="bot-mascot-sample">
+                  <img v-if="mascot.image" :src="mascot.image" alt="" draggable="false" />
+                  <Icon v-else name="bot.message" :size="21" />
+                </span>
+                <span>{{ mascot.name }}</span>
+              </button>
+            </div>
+          </div>
           <div class="setting-row">
             <div>
               <span id="bot-color-label">Color</span>
-              <p class="muted caption">Used for the bot's avatar and sidebar icon.</p>
+              <p class="muted caption">Used for the bot's accents and icon.</p>
             </div>
             <div class="bot-colors" role="radiogroup" aria-labelledby="bot-color-label">
               <button
@@ -410,6 +443,54 @@ onBeforeUnmount(() => stop?.())
 </template>
 
 <style scoped>
+.bot-mascot-setting {
+  flex-direction: column;
+  align-items: stretch;
+}
+.bot-mascot-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 84px), 1fr));
+  gap: 6px;
+}
+.bot-mascot-option {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.bot-mascot-option:hover,
+.bot-mascot-option[aria-pressed='true'] {
+  background: var(--selection);
+  border-color: var(--accent);
+}
+.bot-mascot-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bot-mascot-sample {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--bot-color, var(--accent));
+  color: var(--on-bot-color, var(--on-accent));
+}
+.bot-mascot-sample:has(img) {
+  background: var(--canvas);
+}
+.bot-mascot-sample img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .bot-name-input {
   width: 220px;
   flex-shrink: 0;

@@ -401,3 +401,85 @@ func TestClaudeChatAllowsToolForSession(t *testing.T) {
 		t.Fatal("allowing Write allowed another tool")
 	}
 }
+
+func TestClaudeDeckModelChangeBeforeAndAfterFirstTurn(t *testing.T) {
+	s := fixtureStore(t)
+	workspace := workspaceFixture(t, s)
+	state, err := s.CreateDeck(workspace.ID, "", "claude", "Model switch", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deck := state.Workspaces[0].Sessions[0]
+	dir := t.TempDir()
+	shell := filepath.Join(dir, "shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nexec /bin/sh -c \"$4\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("ORCHESTRA_TEST_CLAUDE_TRANSCRIPT", filepath.Join(dir, "transcript"))
+	t.Setenv("ORCHESTRA_TEST_CLAUDE_LAUNCHES", filepath.Join(dir, "launches"))
+	cli := `#!/bin/sh
+mode="$1"
+id="$2"
+if [ "$mode" = --resume ] && [ ! -f "$ORCHESTRA_TEST_CLAUDE_TRANSCRIPT" ]; then
+ printf 'No conversation found with session ID: %s\n' "$id" >&2
+ exit 1
+fi
+while [ "$#" -gt 1 ] && [ "$1" != --model ]; do shift; done
+printf '%s %s %s\n' "$mode" "$id" "$2" >> "$ORCHESTRA_TEST_CLAUDE_LAUNCHES"
+while IFS= read -r line; do
+ case "$line" in
+ *orchestra-init*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"orchestra-init"}}' ;;
+ *Fixture*) touch "$ORCHESTRA_TEST_CLAUDE_TRANSCRIPT"
+   printf '%s\n' '{"type":"result","subtype":"success"}' ;;
+ esac
+done
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(cli), 0700); err != nil {
+		t.Fatal(err)
+	}
+	start := func() {
+		t.Helper()
+		if _, err := s.StartSession(deck.ID, false, 100, 32); err != nil {
+			t.Fatal(err)
+		}
+		waitUntil(t, func() bool {
+			chat, _ := s.ChatSnapshot(deck.ID)
+			return chat.Ready
+		})
+	}
+	change := func(model string) {
+		t.Helper()
+		if _, err := s.StopSession(deck.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SetSessionModel(deck.ID, model, ""); err != nil {
+			t.Fatal(err)
+		}
+		start()
+	}
+	start()
+	change("opus")
+	if err := s.SendChat(deck.ID, "Fixture"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		chat, _ := s.ChatSnapshot(deck.ID)
+		return chat.Ready && !chat.Busy
+	})
+	change("sonnet")
+	launches, err := os.ReadFile(filepath.Join(dir, "launches"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(launches)), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "--session-id "+deck.ID) ||
+		lines[1] != "--session-id "+deck.ID+" opus" || lines[2] != "--resume "+deck.ID+" sonnet" {
+		t.Fatalf("unexpected Claude launches:\n%s", launches)
+	}
+	chat, err := s.ChatSnapshot(deck.ID)
+	if err != nil || len(chat.Messages) != 1 || chat.Messages[0].Text != "Fixture" {
+		t.Fatalf("chat history changed across model switches: %+v, %v", chat, err)
+	}
+}

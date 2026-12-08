@@ -21,8 +21,8 @@ test('bot settings contains memory, journal and access and saves memories', asyn
         `
         const on = () => () => {}
         const openURL = () => {}
-        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return method === 'BotState' ? {
-          name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
+        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return ['BotState', 'SetBotMascot'].includes(method) ? {
+          mascot: args[0], name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
           computer: { status: 'off' }, desktop: { status: 'off' }
         } : method === 'SetBotMemory' ? null : [] }`,
       )
@@ -42,6 +42,23 @@ test('bot settings contains memory, journal and access and saves memories', asyn
       assert.ok([...document.querySelectorAll('h3')].some((heading) => heading.textContent.trim() === title))
     }
     assert.equal(document.querySelector('[role="tablist"]'), null)
+    const none = document.querySelector('.bot-mascot-option[aria-pressed="true"]')
+    const fox = [...document.querySelectorAll('.bot-mascot-option')].find(
+      (button) => button.textContent.trim() === 'Fox',
+    )
+    assert.equal(none.textContent.trim(), 'None')
+    assert.equal(none.querySelector('img'), null)
+    fox.click()
+    await flush()
+    assert.deepEqual(
+      globalThis.botSettingsCalls.find(([method]) => method === 'SetBotMascot'),
+      ['SetBotMascot', 'fox'],
+    )
+    assert.equal(fox.getAttribute('aria-pressed'), 'true')
+    none.click()
+    await flush()
+    assert.deepEqual(globalThis.botSettingsCalls.at(-1), ['SetBotMascot', 'classic'])
+    assert.equal(none.getAttribute('aria-pressed'), 'true')
     const input = document.querySelector('[aria-label="Add a Memory"]')
     input.value = 'Prefers concise replies'
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
@@ -125,6 +142,7 @@ test('bot view pages the conversation and toggles the details panel', async () =
     assert.equal(globalThis.botSettingsCalls.filter(([method]) => method === 'BotMessagesBefore').length, 1)
     globalThis.botEvents.bot({
       name: 'Bot',
+      mascot: 'fox',
       models: [],
       messages: [{ id: 'recent', role: 'user', text: 'recent', createdAt: 1 }],
       messageCount: 2,
@@ -133,13 +151,14 @@ test('bot view pages the conversation and toggles the details panel', async () =
     })
     await flush()
     assert.equal(thread.querySelectorAll('article').length, 2)
-    assert.ok(document.querySelector('.bot-panel .bot-orb'))
+    assert.equal(document.querySelector('.bot-panel .bot-orb img').getAttribute('src'), '/mascots/fox.webp')
     assert.equal(document.querySelector('.bot-header').style.display, 'none')
     instance.togglePanel()
     await flush()
     assert.equal(document.querySelector('.bot-panel'), null)
     assert.equal(document.querySelector('.bot-header').style.display, '')
     assert.equal(document.activeElement, document.querySelector('.bot-title'))
+    assert.equal(document.querySelector('.bot-title img').getAttribute('src'), '/mascots/fox.webp')
     instance.togglePanel()
     await flush()
     assert.ok(document.querySelector('.bot-panel'))

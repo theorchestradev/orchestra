@@ -16,6 +16,7 @@ export const settingsSearchItems = [
   ['Agents', 'Let Agents Start Sessions', 'agentsStartSessions'],
   ['Agents', 'Play Sound When an Agent Needs You', 'attentionSound'],
   ['Bot', 'Bot Name', 'bot-name'],
+  ['Bot', 'Bot Mascot Avatar', 'bot-mascot'],
   ['Bot', 'Bot Color', 'bot-color'],
   ['Bot', 'Bot System Prompt', 'bot-prompt'],
   ['Bot', 'Bot Access, Model and Connectors: Gmail, Calendar, Drive', 'bot-connectors'],

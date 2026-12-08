@@ -35,8 +35,10 @@ type Session struct {
 	AgentSessionID string `json:"agentSessionID,omitempty"`
 	HasLaunched    bool   `json:"hasLaunched"`
 	// Codex does not persist a new chat thread until its first turn.
-	CodexChatUnmaterialized bool   `json:"codexChatUnmaterialized,omitempty"`
-	InitialPrompt           string `json:"initialPrompt,omitempty"`
+	CodexChatUnmaterialized bool `json:"codexChatUnmaterialized,omitempty"`
+	// Claude Chat gets a preset ID, but cannot resume it before its first turn.
+	ClaudeChatUnmaterialized bool   `json:"claudeChatUnmaterialized,omitempty"`
+	InitialPrompt            string `json:"initialPrompt,omitempty"`
 	// Model and Effort are passed to the agent's CLI on every launch; empty uses its defaults.
 	Model               string             `json:"model,omitempty"`
 	Effort              string             `json:"effort,omitempty"`

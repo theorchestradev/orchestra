@@ -375,8 +375,19 @@ onBeforeUnmount(() => {
       @pointerdown.prevent="drag($event, 'split')"
       @keydown="resizeKeys($event, 'split')"
     />
-    <!-- The actions float over the stage; the slide list has its own count and toggle. -->
-    <div class="float-actions">
+    <div class="float-actions deck-actions">
+      <button
+        class="icon-button float-button deck-maximize"
+        :aria-label="maximized ? 'Restore Slides' : 'Maximize Slides'"
+        :aria-pressed="maximized"
+        :title="maximized ? 'Restore slides and show the conversation' : 'Maximize slides and hide the conversation'"
+        @click="maximized = !maximized"
+      >
+        <Icon
+          :name="maximized ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right'"
+          :size="14"
+        />
+      </button>
       <button
         ref="presentButton"
         class="standard-button deck-download"
@@ -403,18 +414,6 @@ onBeforeUnmount(() => {
         @click="propertiesOpen = !propertiesOpen"
       >
         <Icon name="slider.horizontal.3" :size="14" />
-      </button>
-      <button
-        class="icon-button float-button"
-        :aria-label="maximized ? 'Restore Slides' : 'Maximize Slides'"
-        :aria-pressed="maximized"
-        :title="maximized ? 'Restore slides and show the conversation' : 'Maximize slides and hide the conversation'"
-        @click="maximized = !maximized"
-      >
-        <Icon
-          :name="maximized ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right'"
-          :size="14"
-        />
       </button>
     </div>
     <div v-if="saved || exportError" class="deck-export-notice">

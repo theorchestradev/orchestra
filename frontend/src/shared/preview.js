@@ -739,6 +739,10 @@ export const backend = {
     bot.computer = { status: 'off' }
     return botChanged()
   },
+  SetBotMascot: (mascot) => {
+    bot.mascot = mascot
+    return botChanged()
+  },
   SetBotProfile: ({ name, color, prompt }) => {
     bot.name = name.trim().replace(/\s+/g, ' ') || 'Bot'
     bot.color = color.toLowerCase()

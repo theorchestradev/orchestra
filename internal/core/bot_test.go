@@ -600,6 +600,27 @@ func TestBotProfileShapesTheSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestBotMascotPersistsIndependentlyOfProfile(t *testing.T) {
+	b, _ := testBot(t, nil)
+	if state, err := b.SetMascot("wizard"); err != nil || state.Mascot != "wizard" {
+		t.Fatalf("SetMascot(wizard) = %q, %v", state.Mascot, err)
+	}
+	if _, err := b.SetMascot("../fox"); err == nil {
+		t.Fatal("SetMascot accepted an unknown mascot")
+	}
+	if _, err := b.SetProfile(BotProfile{Name: "Ada"}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenBot(t.Context(), b.path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if state := reopened.Snapshot(); state.Mascot != "wizard" || state.Name != "Ada" {
+		t.Fatalf("reopened identity = %q, %q", state.Mascot, state.Name)
+	}
+}
+
 func TestBotStartsNewSessionWhenSystemPromptChanges(t *testing.T) {
 	var calls [][]string
 	var prompts []string
