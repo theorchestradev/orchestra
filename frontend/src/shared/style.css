@@ -424,10 +424,9 @@ hr {
 }
 .sidebar-bot-mascot {
   flex: none;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  object-fit: cover;
+  width: 22.5px;
+  height: 22.5px;
+  object-fit: contain;
 }
 .sidebar-row > .bot-unread {
   margin-left: auto;

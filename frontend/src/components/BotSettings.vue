@@ -454,6 +454,7 @@ onBeforeUnmount(() => stop?.())
 }
 .bot-mascot-option {
   display: grid;
+  grid-template-rows: 60px auto;
   justify-items: center;
   gap: 4px;
   padding: 6px;
@@ -475,20 +476,21 @@ onBeforeUnmount(() => stop?.())
 .bot-mascot-sample {
   display: grid;
   place-items: center;
+  width: 60px;
+  height: 60px;
+}
+.bot-mascot-sample:not(:has(img)) {
+  align-self: center;
   width: 40px;
   height: 40px;
-  overflow: hidden;
   border-radius: 50%;
   background: var(--bot-color, var(--accent));
   color: var(--on-bot-color, var(--on-accent));
 }
-.bot-mascot-sample:has(img) {
-  background: var(--canvas);
-}
 .bot-mascot-sample img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .bot-name-input {

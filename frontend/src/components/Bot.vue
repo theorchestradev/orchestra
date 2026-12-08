@@ -839,6 +839,16 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--surface);
 }
+.bot-avatar.busy:has(img) + .bot-identity-name::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
 .bot-title:not(:disabled):hover .bot-identity-name {
   background: var(--selection);
   border-color: var(--bot-color, var(--accent));
@@ -865,6 +875,9 @@ onBeforeUnmount(() => {
 }
 .bot-thread.with-identity {
   padding-top: 100px;
+}
+.bot-header:has(.bot-avatar img) ~ .bot-thread.with-identity {
+  padding-top: 125px;
 }
 .bot-time {
   margin: 16px 0 4px;
@@ -1073,17 +1086,24 @@ onBeforeUnmount(() => {
 }
 .bot-avatar:has(img),
 .bot-orb:has(img) {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--rule);
+  background: transparent;
+  box-shadow: none;
+}
+.bot-avatar:has(img) {
+  width: 75px;
+  height: 75px;
+}
+.bot-orb:has(img) {
+  width: 108px;
+  height: 108px;
 }
 .bot-avatar img,
 .bot-orb img {
   width: 100%;
   height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
+  object-fit: contain;
 }
-.bot-avatar.busy {
+.bot-avatar.busy:not(:has(img)) {
   animation: bot-breathe 1.6s ease-in-out infinite;
 }
 /* The bot's orb glows in its color and breathes while it works. */
@@ -1102,7 +1122,7 @@ onBeforeUnmount(() => {
   );
   box-shadow: 0 8px 28px color-mix(in srgb, var(--bot-color, var(--accent)) 35%, transparent);
 }
-.bot-orb::after {
+.bot-orb:not(:has(img))::after {
   content: '';
   position: absolute;
   inset: -6px;
@@ -1137,7 +1157,7 @@ onBeforeUnmount(() => {
     animation: none;
     opacity: 0.7;
   }
-  .bot-avatar.busy {
+  .bot-avatar.busy:not(:has(img)) {
     animation: none;
   }
   .bot-suggestion {
