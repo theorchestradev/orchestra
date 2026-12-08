@@ -83,6 +83,11 @@ test('bot view pages the conversation and toggles the details panel', async () =
     globalThis[key] = dom.window[key]
   globalThis.botSettingsCalls = []
   globalThis.botEvents = {}
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
   const { descriptor } = parse(readFileSync(new URL('../src/components/Bot.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'bot-panel-test', inlineTemplate: true })
   const dir = mkdtempSync(new URL('../node_modules/.bot-panel-test-', import.meta.url))
