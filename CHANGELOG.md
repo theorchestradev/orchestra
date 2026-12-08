@@ -4,6 +4,14 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.48.1 — 2026-12-08
+
+### Fixed
+
+- The Bot's message field now floats over the conversation with the same
+  translucent backdrop as the session Chat composer, so messages scroll behind
+  it instead of ending at a hard edge.
+
 ## 0.48.0 — 2026-12-07
 
 ### New
