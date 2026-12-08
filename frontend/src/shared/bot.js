@@ -17,6 +17,8 @@ export function botStatus(bot) {
   if (!bot) return ''
   if (bot.paused) return 'Paused'
   if (!bot.replying) return 'Ready'
+  const reply = bot.messages?.find((m) => m.id === bot.replying)
+  if (reply?.steps?.some((step) => step.approval)) return 'Waiting for your approval…'
   return bot.messages?.find((m) => m.id === bot.replying)?.routine ? 'Working on a scheduled task…' : 'Replying…'
 }
 
@@ -33,8 +35,12 @@ export function computerLabel(computer) {
 }
 
 export function stepStatus(step) {
+  if (step.approval) return 'Waiting for you'
   if (step.running) return 'Running…'
+  if (step.error === 'Denied by you.') return 'Denied'
+  if (step.error?.startsWith('Not allowed')) return 'Not allowed'
   if (step.error) return 'Failed'
+  if (step.output === 'Allowed by you.') return 'Allowed'
   return step.exit ? `Exit ${step.exit}` : ''
 }
 
@@ -148,4 +154,16 @@ export function journalDayLabel(day, now = Date.now()) {
     day: 'numeric',
     year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
   })
+}
+
+// The routine dialog edits an interval in minutes as a count of minutes, hours or days.
+export const repeatUnits = [
+  [1, 'minutes'],
+  [60, 'hours'],
+  [1440, 'days'],
+]
+export function routineRepeat(every) {
+  if (!every) return { once: true, count: 1, unit: 1440 }
+  const unit = every % 1440 === 0 ? 1440 : every % 60 === 0 ? 60 : 1
+  return { once: false, count: every / unit, unit }
 }

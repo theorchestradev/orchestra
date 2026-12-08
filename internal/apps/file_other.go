@@ -19,3 +19,9 @@ func OpenFile(path string, reveal bool) error {
 	go cmd.Wait()
 	return nil
 }
+
+// OpenInBrowser opens a web address or a local HTML file with the system's handler, which is
+// the default browser for both.
+func OpenInBrowser(target string) error {
+	return OpenFile(target, false)
+}

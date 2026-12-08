@@ -93,3 +93,33 @@ export function applySlideEdit(source, { path, before, html, style }) {
   const doctype = source.match(/^\s*<!doctype[^>]*>/i)?.[0].trim()
   return (doctype ? doctype + '\n' : '') + doc.documentElement.outerHTML
 }
+// A CSS selector the agent can find an element by in the slide's source: the closest id, then
+// tags with up to two classes, numbered among siblings of the same tag.
+export function slideSelector(el) {
+  const doc = el.ownerDocument,
+    steps = []
+  for (; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+    if (el.id) {
+      steps.unshift('#' + el.id)
+      break
+    }
+    let step =
+      el.localName +
+      [...el.classList]
+        .slice(0, 2)
+        .map((name) => '.' + name)
+        .join('')
+    const same = [...el.parentElement.children].filter((sibling) => sibling.localName === el.localName)
+    if (same.length > 1) step += `:nth-of-type(${same.indexOf(el) + 1})`
+    steps.unshift(step)
+  }
+  return steps.join(' > ') || 'body'
+}
+// A comment on a slide's element, as one line for the agent's prompt. It names the slide's file,
+// the element and the start of its text, so the agent can find what the user means.
+export function slideComment({ path, selector, text = '', note }) {
+  const line = (value) => value.replace(/\s+/g, ' ').trim()
+  const quote = line(text)
+  const excerpt = quote.length > 60 ? quote.slice(0, 59).trimEnd() + '…' : quote
+  return `In the slide ${path}, element \`${selector}\`${excerpt ? ` ("${excerpt}")` : ''}: ${line(note)}`
+}

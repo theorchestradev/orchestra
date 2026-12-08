@@ -10,3 +10,12 @@ func OpenFile(path string, reveal bool) error {
 	}
 	return exec.Command("open", args...).Run()
 }
+
+// OpenInBrowser opens a web address or a local HTML file in the default browser. A file
+// would otherwise open in whatever app handles HTML files, which may be an editor.
+func OpenInBrowser(target string) error {
+	if browser := defaultBrowser(); browser != "" {
+		return exec.Command("open", "-a", browser, target).Run()
+	}
+	return exec.Command("open", target).Run()
+}

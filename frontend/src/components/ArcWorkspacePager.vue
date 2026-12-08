@@ -29,6 +29,10 @@ const createProgress = computed(() => {
   const g = gesture.value
   return g && g.index === props.items.length - 1 ? Math.max(0, g.progress) : 0
 })
+// The page moves at a fraction of the gesture, and a released pan switches spaces only past a
+// share of the width, so vertical scrolling with a little sideways drift stays put.
+const panResistance = 0.6,
+  switchAt = 0.3
 const edgeAction = (index) =>
   index === -1 ? props.openSettings : index === props.items.length ? props.createWorkspace : null
 let wheelTimer,
@@ -48,7 +52,7 @@ async function finishGesture() {
     return
   }
   const workspace = props.items[g.index + Math.sign(g.progress)]
-  if (Math.abs(g.progress) * viewport.value.clientWidth < 40 || !workspace) {
+  if (Math.abs(g.progress) < switchAt || !workspace) {
     gesture.value = null
     return
   }
@@ -94,7 +98,7 @@ function wheel(event) {
   const g = gesture.value,
     min = g.index > 0 || props.openSettings ? -1 : 0,
     max = g.index < props.items.length - 1 || props.createWorkspace ? 1 : 0
-  g.progress = Math.max(min, Math.min(max, g.progress + delta / el.clientWidth))
+  g.progress = Math.max(min, Math.min(max, g.progress + (delta * panResistance) / el.clientWidth))
   if (Math.abs(g.progress) === 1) finishGesture()
 }
 function routeWheel(event) {

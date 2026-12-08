@@ -219,3 +219,19 @@ func TestBrowserCLIWorksWithEveryAgent(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowserLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "page.html")
+	if err := os.WriteFile(page, []byte("<p>Hi</p>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := BrowserLocalFile(browserFileAddress(page)); err != nil || path != page {
+		t.Fatalf("path = %q, err = %v", path, err)
+	}
+	for _, address := range []string{browserFileAddress(filepath.Join(dir, "gone.html")), browserFileAddress(filepath.Join(dir, "notes.txt")), "file://host/page.html", "https://example.com"} {
+		if _, err := BrowserLocalFile(address); err == nil {
+			t.Errorf("%s: opened", address)
+		}
+	}
+}

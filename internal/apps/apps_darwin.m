@@ -29,3 +29,12 @@ void *orchestraApplicationIcon(const char *path, int size, int *length) {
   return bytes;
  }
 }
+
+// Returns the location of the app that opens web pages, the user's default browser, or NULL.
+char *orchestraDefaultBrowserPath(void) {
+ @autoreleasepool {
+  NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:[NSURL URLWithString:@"https://example.com"]];
+  if (!app.path.length) return NULL;
+  return strdup(app.fileSystemRepresentation);
+ }
+}

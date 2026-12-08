@@ -163,6 +163,34 @@ func (b *Bot) SetRoutinePaused(id string, paused bool) (BotState, error) {
 	return b.changedLocked()
 }
 
+// UpdateRoutine changes a scheduled task's title, prompt and interval for the user. A new
+// interval keeps the next run unless that is further away than one new interval from now; a
+// task that runs once keeps its time.
+func (b *Bot) UpdateRoutine(id, title, prompt string, every int) (BotState, error) {
+	title, prompt = strings.TrimSpace(title), strings.TrimSpace(prompt)
+	switch {
+	case prompt == "" || len(prompt) > maxBotMessageSize:
+		return BotState{}, errors.New("Describe what the task does.")
+	case every < 0 || every > maxRoutineMinutes:
+		return BotState{}, fmt.Errorf("Repeat from every 1 to %d minutes.", maxRoutineMinutes)
+	}
+	if title == "" {
+		title = prompt
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := slices.IndexFunc(b.data.Routines, func(r BotRoutine) bool { return r.ID == id })
+	if i < 0 {
+		return BotState{}, errors.New("This scheduled task no longer exists.")
+	}
+	r := &b.data.Routines[i]
+	if every > 0 && every != r.Every {
+		r.Next = min(r.Next, time.Now().Add(time.Duration(every)*time.Minute).UnixMilli())
+	}
+	r.Title, r.Prompt, r.Every = strings.Trim(truncateLabel(title), "“”"), prompt, every
+	return b.changedLocked()
+}
+
 // CancelRoutine removes a scheduled task, for the user or the bot.
 func (b *Bot) CancelRoutine(id string) (BotState, error) {
 	b.mu.Lock()

@@ -192,7 +192,7 @@ func (b *Bot) callTool(ctx context.Context, raw json.RawMessage) map[string]any 
 	case "journal", "read_journal", "search_journal":
 		return b.callJournalTool(params.Name, params.Arguments)
 	case botApproveTool:
-		return b.approve(params.Arguments)
+		return b.approve(ctx, params.Arguments)
 	case botToolName:
 		command := strings.TrimSpace(a.Command)
 		if command == "" || len(command) > maxBotMessageSize {

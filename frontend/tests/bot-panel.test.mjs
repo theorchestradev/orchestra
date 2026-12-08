@@ -84,6 +84,7 @@ test('bot view pages the conversation and toggles the details panel', async () =
         } : method === 'BotMessagesBefore' ? [message('older')] : [] }`,
       )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
+      .replace(/import Modal from ['"]\.\/Modal.vue['"]/, 'const Modal = { render: () => null }')
       .replace(/import \{ Renderer \} from ['"]@openuidev\/vue-lang['"]/, 'const Renderer = { render: () => null }')
       .replace(
         /import \{ actionMessage, botLibrary, setBotLinkOpener, splitReply \} from ['"]\.\.\/shared\/botUI['"]/,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { JSDOM } from 'jsdom'
 import {
   changedSlide,
   clampDeckRail,
@@ -7,7 +8,9 @@ import {
   deckSlides,
   fontLabel,
   hexColor,
+  slideComment,
   slideScale,
+  slideSelector,
   slideTranslation,
 } from '../src/shared/deck.js'
 
@@ -57,4 +60,26 @@ test('moved text keeps its translate in slide pixels', () => {
   assert.deepEqual(slideTranslation({ style: { translate: '' } }), [0, 0])
   assert.deepEqual(slideTranslation({ style: { translate: '12px' } }), [12, 0])
   assert.deepEqual(slideTranslation({ style: { translate: '-30px 45.5px' } }), [-30, 45.5])
+})
+
+test('slide selectors stop at an id and number repeated tags', () => {
+  const { document } = new JSDOM(
+    '<section class="hero dark wide"><h1>Title</h1><p>One</p><p class="lead">Two</p></section><div id="end"><span>x</span></div>',
+  ).window
+  assert.equal(slideSelector(document.querySelector('h1')), 'section.hero.dark > h1')
+  assert.equal(slideSelector(document.querySelector('.lead')), 'section.hero.dark > p.lead:nth-of-type(2)')
+  assert.equal(slideSelector(document.querySelector('#end span')), '#end > span')
+})
+
+test('slide comments name the file, the element and its text on one line', () => {
+  assert.equal(
+    slideComment({ path: 'deck/01-title.html', selector: 'h1', text: '  Our\n results ', note: 'Make it\nshorter ' }),
+    'In the slide deck/01-title.html, element `h1` ("Our results"): Make it shorter',
+  )
+  const long = slideComment({ path: 'a.html', selector: 'p', text: 'x'.repeat(80), note: 'Cut' })
+  assert.match(long, /\("x{59}…"\): Cut$/)
+  assert.equal(
+    slideComment({ path: 'a.html', selector: 'img', text: '', note: 'Bigger' }),
+    'In the slide a.html, element `img`: Bigger',
+  )
 })

@@ -8,13 +8,16 @@ import {
   botMessageVisible,
   botStatus,
   computerLabel,
+  repeatUnits,
   routineProgress,
+  routineRepeat,
   routineSchedule,
   screenKey,
   screenPoint,
   stepStatus,
 } from '../shared/bot'
 import Icon from './Icon.vue'
+import Modal from './Modal.vue'
 import { Renderer } from '@openuidev/vue-lang'
 import { actionMessage, botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
 
@@ -258,6 +261,43 @@ const clock = setInterval(() => (now.value = Date.now()), 20_000)
 const routines = computed(() => [...(bot.value?.routines || [])].sort((a, b) => a.next - b.next))
 const toggleRoutine = (r) => run(() => call('SetBotRoutinePaused', r.id, !r.paused))
 const cancelRoutine = (r) => run(() => call('CancelBotRoutine', r.id))
+// A connector call that changes something waits in the reply until the user answers it.
+const answering = ref(false)
+async function answerApproval(step, allow) {
+  answering.value = true
+  try {
+    await run(() => call('AnswerBotApproval', step.approval, allow))
+  } finally {
+    answering.value = false
+  }
+}
+// Clicking a routine opens it in a dialog to read and change its title, prompt and repeat.
+const editingRoutine = ref(null),
+  routineForm = ref(null)
+function editRoutine(r) {
+  editingRoutine.value = r
+  routineForm.value = { title: r.title, prompt: r.prompt, ...routineRepeat(r.every) }
+}
+const routineEvery = computed(() => {
+  const f = routineForm.value
+  return f.once ? 0 : Math.round(Number(f.count)) * f.unit
+})
+const routineValid = computed(
+  () =>
+    routineForm.value?.prompt.trim() &&
+    (routineForm.value.once || (Number(routineForm.value.count) >= 1 && routineEvery.value <= 7 * 24 * 60)),
+)
+async function saveRoutine() {
+  const r = editingRoutine.value,
+    f = routineForm.value
+  if (!routineValid.value || busy.value) return
+  if (await run(() => call('UpdateBotRoutine', r.id, f.title, f.prompt, routineEvery.value)))
+    editingRoutine.value = null
+}
+// A routine the bot cancels or runs for the last time closes its dialog.
+watch(routines, (list) => {
+  if (editingRoutine.value && !list.some((r) => r.id === editingRoutine.value.id)) editingRoutine.value = null
+})
 // The panel shows a small, slow-refreshing view of the desktop while it runs.
 const thumb = ref('')
 let thumbTimer = 0
@@ -370,15 +410,41 @@ onBeforeUnmount(() => {
             >
               <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="11" />{{ m.routine }}</p>
               <div v-if="m.steps?.length" class="bot-steps">
-                <details v-for="(step, i) in m.steps" :key="i" class="bot-step">
-                  <summary>
-                    <Icon name="terminal" :size="12" /><code>{{ step.command }}</code
-                    ><span class="bot-step-status" :class="{ failed: step.error || step.exit }">{{
-                      stepStatus(step)
-                    }}</span>
-                  </summary>
-                  <pre v-if="step.error || step.output">{{ [step.error, step.output].filter(Boolean).join('\n') }}</pre>
-                </details>
+                <template v-for="(step, i) in m.steps" :key="i">
+                  <div
+                    v-if="step.approval"
+                    class="bot-approval"
+                    role="group"
+                    :aria-label="`${bot.name} asks to use ${step.command}`"
+                  >
+                    <p class="bot-approval-title">
+                      <Icon name="exclamationmark.triangle" :size="13" /><span
+                        >{{ bot.name }} wants to use <code>{{ step.command }}</code></span
+                      >
+                    </p>
+                    <p class="muted caption">It changes something in your account. Check the details first.</p>
+                    <pre v-if="step.input">{{ step.input }}</pre>
+                    <div class="bot-approval-actions">
+                      <button class="standard-button" :disabled="answering" @click="answerApproval(step, false)">
+                        Deny
+                      </button>
+                      <button class="standard-button primary" :disabled="answering" @click="answerApproval(step, true)">
+                        Allow
+                      </button>
+                    </div>
+                  </div>
+                  <details v-else class="bot-step">
+                    <summary>
+                      <Icon name="terminal" :size="12" /><code>{{ step.command }}</code
+                      ><span class="bot-step-status" :class="{ failed: step.error || step.exit }">{{
+                        stepStatus(step)
+                      }}</span>
+                    </summary>
+                    <pre v-if="step.error || step.output || step.input">{{
+                      [step.error, step.output, step.input].filter(Boolean).join('\n')
+                    }}</pre>
+                  </details>
+                </template>
               </div>
               <template v-if="m.text">
                 <template v-for="(part, i) in replyParts(m)" :key="i">
@@ -566,11 +632,13 @@ onBeforeUnmount(() => {
               :class="{ off: r.paused }"
               :style="{ '--progress': routineProgress(r, now) }"
             >
-              <Icon name="clock" :size="15" />
-              <div class="bot-card-text">
-                <span class="truncate" :title="r.prompt">{{ r.title }}</span>
-                <small class="truncate muted">{{ routineSchedule(r, now) }}</small>
-              </div>
+              <button class="bot-routine-open" :aria-label="`Edit ${r.title}`" @click="editRoutine(r)">
+                <Icon name="clock" :size="15" />
+                <span class="bot-card-text">
+                  <span class="truncate" :title="r.prompt">{{ r.title }}</span>
+                  <small class="truncate muted">{{ routineSchedule(r, now) }}</small>
+                </span>
+              </button>
               <button
                 class="icon-button bot-routine-cancel"
                 :aria-label="`Cancel ${r.title}`"
@@ -639,6 +707,54 @@ onBeforeUnmount(() => {
         </details>
       </div>
     </aside>
+    <Teleport to=".app-shell">
+      <Modal v-if="editingRoutine" label="Edit Routine" @close="!busy && (editingRoutine = null)"
+        ><form class="rename-dialog bot-routine-dialog" @submit.prevent="saveRoutine">
+          <h2>Edit Routine</h2>
+          <label
+            >Title<input v-model="routineForm.title" maxlength="200" :placeholder="routineForm.prompt.slice(0, 60)"
+          /></label>
+          <label
+            >Prompt<textarea
+              v-model="routineForm.prompt"
+              rows="7"
+              placeholder="What should the bot do when it runs?"
+              autofocus
+            />
+          </label>
+          <fieldset class="bot-routine-repeat">
+            <legend>Repeat</legend>
+            <span class="theme-select"
+              ><select
+                :value="routineForm.once ? 'once' : 'every'"
+                aria-label="Repeat"
+                @change="routineForm.once = $event.target.value === 'once'"
+              >
+                <option value="once">Once</option>
+                <option value="every">Every</option></select
+              ><Icon name="chevron.up.chevron.down" :size="10"
+            /></span>
+            <template v-if="!routineForm.once"
+              ><input v-model="routineForm.count" type="number" min="1" aria-label="Interval" /><span
+                class="theme-select"
+                ><select v-model.number="routineForm.unit" aria-label="Interval unit">
+                  <option v-for="[minutes, label] in repeatUnits" :key="minutes" :value="minutes">
+                    {{ label }}
+                  </option></select
+                ><Icon name="chevron.up.chevron.down" :size="10" /></span
+            ></template>
+          </fieldset>
+          <p class="muted caption">
+            {{ routineSchedule(editingRoutine, now) }}. Changing the interval can bring the next run closer.
+          </p>
+          <p v-if="error" class="error" role="alert">{{ error }}</p>
+          <footer>
+            <button type="button" class="standard-button" :disabled="busy" @click="editingRoutine = null">Cancel</button
+            ><button type="submit" class="standard-button primary" :disabled="busy || !routineValid">Save</button>
+          </footer>
+        </form></Modal
+      >
+    </Teleport>
   </section>
 </template>
 
@@ -1209,10 +1325,6 @@ onBeforeUnmount(() => {
   align-items: center;
   overflow: hidden;
 }
-.bot-routine-card > .symbol {
-  flex-shrink: 0;
-  color: var(--bot-color, var(--accent));
-}
 .bot-routine-card::after {
   content: '';
   position: absolute;
@@ -1224,13 +1336,78 @@ onBeforeUnmount(() => {
   opacity: 0.6;
   transition: width 1s linear;
 }
-.bot-routine-card.off > .symbol,
+.bot-routine-card.off .bot-routine-open > .symbol,
 .bot-routine-card.off .bot-card-text span {
   color: var(--muted);
 }
 .bot-routine-cancel {
   opacity: 0;
 }
+.bot-routine-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+.bot-routine-open > .symbol {
+  flex-shrink: 0;
+  color: var(--bot-color, var(--accent));
+}
+.bot-routine-open:hover .bot-card-text > span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bot-routine-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bot-routine-dialog {
+  width: min(560px, calc(100vw - 48px));
+}
+.bot-routine-dialog textarea {
+  width: 100%;
+  min-height: 140px;
+  padding: 10px 12px;
+  resize: vertical;
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.bot-routine-repeat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.bot-routine-repeat legend {
+  float: left;
+  margin-right: auto;
+  padding: 0;
+  font-weight: 600;
+}
+.bot-routine-repeat .theme-select {
+  width: 116px;
+}
+.bot-routine-repeat .theme-select select {
+  padding: 0 28px 0 10px;
+  font-weight: 400;
+}
+.bot-routine-repeat input {
+  width: 72px;
+  height: 30px;
+  padding: 0 8px;
+}
+
 .bot-routine-card:hover .bot-routine-cancel,
 .bot-routine-cancel:focus-visible {
   opacity: 1;
@@ -1341,6 +1518,44 @@ onBeforeUnmount(() => {
 .bot-panel-footer .standard-button {
   flex: 1;
   justify-content: center;
+}
+.bot-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--bot-color, var(--accent));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bot-color, var(--accent)) 8%, var(--surface));
+}
+.bot-approval p {
+  margin: 0;
+}
+.bot-approval-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.bot-approval-title > .symbol {
+  flex-shrink: 0;
+  color: var(--bot-color, var(--accent));
+}
+.bot-approval pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--canvas);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bot-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .bot-steps {
   display: flex;

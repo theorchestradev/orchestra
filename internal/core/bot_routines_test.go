@@ -147,3 +147,41 @@ func TestBotPausedRoutinesWait(t *testing.T) {
 		t.Fatal("made up a skipped run")
 	}
 }
+
+func TestBotUpdateRoutine(t *testing.T) {
+	b, _ := testBot(t, func(_ context.Context, _ string, _ []string, _ string, out io.Writer) error {
+		io.WriteString(out, streamDelta("Done."))
+		return nil
+	})
+	now := time.Now()
+	r, err := b.schedule(now, scheduleInput{Title: "Check", Prompt: "Check mail.", Every: 1440})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A shorter interval brings the next run closer; the title falls back to the prompt.
+	s, err := b.UpdateRoutine(r.ID, "  ", "  Check mail and calendar. ", 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := s.Routines[0]
+	if got.Title != "Check mail and calendar." || got.Prompt != "Check mail and calendar." || got.Every != 60 {
+		t.Fatalf("routine = %+v", got)
+	}
+	if next := time.UnixMilli(got.Next); next.After(time.Now().Add(time.Hour)) || next.Before(now) {
+		t.Fatalf("next = %v", next)
+	}
+	// A longer interval keeps the next run.
+	s, err = b.UpdateRoutine(r.ID, "Check", "Check mail.", 120)
+	if err != nil || s.Routines[0].Next != got.Next {
+		t.Fatalf("routine = %+v, err = %v", s.Routines[0], err)
+	}
+	if _, err := b.UpdateRoutine(r.ID, "Check", " ", 60); err == nil {
+		t.Fatal("accepted an empty prompt")
+	}
+	if _, err := b.UpdateRoutine(r.ID, "Check", "Check.", maxRoutineMinutes+1); err == nil {
+		t.Fatal("accepted a long interval")
+	}
+	if _, err := b.UpdateRoutine("missing", "Check", "Check.", 60); err == nil {
+		t.Fatal("updated a missing routine")
+	}
+}

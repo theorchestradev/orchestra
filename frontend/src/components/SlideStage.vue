@@ -7,6 +7,7 @@ import {
   slideFonts,
   slideHeight,
   slidePath,
+  slideSelector,
   slideText,
   slideTranslation,
   slideWidth,
@@ -17,7 +18,7 @@ import Icon from './Icon.vue'
 // text, Shift-Enter adds a line and Escape restores it. Delete removes the selection and Command-Z
 // undoes the editor's changes. Each change is saved as the slide's source.
 const props = defineProps({ slide: Object, scale: Number })
-const emit = defineEmits(['save', 'error'])
+const emit = defineEmits(['save', 'error', 'comment'])
 const frame = ref(null),
   hovered = shallowRef(null),
   selection = shallowRef(null),
@@ -62,6 +63,7 @@ function removeSelection() {
 function clear() {
   hovered.value = selection.value = null
   editing.value = false
+  closeComment()
 }
 const doc = () => frame.value?.contentDocument
 function box(el) {
@@ -95,13 +97,33 @@ const style = computed(() => {
   layout.value
   const el = selection.value?.el
   if (!el?.isConnected) return null
-  const computed = el.ownerDocument.defaultView.getComputedStyle(el)
+  const computed = el.ownerDocument.defaultView.getComputedStyle(el),
+    size = parseFloat(computed.fontSize),
+    [x, y] = slideTranslation(el)
   return {
+    tag: el.localName,
     font: fontLabel(computed.fontFamily),
     color: hexColor(computed.color),
     bold: Number(computed.fontWeight) >= 600,
-    size: Math.round(parseFloat(computed.fontSize)),
+    weight: String(Math.round(Number(computed.fontWeight) / 100) * 100),
+    italic: computed.fontStyle === 'italic',
+    size: Math.round(size),
+    lineHeight:
+      computed.lineHeight === 'normal' ? '' : Math.round((parseFloat(computed.lineHeight) / size) * 100) / 100,
+    letterSpacing: computed.letterSpacing === 'normal' ? 0 : Math.round(parseFloat(computed.letterSpacing) * 10) / 10,
     align: { start: 'left', end: 'right' }[computed.textAlign] || computed.textAlign,
+    // A transparent background has no color of its own to show.
+    background: /^rgba\(.*,\s*0\)$|^transparent$/.test(computed.backgroundColor)
+      ? ''
+      : hexColor(computed.backgroundColor),
+    opacity: Math.round(parseFloat(computed.opacity) * 100),
+    radius: Math.round(parseFloat(computed.borderTopLeftRadius) || 0),
+    padding: Math.round(parseFloat(computed.paddingTop) || 0),
+    width: Math.round(parseFloat(computed.width) || 0),
+    x: Math.round(x),
+    y: Math.round(y),
+    // Only plain text can be edited as text; markup inside is edited on the slide.
+    text: el.children.length ? null : el.textContent,
   }
 })
 const fonts = computed(() =>
@@ -112,6 +134,7 @@ const fonts = computed(() =>
 function select(el) {
   if (selection.value?.el === el) return
   finishEditing(true)
+  closeComment()
   hovered.value = null
   selection.value?.el.removeAttribute('data-orchestra-selected')
   el?.setAttribute('data-orchestra-selected', '')
@@ -190,6 +213,61 @@ function setStyle(property, value, keep = true) {
   el.style[property] = value
   layout.value++
   if (keep) save()
+}
+function setText(text) {
+  const el = selection.value?.el
+  if (!el || el.textContent === text) return
+  finishEditing(true)
+  el.textContent = text
+  save()
+}
+function moveTo(x, y) {
+  const el = selection.value?.el
+  if (!el) return
+  finishEditing(true)
+  move(el, x, y)
+  save()
+}
+// A comment asks the agent to change the selection; it goes to the session's prompt unsent.
+const commenting = ref(false),
+  note = ref(''),
+  noteField = ref(null)
+const commentStyle = computed(() => {
+  const b = selectionBox.value
+  if (!b) return null
+  const width = slideWidth * props.scale,
+    above = b.top - 140 >= -16
+  return {
+    left: Math.max(170, Math.min(width - 170, b.left + b.width / 2)) + 'px',
+    top: (above ? b.top - 12 : b.top + b.height + 12) + 'px',
+    transform: above ? 'translate(-50%, -100%)' : 'translateX(-50%)',
+  }
+})
+function openComment() {
+  if (!selection.value) return
+  finishEditing(true)
+  commenting.value = true
+  nextTick(() => noteField.value?.focus())
+}
+function closeComment() {
+  commenting.value = false
+  note.value = ''
+}
+function sendComment() {
+  const el = selection.value?.el
+  if (!el?.isConnected || !note.value.trim()) return
+  emit('comment', { selector: slideSelector(el), text: el.textContent, note: note.value })
+  closeComment()
+}
+function commentKeys(event) {
+  if (event.key === 'Escape') {
+    event.stopPropagation()
+    closeComment()
+    frame.value?.focus()
+  } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    sendComment()
+  }
 }
 const alignments = ['left', 'center', 'right']
 function nextAlignment() {
@@ -292,7 +370,8 @@ watch(
   () => nextTick(() => layout.value++),
 )
 onBeforeUnmount(() => finishEditing(true))
-defineExpose({ deselect: () => select(null) })
+// The deck's Properties panel reads the selection's style and edits it through these.
+defineExpose({ deselect: () => select(null), style, fonts, setStyle, setText, moveTo, openComment })
 </script>
 <template>
   <div class="slide-stage" :style="{ width: slideWidth * scale + 'px', height: slideHeight * scale + 'px' }">
@@ -317,8 +396,35 @@ defineExpose({ deselect: () => select(null) })
         @pointerdown.prevent.stop="resize($event, corner)"
       />
     </div>
+    <form
+      v-if="commenting && commentStyle"
+      class="slide-comment"
+      :style="commentStyle"
+      aria-label="Comment on this element"
+      @submit.prevent="sendComment"
+      @keydown="commentKeys"
+    >
+      <textarea
+        ref="noteField"
+        v-model="note"
+        rows="3"
+        aria-label="Comment"
+        placeholder="What should the agent change here?"
+      />
+      <div class="slide-comment-actions">
+        <button type="button" class="standard-button" @click="closeComment">Cancel</button>
+        <button
+          type="submit"
+          class="standard-button primary"
+          :disabled="!note.trim()"
+          title="Add this comment to the session's prompt without sending it"
+        >
+          Add to Prompt
+        </button>
+      </div>
+    </form>
     <div
-      v-if="style && toolbarStyle"
+      v-else-if="style && toolbarStyle"
       class="slide-toolbar"
       role="toolbar"
       aria-label="Text formatting"
@@ -371,6 +477,14 @@ defineExpose({ deselect: () => select(null) })
         @click="nextAlignment"
       >
         <Icon :name="'text.align' + (alignments.includes(style.align) ? style.align : 'left')" :size="14" />
+      </button>
+      <button
+        class="icon-button"
+        aria-label="Comment"
+        title="Comment: ask the agent to change this element"
+        @click="openComment"
+      >
+        <Icon name="text.bubble" :size="14" />
       </button>
       <button class="icon-button" aria-label="Delete" title="Delete (⌫)" @click="removeSelection">
         <Icon name="trash" :size="14" />

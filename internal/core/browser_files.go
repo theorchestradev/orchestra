@@ -37,6 +37,18 @@ func browserFilePath(address string) (string, bool) {
 	return path, ext == ".html" || ext == ".htm"
 }
 
+// BrowserLocalFile returns the HTML file a browser's file:// address names, when it exists.
+func BrowserLocalFile(address string) (string, error) {
+	path, ok := browserFilePath(address)
+	if !ok {
+		return "", errors.New("Only web pages and local HTML files can be opened.")
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("This HTML file no longer exists.")
+	}
+	return path, nil
+}
+
 func browserFileAddress(path string) string {
 	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }

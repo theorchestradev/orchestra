@@ -1128,6 +1128,20 @@ func (a *App) SetBotRoutinePaused(id string, paused bool) (core.BotState, error)
 	}
 	return a.bot.SetRoutinePaused(id, paused)
 }
+func (a *App) UpdateBotRoutine(id, title, prompt string, every int) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.UpdateRoutine(id, title, prompt, every)
+}
+
+// AnswerBotApproval allows or denies a connector call the bot is waiting on.
+func (a *App) AnswerBotApproval(id string, allow bool) error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	return a.bot.AnswerApproval(id, allow)
+}
 func (a *App) CancelBotRoutine(id string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
@@ -1329,10 +1343,18 @@ func (a *App) OpenExportedFile(path string, reveal bool) error {
 // addresses containing characters such as parentheses or semicolons.
 func (a *App) OpenURL(raw string) error {
 	u, err := url.Parse(raw)
+	// The built-in browser shows local HTML files by their file:// address.
+	if err == nil && u.Scheme == "file" {
+		path, err := core.BrowserLocalFile(raw)
+		if err != nil {
+			return err
+		}
+		return apps.OpenInBrowser(path)
+	}
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return errors.New("Only http and https addresses can be opened.")
 	}
-	return apps.OpenFile(u.String(), false)
+	return apps.OpenInBrowser(u.String())
 }
 
 // WriteDeckSlide saves a slide whose text the user edited in the deck view.

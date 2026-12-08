@@ -6,6 +6,7 @@ package apps
 #cgo LDFLAGS: -framework AppKit -framework Foundation
 #include <stdlib.h>
 char *orchestraApplicationPath(const char *bundleID);
+char *orchestraDefaultBrowserPath(void);
 void *orchestraApplicationIcon(const char *path, int size, int *length);
 */
 import "C"
@@ -36,6 +37,16 @@ func Installed() []App {
 		}
 	}
 	return result
+}
+
+// defaultBrowser is the location of the user's default web browser, or "".
+func defaultBrowser() string {
+	location := C.orchestraDefaultBrowserPath()
+	if location == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(location))
+	return C.GoString(location)
 }
 
 // resolve returns the first of the app's bundle identifiers that is installed, and its location.

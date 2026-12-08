@@ -11,15 +11,17 @@ import {
   maxDeckSplit,
   minDeckRail,
   minDeckSplit,
+  slideComment,
   slideScale,
 } from '../shared/deck.js'
 import { sidebarDragLayout } from '../shared/sidebarDrag'
 import ExportButton from './ExportButton.vue'
 import Icon from './Icon.vue'
+import SlideProperties from './SlideProperties.vue'
 import SlideStage from './SlideStage.vue'
 // split is the terminal's share of the row; the deck takes the rest.
 const props = defineProps({ session: Object, visible: Boolean, split: Number, railWidth: Number, railHidden: Boolean })
-const emit = defineEmits(['resize', 'resized', 'error'])
+const emit = defineEmits(['resize', 'resized', 'error', 'comment'])
 const slides = ref([]),
   selected = ref(0),
   error = ref(''),
@@ -31,12 +33,18 @@ const slides = ref([]),
   // The slide the agent changed last, pulsing right after the change.
   pulse = ref(''),
   // Maximized, the deck fills the row and the conversation beside it is hidden.
-  maximized = ref(false)
+  maximized = ref(false),
+  // The Properties panel floats on the right of the stage with the selected element's style.
+  propertiesOpen = ref(false)
 const current = computed(() => slides.value[Math.min(selected.value, slides.value.length - 1)])
 // DECK.md asks the agent to create a slide's file empty before writing it, so it shows as a placeholder.
 const writing = (slide) => !slide.message && !slide.content.trim()
 // SlideStage edits the stage's slide in place and hands back each new source to save.
 const slideStage = ref(null)
+// A comment names the slide and the element, and goes to the session's prompt unsent.
+function comment(slide, { selector, text, note }) {
+  emit('comment', slideComment({ path: slide.path, selector, text, note }))
+}
 async function saveEdit(slide, content) {
   try {
     // Show the edit right away, and keep an earlier read of the folder from undoing it.
@@ -388,6 +396,16 @@ onBeforeUnmount(() => {
       />
       <button
         class="icon-button float-button"
+        :class="{ active: propertiesOpen }"
+        aria-label="Properties"
+        :aria-pressed="propertiesOpen"
+        title="Show the selected element's properties"
+        @click="propertiesOpen = !propertiesOpen"
+      >
+        <Icon name="slider.horizontal.3" :size="14" />
+      </button>
+      <button
+        class="icon-button float-button"
         :aria-label="maximized ? 'Restore Slides' : 'Maximize Slides'"
         :aria-pressed="maximized"
         :title="maximized ? 'Restore slides and show the conversation' : 'Maximize slides and hide the conversation'"
@@ -541,8 +559,10 @@ onBeforeUnmount(() => {
           :scale="scale"
           @save="saveEdit(current, $event)"
           @error="emit('error', $event)"
+          @comment="comment(current, $event)"
         />
       </div>
+      <SlideProperties v-if="propertiesOpen" :editor="slideStage" @close="propertiesOpen = false" />
     </div>
     <Teleport v-if="presenting" to="body">
       <div

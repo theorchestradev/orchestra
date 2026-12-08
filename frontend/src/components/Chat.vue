@@ -170,6 +170,16 @@ async function pasteImages(event) {
   }
   if (paths.length) attach(paths)
 }
+// A slide comment joins the draft on its own line; the user reviews and sends it.
+function insert(text) {
+  draft.value = draft.value.trim() ? draft.value.trimEnd() + '\n' + text : text
+  nextTick(() => {
+    grow()
+    composer.value?.focus()
+  })
+  return true
+}
+defineExpose({ insert })
 function detach(path) {
   attachments.value = attachments.value.filter((item) => item !== path)
   composer.value?.focus()

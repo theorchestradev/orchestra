@@ -1103,7 +1103,7 @@ function openExternally(url) {
   menu.value = null
   if (!url) return
   if (preview) window.open(url, '_blank', 'noopener,noreferrer')
-  else call('OpenURL', url)
+  else call('OpenURL', url).catch((e) => (error.value = String(e)))
 }
 function onBrowserEvent(e) {
   if (e.kind === 'popup') {
@@ -1504,6 +1504,18 @@ async function openIn(sess, app) {
   } catch (e) {
     error.value = String(e)
   }
+}
+// Each session's chat or terminal, so a slide comment can go to its prompt.
+const promptViews = {}
+function promptView(sess, view) {
+  if (view) promptViews[sess.id] = view
+  else delete promptViews[sess.id]
+}
+// A chat keeps the comment in its draft; a terminal prompt needs the running agent.
+function addToPrompt(sess, text) {
+  const view = promptViews[sess.id]
+  if (!view || (sess.interfaceMode !== 'chat' && !sess.running) || !view.insert(text))
+    error.value = 'Start the session to add the comment to its prompt.'
 }
 function copyPath(p, sess) {
   menu.value = null
@@ -2262,6 +2274,7 @@ onBeforeUnmount(() => {
                     @error="error = $event"
                     @key="lastKey[sess.id] = Date.now()"
                     @model="changeModel(sess, $event)"
+                    :ref="(view) => promptView(sess, view)"
                   /><TerminalView
                     v-else
                     :key="sess.id + '-' + (terminalVersions[sess.id] || 0)"
@@ -2271,6 +2284,7 @@ onBeforeUnmount(() => {
                     :visible="modal !== 'settings' && workspace?.id === p.id && currentDestination === sess.id"
                     @error="error = $event"
                     @key="lastKey[sess.id] = Date.now()"
+                    :ref="(view) => promptView(sess, view)"
                   />
                 </div>
                 <DocView
@@ -2293,6 +2307,7 @@ onBeforeUnmount(() => {
                   @resize="Object.assign(appState.preferences, $event)"
                   @resized="changePreferences({ ...preferences })"
                   @error="error = $event"
+                  @comment="addToPrompt(sess, $event)"
                 />
               </div></section></template
         ></template>

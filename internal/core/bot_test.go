@@ -25,14 +25,24 @@ import (
 type botEvents struct {
 	mu     sync.Mutex
 	deltas []string
+	states []BotState
 }
 
 func (e *botEvents) emit(event string, data any) {
-	if event == "bot-delta" {
-		e.mu.Lock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch event {
+	case "bot-delta":
 		e.deltas = append(e.deltas, data.(map[string]string)["delta"])
-		e.mu.Unlock()
+	case "bot":
+		e.states = append(e.states, data.(BotState))
 	}
+}
+
+func (e *botEvents) all() []BotState {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.states)
 }
 
 func (e *botEvents) count() int {

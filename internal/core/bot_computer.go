@@ -34,6 +34,10 @@ type BotStep struct {
 	Exit    int    `json:"exit"`
 	Error   string `json:"error,omitempty"`
 	Running bool   `json:"running,omitempty"`
+	// Approval is set while a connector call that changes something waits for the user to
+	// allow or deny it, and Input holds that call's arguments for them to check.
+	Approval string `json:"approval,omitempty"`
+	Input    string `json:"input,omitempty"`
 }
 
 type botComputer interface {

@@ -9,6 +9,7 @@ import {
   computerLabel,
   journalDayLabel,
   routineProgress,
+  routineRepeat,
   routineSchedule,
   stepStatus,
 } from '../src/shared/bot.js'
@@ -34,6 +35,10 @@ test('bot status names the current state', () => {
   assert.equal(botStatus({ paused: true, replying: 'x' }), 'Paused')
   assert.equal(botStatus({ replying: 'x' }), 'Replying…')
   assert.equal(botStatus({}), 'Ready')
+  assert.equal(
+    botStatus({ replying: 'x', messages: [{ id: 'x', steps: [{ approval: 'a' }] }] }),
+    'Waiting for your approval…',
+  )
   assert.equal(botStatus({ replying: 'x', messages: [{ id: 'x', routine: 'Check' }] }), 'Working on a scheduled task…')
 })
 
@@ -42,6 +47,10 @@ test('computer and command labels', () => {
   assert.equal(computerLabel({ status: 'preparing' }), 'Preparing…')
   assert.equal(computerLabel({ status: 'running' }), 'Running')
   assert.equal(stepStatus({ running: true }), 'Running…')
+  assert.equal(stepStatus({ running: true, approval: 'a' }), 'Waiting for you')
+  assert.equal(stepStatus({ error: 'Denied by you.' }), 'Denied')
+  assert.equal(stepStatus({ error: 'Not allowed in a scheduled task.' }), 'Not allowed')
+  assert.equal(stepStatus({ output: 'Allowed by you.', exit: 0 }), 'Allowed')
   assert.equal(stepStatus({ error: 'Timed out.', exit: -1 }), 'Failed')
   assert.equal(stepStatus({ exit: 2 }), 'Exit 2')
   assert.equal(stepStatus({ exit: 0 }), '')
@@ -113,4 +122,11 @@ test('journal days read as today, yesterday or a date', () => {
   assert.equal(journalDayLabel('2026-03-03', now), 'Yesterday')
   assert.match(journalDayLabel('2026-03-01', now), /^\S+ Mar 1$/)
   assert.match(journalDayLabel('2025-12-30', now), /Dec 30, 2025$/)
+})
+
+test('routine repeat splits minutes into the largest whole unit', () => {
+  assert.deepEqual(routineRepeat(0), { once: true, count: 1, unit: 1440 })
+  assert.deepEqual(routineRepeat(2880), { once: false, count: 2, unit: 1440 })
+  assert.deepEqual(routineRepeat(360), { once: false, count: 6, unit: 60 })
+  assert.deepEqual(routineRepeat(45), { once: false, count: 45, unit: 1 })
 })

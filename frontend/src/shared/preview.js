@@ -785,6 +785,22 @@ export const backend = {
     bot.memory = bot.memory.filter((m) => m.id !== id)
     return botChanged()
   },
+  UpdateBotRoutine: (id, title, prompt, every) => {
+    const routine = bot.routines.find((r) => r.id === id)
+    if (routine) Object.assign(routine, { title: title.trim() || prompt.trim(), prompt: prompt.trim(), every })
+    return botChanged()
+  },
+  AnswerBotApproval: (id, allow) => {
+    for (const m of bot.messages)
+      for (const step of m.steps || [])
+        if (step.approval === id)
+          Object.assign(step, {
+            approval: '',
+            running: false,
+            ...(allow ? { output: 'Allowed by you.' } : { error: 'Denied by you.' }),
+          })
+    botChanged()
+  },
   CancelBotRoutine: (id) => {
     bot.routines = bot.routines.filter((r) => r.id !== id)
     return botChanged()

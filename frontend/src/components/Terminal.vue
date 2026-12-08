@@ -38,6 +38,14 @@ function drop(x, y, paths) {
   terminal?.paste(shellPaths(paths))
   terminal?.focus()
 }
+// A slide comment is typed at the prompt like a paste; the user reviews and sends it.
+function insert(text) {
+  if (!alive || !terminal) return false
+  terminal.paste(text + ' ')
+  terminal.focus()
+  return true
+}
+defineExpose({ insert })
 function pad() {
   terminal.element.style.padding = `${props.preferences.terminalPaddingY}px ${props.preferences.terminalPaddingX}px`
 }

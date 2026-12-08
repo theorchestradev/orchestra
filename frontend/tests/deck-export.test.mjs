@@ -45,7 +45,8 @@ test('deck exports show pending, saved actions, cancellation and retry for both 
       compile('DeckView')
         .replace(/import \{ call \} from [^\n]+/, 'const call = globalThis.deckExportCall')
         .replace("'./ExportButton.vue'", "'./ExportButton.mjs'")
-        .replace(/import SlideStage from [^\n]+/, 'const SlideStage = { render: () => null }'),
+        .replace(/import SlideStage from [^\n]+/, 'const SlideStage = { render: () => null }')
+        .replace(/import SlideProperties from [^\n]+/, 'const SlideProperties = { render: () => null }'),
     )
     const { default: DeckView } = await import(pathToFileURL(dir + '/DeckView.mjs').href)
     const { createApp } = await import('vue')

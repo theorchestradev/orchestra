@@ -354,8 +354,9 @@ onBeforeUnmount(() => stop?.())
             </div>
           </label>
           <p class="muted caption bot-connectors-intro">
-            Let the bot read the connectors you use with Claude, such as Gmail or Google Calendar. It can only search,
-            list and read: tools that send, create, change or delete are refused. Each one it uses appears in its reply.
+            Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists and
+            reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to allow that
+            call, and scheduled tasks can only read. Each one it uses appears in its reply.
           </p>
           <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
           <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
@@ -373,7 +374,7 @@ onBeforeUnmount(() => stop?.())
               :class="{ on: bot.connectors?.includes(c.name) }"
               role="switch"
               :aria-checked="!!bot.connectors?.includes(c.name)"
-              :aria-label="`Let the bot read ${connectorLabel(c.name)}`"
+              :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
               :disabled="c.status !== 'connected' && !bot.connectors?.includes(c.name)"
               @click="toggleConnector(c.name)"
             >
