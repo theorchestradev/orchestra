@@ -5076,24 +5076,6 @@ input::placeholder {
   line-height: 1.5;
   user-select: text;
 }
-.sidebar-file-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  border-radius: 6px;
-}
-.sidebar-file-row.selected {
-  background: var(--selection);
-}
-.sidebar-file-row > .sidebar-row {
-  flex: 1;
-  min-width: 0;
-}
-.sidebar-file-row > .icon-button {
-  flex-shrink: 0;
-  margin-right: 6px;
-}
-
 .pr-scroller {
   flex: 1;
   min-height: 0;

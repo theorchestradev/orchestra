@@ -340,7 +340,18 @@ async function selectFile(file) {
   globalView.value = ''
   if (await action('Select', file.workspaceID, file.sessionID)) activeFileID.value = file.id
 }
+function fileMenu(event, file) {
+  event.preventDefault()
+  const rect = event.currentTarget.getBoundingClientRect()
+  menu.value = {
+    kind: 'file',
+    file,
+    x: Math.min(event.clientX ?? rect.left, innerWidth - 230),
+    y: Math.min(event.clientY ?? rect.bottom, innerHeight - 48),
+  }
+}
 function closeFile(file) {
+  if (menu.value?.kind === 'file') menu.value = null
   openedFiles.value = openedFiles.value.filter((item) => item.id !== file.id)
   if (activeFileID.value === file.id) activeFileID.value = ''
   nextTick(() => document.querySelector('.sidebar .session-row.selected')?.focus())
@@ -2000,66 +2011,49 @@ onBeforeUnmount(() => {
                     ></template
                   ></SidebarList
                 >
-                <div
+                <button
                   v-for="[w, b] in sectionBrowsers(p)"
                   :key="b.id"
-                  class="sidebar-file-row browser-row"
+                  class="sidebar-row"
                   :class="{ selected: workspace?.id === w.id && currentDestination === b.id }"
+                  :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
+                  :aria-current="workspace?.id === w.id && currentDestination === b.id ? 'page' : undefined"
+                  @click="select(w, b.id)"
+                  @contextmenu="browserMenu($event, w, b)"
+                  @keydown.shift.f10.prevent="browserMenu($event, w, b)"
                 >
-                  <button
-                    class="sidebar-row"
-                    :class="{ selected: workspace?.id === w.id && currentDestination === b.id }"
-                    :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
-                    :aria-current="workspace?.id === w.id && currentDestination === b.id ? 'page' : undefined"
-                    @click="select(w, b.id)"
-                    @contextmenu="browserMenu($event, w, b)"
-                    @keydown.shift.f10.prevent="browserMenu($event, w, b)"
+                  <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
+                    v-else
+                    name="globe"
+                    :size="15"
+                  /><span class="session-name"
+                    ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
+                    ><small v-if="browserHost(browserURL(b))" class="truncate">{{ browserHost(browserURL(b)) }}</small
+                    ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
                   >
-                    <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
-                      v-else
-                      name="globe"
-                      :size="15"
-                    /><span class="session-name"
-                      ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
-                      ><small v-if="browserHost(browserURL(b))" class="truncate">{{ browserHost(browserURL(b)) }}</small
-                      ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
-                    >
-                  </button>
-                  <button
-                    class="icon-button"
-                    :aria-label="'Close ' + browserLabel(b, browserStates[b.id])"
-                    title="Close Browser"
-                    @click="closeBrowser(b)"
-                  >
-                    <Icon name="xmark" :size="10" />
-                  </button>
-                </div>
-                <div
+                </button>
+                <button
                   v-for="file in openedFiles.filter((file) => p.grouped || file.workspaceID === p.id)"
                   :key="file.id"
-                  class="sidebar-file-row"
+                  class="sidebar-row"
                   :class="{ selected: activeFile?.id === file.id }"
+                  :title="fileDetail(file, fileWorkspace(p, file))"
+                  :aria-current="activeFile?.id === file.id ? 'page' : undefined"
+                  @click="selectFile(file)"
+                  @contextmenu="fileMenu($event, file)"
+                  @keydown.shift.f10.prevent="fileMenu($event, file)"
                 >
-                  <button
-                    class="sidebar-row"
-                    :class="{ selected: activeFile?.id === file.id }"
-                    :title="fileDetail(file, fileWorkspace(p, file))"
-                    :aria-current="activeFile?.id === file.id ? 'page' : undefined"
-                    @click="selectFile(file)"
+                  <Icon name="note.text" :size="15" /><span class="session-name"
+                    ><span class="truncate">{{ file.path.split('/').at(-1) }}</span
+                    ><small class="truncate">{{
+                      worktreeName(fileWorkspace(p, file)?.sessions.find((s) => s.id === file.sessionID)) || file.path
+                    }}</small></span
                   >
-                    <Icon name="note.text" :size="15" /><span class="session-name"
-                      ><span class="truncate">{{ file.path.split('/').at(-1) }}</span
-                      ><small class="truncate">{{
-                        worktreeName(fileWorkspace(p, file)?.sessions.find((s) => s.id === file.sessionID)) || file.path
-                      }}</small></span
-                    >
-                  </button>
-                  <button class="icon-button" :aria-label="'Close ' + file.path" @click="closeFile(file)">
-                    <Icon name="xmark" :size="10" />
-                  </button>
-                </div>
-              </div></section></template
-        ></component>
+                </button>
+              </div>
+            </section></template
+          ></component
+        >
       </div>
       <ArcSpaces
         v-if="preferences.arcMode"
@@ -2426,6 +2420,10 @@ onBeforeUnmount(() => {
         <hr />
         <button role="menuitem" class="destructive" @click="closeBrowser(menu.browser)">
           <Icon name="xmark" :size="14" />Close Browser
+        </button></template
+      ><template v-else-if="menu.kind === 'file'">
+        <button role="menuitem" @click="closeFile(menu.file)">
+          <Icon name="xmark" :size="14" />Close File
         </button></template
       ><template v-else-if="menu.kind === 'workspace'"
         ><button
