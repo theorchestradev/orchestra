@@ -28,7 +28,10 @@ test('bot settings contains memory, journal and access and saves memories', asyn
       )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
       .replaceAll("'../shared/bot'", JSON.stringify(new URL('../src/shared/bot.js', import.meta.url).href))
-      .replaceAll("'../shared/markdown'", JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href)),
+      .replace(
+        /import ChatMarkdown from ['"]\.\/ChatMarkdown.vue['"]/,
+        'const ChatMarkdown = { props: ["text"], render() { return this.text } }',
+      ),
   )
   let app
   try {
@@ -113,7 +116,10 @@ test('bot view pages the conversation and toggles the details panel', async () =
         'const actionMessage = () => {}; const botLibrary = {}; const setBotLinkOpener = () => {}; const splitReply = () => []',
       )
       .replaceAll("'../shared/bot'", JSON.stringify(new URL('../src/shared/bot.js', import.meta.url).href))
-      .replaceAll("'../shared/markdown'", JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href)),
+      .replace(
+        /import ChatMarkdown from ['"]\.\/ChatMarkdown.vue['"]/,
+        'const ChatMarkdown = { props: ["text"], render() { return this.text } }',
+      ),
   )
   let app
   try {

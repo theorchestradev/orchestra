@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { call, openURL } from '../shared/api'
-import { renderChatMarkdown } from '../shared/markdown.js'
+import ChatMarkdown from './ChatMarkdown.vue'
 import { mac, shortcutLabel } from '../shared/platform.js'
 import { fileLanguage, renderCode } from '../shared/syntax.js'
 import { worktreeName } from '../shared/openIn.js'
@@ -13,9 +13,7 @@ const preview = ref(null),
   mode = ref('preview')
 const markdown = computed(() => fileLanguage(props.file.path) === 'markdown')
 // Agent-written files are untrusted, so the preview drops media like Chat does and never loads remote images.
-const rendered = computed(() =>
-  markdown.value && mode.value === 'preview' ? renderChatMarkdown(preview.value?.content || '') : '',
-)
+const rendered = computed(() => markdown.value && mode.value === 'preview' && preview.value?.content)
 const highlighted = computed(() => renderCode(props.file.path, preview.value?.content || 'Empty file.'))
 const lineNumbers = computed(() =>
   Array.from({ length: (preview.value?.content || '').split('\n').length }, (_, index) => index + 1),
@@ -99,6 +97,9 @@ onBeforeUnmount(() => {
     <p v-else-if="preview.message || preview.directory" class="diff-placeholder muted" role="status">
       {{ preview.message || 'This path is now a folder.' }}
     </p>
+    <div v-else-if="preview.image" class="file-markdown-scroll markdown">
+      <img :src="preview.image" :alt="file.path" />
+    </div>
     <div
       v-else-if="rendered"
       class="file-markdown-scroll"
@@ -107,7 +108,7 @@ onBeforeUnmount(() => {
       @click="linkClick"
       @auxclick.prevent
     >
-      <div class="markdown" v-html="rendered" />
+      <ChatMarkdown :text="rendered" :session-id="file.sessionID" />
     </div>
     <div v-else class="file-code-scroll" tabindex="0" :aria-label="file.path">
       <div class="file-line-numbers" aria-hidden="true">

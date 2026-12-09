@@ -16,6 +16,11 @@ func TestSessionFiles(t *testing.T) {
 	writeFixture(t, filepath.Join(p.Repositories[0].Directory, "src", "main.go"), "package main\n")
 	writeFixture(t, filepath.Join(p.Repositories[0].Directory, "README.md"), "hello\n")
 	writeFixture(t, filepath.Join(p.Repositories[0].Directory, ".git", "config"), "private")
+	writeFixture(t, filepath.Join(p.Repositories[0].Directory, "src", "diagram.png"), "\x89PNG\r\n\x1a\n")
+	image, err := s.SessionFiles(sess.ID, "src/diagram.png")
+	if err != nil || !strings.HasPrefix(image.Image, "data:image/png;base64,") {
+		t.Fatalf("image preview: %+v %v", image, err)
+	}
 	files, err := s.SessionFiles(sess.ID, "")
 	if err != nil || !files.Directory || len(files.Entries) != 2 || files.Entries[0].Name != "src" {
 		t.Fatalf("listing: %+v %v", files, err)

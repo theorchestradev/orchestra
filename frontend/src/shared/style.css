@@ -6993,30 +6993,6 @@ a.bot-ui-title:focus-visible {
 .bot-ui-change.down {
   color: #e5484d;
 }
-.bot-ui-table {
-  overflow-x: auto;
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  background: var(--canvas);
-}
-.bot-ui-table table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.bot-ui-table :is(th, td) {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--rule);
-  text-align: left;
-  vertical-align: top;
-}
-.bot-ui-table th {
-  color: var(--muted);
-  font-size: calc(11px * var(--ui-font-scale, 1));
-  font-weight: 600;
-}
-.bot-ui-table tr:last-child td {
-  border-bottom: 0;
-}
 .bot-ui-callout {
   margin: 0;
   padding: 10px 14px;

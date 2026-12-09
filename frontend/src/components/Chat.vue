@@ -341,7 +341,7 @@ function link(event) {
                       : 'Agent notice'
               }}
             </strong>
-            <ChatMarkdown v-if="message.role === 'assistant'" :text="message.text" />
+            <ChatMarkdown v-if="message.role === 'assistant'" :text="message.text" :session-id="session.id" />
             <p v-else class="chat-plain">{{ message.text }}</p>
             <span v-if="message.status === 'interrupted'" class="muted caption">Interrupted</span>
           </template>

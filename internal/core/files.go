@@ -1,8 +1,10 @@
 package core
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +21,7 @@ type SessionFileEntry struct {
 type SessionFiles struct {
 	Entries   []SessionFileEntry `json:"entries"`
 	Content   string             `json:"content"`
+	Image     string             `json:"image,omitempty"`
 	Directory bool               `json:"directory"`
 	Truncated bool               `json:"truncated"`
 	Message   string             `json:"message"`
@@ -106,9 +109,25 @@ func readSessionFiles(root, relative string) (SessionFiles, error) {
 		result.Message = "This file type cannot be previewed."
 		return result, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, 256*1024+1))
+	limit := int64(256 * 1024)
+	switch strings.ToLower(filepath.Ext(relative)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		limit = 5 * 1024 * 1024
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return result, err
+	}
+	if int64(len(data)) <= limit {
+		switch mediaType := http.DetectContentType(data); mediaType {
+		case "image/png", "image/jpeg", "image/gif", "image/webp":
+			result.Image = "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+			return result, nil
+		}
+	}
+	if int64(len(data)) > limit && limit > 256*1024 {
+		result.Message = "This image is too large to preview (5 MB limit)."
+		return result, nil
 	}
 	if len(data) > 256*1024 {
 		result.Message = "This file is too large to preview (256 KB limit)."

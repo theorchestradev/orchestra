@@ -22,7 +22,7 @@ test('central file view highlights source, renders Markdown, ignores stale reads
     if (path === 'docs/PLAN.md')
       return {
         content:
-          '# Plan\n\n- [x] Done\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n<script>alert(1)</script><img src="https://x/y.png"><iframe></iframe>\n\n[web](https://example.com/) [local](other.md)\n',
+          '# Plan\n\n- [x] Done\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n<script>alert(1)</script><img src="https://x/y.png"><iframe></iframe>\n\n[web](https://example.com/) [local](other.md) ![Diagram](https://example.com/diagram.png)\n',
       }
     assert.equal(id, 'session-two')
     return { content: 'package main\nfunc main() {}\n' }
@@ -30,6 +30,16 @@ test('central file view highlights source, renders Markdown, ignores stale reads
   const { descriptor } = parse(readFileSync(new URL('../src/components/FileView.vue', import.meta.url), 'utf8'))
   const script = compileScript(descriptor, { id: 'file-view-test', inlineTemplate: true })
   const dir = mkdtempSync(new URL('../node_modules/.file-view-test-', import.meta.url))
+  const markdown = parse(readFileSync(new URL('../src/components/ChatMarkdown.vue', import.meta.url), 'utf8'))
+  writeFileSync(
+    dir + '/markdown.mjs',
+    compileScript(markdown.descriptor, { id: 'chat-markdown-test', inlineTemplate: true })
+      .content.replace(
+        "'../shared/markdown'",
+        JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href),
+      )
+      .replace(/import \{ call \} from ['"]\.\.\/shared\/api['"]/, 'const call = globalThis.fileViewCall'),
+  )
   writeFileSync(
     dir + '/view.mjs',
     script.content
@@ -37,7 +47,7 @@ test('central file view highlights source, renders Markdown, ignores stale reads
         /import \{ call, openURL \} from ['"]\.\.\/shared\/api['"]/,
         'const call = globalThis.fileViewCall, openURL = globalThis.fileViewOpen',
       )
-      .replace("'../shared/markdown.js'", JSON.stringify(new URL('../src/shared/markdown.js', import.meta.url).href))
+      .replace("'./ChatMarkdown.vue'", "'./markdown.mjs'")
       .replace("'../shared/platform.js'", JSON.stringify(new URL('../src/shared/platform.js', import.meta.url).href))
       .replace("'../shared/syntax.js'", JSON.stringify(new URL('../src/shared/syntax.js', import.meta.url).href))
       .replace("'../shared/openIn.js'", JSON.stringify(new URL('../src/shared/openIn.js', import.meta.url).href))
@@ -92,6 +102,8 @@ test('central file view highlights source, renders Markdown, ignores stale reads
     assert.ok(article.querySelector('table'))
     assert.equal(article.querySelector('.task-mark').getAttribute('aria-checked'), 'true')
     assert.equal(article.querySelector('script, img, iframe'), null)
+    article.querySelector('.chat-image-load').click()
+    assert.equal(article.querySelector('img').getAttribute('src'), 'https://example.com/diagram.png')
     assert.equal(document.querySelector('[aria-label="Preview"]').getAttribute('aria-pressed'), 'true')
     article.querySelector('a[href^="https:"]').click()
     article.querySelector('a[href="other.md"]').click()

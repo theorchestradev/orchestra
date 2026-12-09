@@ -25,6 +25,9 @@ const chatMarked = new Marked({
   ...markdownOptions,
   renderer: {
     ...markdownOptions.renderer,
+    image({ href, text }) {
+      return `<a href="#" class="chat-image-load" data-image-path="${escapeMath(href)}" data-image-alt="${escapeMath(text)}">Load image${text ? `: ${escapeMath(text)}` : ''}</a>`
+    },
     table(token) {
       return `<div class="chat-table-scroll" role="region" aria-label="Table" tabindex="0">${Renderer.prototype.table.call(this, token)}</div>\n`
     },

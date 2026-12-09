@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, on, openURL } from '../shared/api'
-import { renderMarkdown } from '../shared/markdown'
+import ChatMarkdown from './ChatMarkdown.vue'
 import {
   botColorStyle,
   botGroups,
@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
               </div>
               <template v-if="m.text">
                 <template v-for="(part, i) in replyParts(m)" :key="i">
-                  <div v-if="part.kind === 'markdown'" class="markdown" v-html="renderMarkdown(part.text)" />
+                  <ChatMarkdown v-if="part.kind === 'markdown'" :text="part.text" />
                   <div v-else class="bot-ui">
                     <Renderer
                       :response="part.text"

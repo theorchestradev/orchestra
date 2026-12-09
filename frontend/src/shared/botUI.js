@@ -366,7 +366,7 @@ const Table = defineComponent({
   component: {
     props: ['props', 'renderNode'],
     setup: (p) => () =>
-      h('div', { class: 'bot-ui-table' }, [
+      h('div', { class: 'markdown chat-table-scroll', role: 'region', 'aria-label': 'Table', tabindex: 0 }, [
         h('table', [
           h(
             'thead',
