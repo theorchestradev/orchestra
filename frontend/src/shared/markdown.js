@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { Marked } from 'marked'
+import { Marked, Renderer } from 'marked'
 
 // Rendered HTML shares the webview with the Go bridge, and GitHub bodies and agent notes
 // are untrusted, so every v-html goes through sanitize. Tests pass a DOM-backed purifier.
@@ -12,10 +12,22 @@ export function sanitize(html, purifier = DOMPurify, forbidTags = [], forbidAttr
 
 // Task-list checkboxes would be inputs, which sanitize removes, so they render as
 // read-only marks instead.
-const marked = new Marked({ gfm: true, async: false }).use({
+const markdownOptions = {
+  gfm: true,
+  async: false,
   renderer: {
     checkbox: ({ checked }) =>
       `<span class="task-mark" role="checkbox" aria-checked="${checked}" aria-disabled="true"></span> `,
+  },
+}
+const marked = new Marked(markdownOptions)
+const chatMarked = new Marked({
+  ...markdownOptions,
+  renderer: {
+    ...markdownOptions.renderer,
+    table(token) {
+      return `<div class="chat-table-scroll" role="region" aria-label="Table" tabindex="0">${Renderer.prototype.table.call(this, token)}</div>\n`
+    },
   },
 })
 
@@ -255,7 +267,7 @@ export function renderChatMarkdown(text, purifier = DOMPurify) {
     },
   }
   return sanitize(
-    marked.parse(renderChatMath(text || '')),
+    chatMarked.parse(renderChatMath(text || '')),
     allowedMathPurifier,
     ['img', 'picture', 'audio', 'video', 'source', 'svg'],
     ['ping'],

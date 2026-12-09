@@ -399,17 +399,9 @@ onBeforeUnmount(() => {
       @keydown="resizeKeys"
     />
     <!-- The actions float over the document; the outline has its own toggle. -->
-    <div class="float-actions">
-      <span class="muted caption truncate" role="status">{{ status }}</span>
-      <ExportButton
-        :formats="formats"
-        :visible="visible"
-        :disabled="exporting || Boolean(error || message)"
-        title="Export the document as a Markdown file or a PDF"
-        @choose="download"
-      />
+    <div class="float-actions doc-actions">
       <button
-        class="icon-button float-button"
+        class="icon-button float-button view-maximize"
         :aria-label="maximized ? 'Restore Document' : 'Maximize Document'"
         :aria-pressed="maximized"
         :title="
@@ -424,6 +416,14 @@ onBeforeUnmount(() => {
           :size="14"
         />
       </button>
+      <span class="muted caption truncate" role="status">{{ status }}</span>
+      <ExportButton
+        :formats="formats"
+        :visible="visible"
+        :disabled="exporting || Boolean(error || message)"
+        title="Export the document as a Markdown file or a PDF"
+        @choose="download"
+      />
     </div>
     <div v-if="error" class="diff-empty" role="alert">
       <p>{{ error }}</p>

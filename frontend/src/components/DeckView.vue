@@ -377,7 +377,7 @@ onBeforeUnmount(() => {
     />
     <div class="float-actions deck-actions">
       <button
-        class="icon-button float-button deck-maximize"
+        class="icon-button float-button view-maximize"
         :aria-label="maximized ? 'Restore Slides' : 'Maximize Slides'"
         :aria-pressed="maximized"
         :title="maximized ? 'Restore slides and show the conversation' : 'Maximize slides and hide the conversation'"
