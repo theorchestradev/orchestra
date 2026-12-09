@@ -4,6 +4,28 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.49.0 — 2026-12-09
+
+### New
+
+- Click **Load image** to show HTTPS images in session Chat and bot Markdown
+  replies. Session Chat can also show supported images saved inside the
+  session folder, and the file preview can open those images directly.
+
+### Changed
+
+- Tables in session Chat and the bot size to their content and scroll
+  horizontally when needed. Headers stand out and alternating row backgrounds
+  make comparisons easier to read. The bot also renders LaTeX like session Chat.
+- The document's maximize button is now on the left, matching the deck.
+- Close browsers and file previews from their sidebar context menus.
+
+### Fixed
+
+- The deck toolbar shares the slide area's background. The divider between
+  the conversation and the document or deck is gone, and the sidebar and
+  status bar separators are transparent.
+
 ## 0.48.3 — 2026-12-08
 
 ### Fixed
