@@ -4,6 +4,14 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.51.1 — 2026-12-11
+
+### Fixed
+
+- The OpenAI-powered Bot can use connected ChatGPT apps such as Gmail.
+  Enable the app in **Settings → Bot → Access**. Write actions ask for
+  approval, and scheduled tasks can only read.
+
 ## 0.51.0 — 2026-12-11
 
 ### New
