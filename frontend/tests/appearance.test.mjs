@@ -97,6 +97,27 @@ test('saved sidebar order places views, folders and sessions, and new items keep
     ['b', 'a', 'c', 'reviews', 'scratchpad', 'github'],
   )
 })
+test('browser and open file rows share the sidebar order and keyboard navigation', () => {
+  const p = {
+    id: 'w',
+    isExpanded: true,
+    sessions: [{ id: 'session' }],
+    folders: [{ id: 'folder' }],
+    browsers: [{ id: 'browser' }],
+    openedFiles: [{ id: 'first-file', after: null }, { id: 'pinned-file', after: 'browser' }, { id: 'new-file' }],
+    sidebarOrder: ['browser', 'folder', 'session'],
+  }
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((row) => row.id),
+    ['first-file', 'browser', 'pinned-file', 'folder', 'session', 'new-file'],
+  )
+  assert.equal(adjacentItem([p], 'w', 'browser', 1, true).destination, 'pinned-file')
+  p.browsers = []
+  assert.deepEqual(
+    workspaceSidebarRows(p).map((row) => row.id),
+    ['first-file', 'folder', 'session', 'pinned-file', 'new-file'],
+  )
+})
 test('every built-in theme is named from themes.json and drives the terminal', () => {
   assert.deepEqual(
     themeNames.map((t) => t.name),

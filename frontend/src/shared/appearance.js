@@ -174,7 +174,7 @@ export function workspaceRows(p) {
   return rows
 }
 // Top-level sidebar items of a workspace: Work Items, Reviews, the Scratchpad, sessions outside a
-// folder and folders, in the user's saved order. An item not saved yet keeps its default place
+// folder, folders and browsers, in the user's saved order. An item not saved yet keeps its default place
 // right after the item before it, so new sessions join the others.
 export function workspaceSidebarOrder(p) {
   const folders = p.folders || []
@@ -184,14 +184,22 @@ export function workspaceSidebarOrder(p) {
     ...(listsReviews(p) ? [{ id: 'reviews', view: true }] : []),
     ...workspaceRows(p).filter((row) => !ids.has(row.folderID)),
     ...folders.map((folder) => ({ ...folder, folderHeader: true })),
+    ...(p.browsers || []).map((browser) => ({ id: browser.id, browser, workspace: p })),
   ]
   const saved = new Map((p.sidebarOrder || []).map((id, index) => [id, index]))
   let rank = -1
   const keys = items.map((item) => (rank = saved.has(item.id) ? saved.get(item.id) : rank + 1e-6))
-  return items
+  const ordered = items
     .map((item, index) => [keys[index], item])
     .sort((a, b) => a[0] - b[0])
     .map(([, item]) => item)
+  const files = (p.openedFiles || []).map((file) => ({ id: file.id, file }))
+  const known = new Set(ordered.map((row) => row.id))
+  return [
+    ...files.filter(({ file }) => file.after === null),
+    ...ordered.flatMap((row) => [row, ...files.filter(({ file }) => file.after === row.id)]),
+    ...files.filter(({ file }) => file.after !== null && !known.has(file.after)),
+  ]
 }
 // Folder headers are followed by their sessions, which keep their original order.
 export function workspaceSidebarRows(p) {

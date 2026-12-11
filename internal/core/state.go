@@ -127,7 +127,7 @@ type Repository struct {
 type Workspace struct {
 	Folders []*SessionFolder `json:"folders,omitempty"`
 	// SidebarOrder is the user's order of the workspace's top-level sidebar items: "github"
-	// (Work Items), "reviews", "scratchpad", folder IDs and IDs of sessions outside a folder.
+	// (Work Items), "reviews", "scratchpad", folder IDs, browser IDs and IDs of sessions outside a folder.
 	// Items missing from it keep their default place; sessions inside a folder follow Sessions.
 	SidebarOrder []string `json:"sidebarOrder,omitempty"`
 	ID           string   `json:"id"`

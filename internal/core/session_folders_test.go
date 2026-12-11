@@ -137,12 +137,16 @@ func TestSidebarOrderKeepsKnownItemsAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	folderID := state.Workspaces[0].Folders[0].ID
-	// The fixture has no Scratchpad, so its ID is dropped like unknown IDs and duplicates.
-	state, err = s.SetSidebarOrder(p.ID, []string{folderID, "reviews", "missing", first.ID, "scratchpad", folderID, "github"})
+	_, browserID, err := s.CreateBrowser(p.ID, "https://example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{folderID, "reviews", first.ID, "github"}
+	// The fixture has no Scratchpad, so its ID is dropped like unknown IDs and duplicates.
+	state, err = s.SetSidebarOrder(p.ID, []string{folderID, "reviews", "missing", browserID, first.ID, "scratchpad", folderID, "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{folderID, "reviews", browserID, first.ID, "github"}
 	if !slices.Equal(state.Workspaces[0].SidebarOrder, want) {
 		t.Fatalf("order = %v, want %v", state.Workspaces[0].SidebarOrder, want)
 	}

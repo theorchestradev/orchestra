@@ -52,6 +52,12 @@ const botJournalPage = 7 // Days the panel loads at a time.
 
 func (b *Bot) journalDir() string { return filepath.Join(b.dir, "Journal") }
 
+// JournalDirectory returns the folder containing the daily Markdown files, creating it if needed.
+func (b *Bot) JournalDirectory() (string, error) {
+	dir := b.journalDir()
+	return dir, os.MkdirAll(dir, 0700)
+}
+
 var journalCode = regexp.MustCompile("(?s)```.*?(```|$)")
 
 // journalText is text as one line: code blocks, such as the components of a rich reply, are

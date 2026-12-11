@@ -749,6 +749,15 @@ export const backend = {
     bot.prompt = prompt.trim() === botDefaultPrompt ? '' : prompt.trim()
     return botChanged()
   },
+  SetBotDebug: (debug) => {
+    bot.debug = debug
+    return botChanged()
+  },
+  SetBotProvider: (provider) => {
+    bot.provider = provider
+    bot.model = ''
+    return botChanged()
+  },
   SetBotModel: (model) => {
     bot.model = model
     return botChanged()
@@ -781,6 +790,7 @@ export const backend = {
     return botChanged()
   },
   BotJournal: (before) => (before ? [] : structuredClone(previewJournal)),
+  OpenBotJournalFolder: () => {},
   ForgetBotJournalEntry: (day, index) => {
     const d = previewJournal.find((d) => d.day === day)
     if (d) d.entries = d.entries.filter((e) => e.index !== index)

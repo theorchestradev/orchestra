@@ -78,6 +78,21 @@ async function loadConnectors() {
     connectorError.value = String(e?.message || e)
   }
 }
+const codexModels = ref([])
+const models = computed(() => (bot.value?.provider === 'openai' ? codexModels.value : bot.value?.models || []))
+watch(
+  () => (bot.value ? bot.value.provider || 'anthropic' : ''),
+  async (provider) => {
+    if (provider === 'anthropic') loadConnectors()
+    if (provider === 'openai') {
+      try {
+        codexModels.value = (await call('AgentModels', 'codex')) || []
+      } catch (e) {
+        error.value = String(e?.message || e)
+      }
+    }
+  },
+)
 const connectorLabel = (name) => name.replace(/^claude\.ai /, '')
 const connectorStatus = { 'needs-auth': 'Needs sign-in on claude.ai', failed: 'Not responding' }
 async function toggleConnector(name) {
@@ -147,20 +162,24 @@ async function addMemory() {
 const forgetMemory = (m) => run(() => call('ForgetBotMemory', m.id))
 const memoryTitle = (m) =>
   `${m.source === 'bot' ? `Remembered by ${bot.value.name}` : 'Added by you'}, ${time(m.updatedAt)}`
-// The journal loads a page of days at a time, and again after each reply, which may have
-// added to it.
+// Show only the newest entries, even when one day has many.
 const journal = ref([])
-const journalMore = ref(false)
-async function loadJournal(more = false) {
+async function loadJournal() {
   try {
-    const days = (await call('BotJournal', more ? journal.value.at(-1)?.day || '' : '')) || []
-    journal.value = more ? [...journal.value, ...days] : days
-    journalMore.value = days.length === journalPage
+    const days = (await call('BotJournal', '')) || []
+    const recent = []
+    let remaining = 5
+    for (const day of days) {
+      if (!remaining) break
+      const entries = day.entries.slice(-remaining).reverse()
+      recent.push({ ...day, entries })
+      remaining -= entries.length
+    }
+    journal.value = recent
   } catch {
     // The journal is optional.
   }
 }
-const journalPage = 7
 const forgetEntry = (day, e) =>
   run(async () => {
     await call('ForgetBotJournalEntry', day, e.index, e.text)
@@ -179,7 +198,6 @@ onMounted(async () => {
   } catch (e) {
     error.value = String(e?.message || e)
   }
-  loadConnectors()
   loadJournal()
 })
 onBeforeUnmount(() => stop?.())
@@ -279,7 +297,7 @@ onBeforeUnmount(() => stop?.())
           <div>
             <label for="bot-prompt">System Prompt</label>
             <p class="muted caption">
-              A change applies from the next message, which starts a new Claude Code session with the recent messages as
+              A change applies from the next message, which starts a new engine conversation with the recent messages as
               context. Orchestra always adds the bot's name, how to use its computer and the cards it can draw.
             </p>
           </div>
@@ -349,7 +367,7 @@ onBeforeUnmount(() => stop?.())
             <section v-for="d in journal" :key="d.day" :aria-label="journalDayLabel(d.day)">
               <h3>{{ journalDayLabel(d.day) }}</h3>
               <ul>
-                <li v-for="e in [...d.entries].reverse()" :key="e.index">
+                <li v-for="e in d.entries" :key="e.index">
                   <time class="muted">{{ e.time }}</time>
                   <div class="bot-journal-entry">
                     <span v-if="e.title !== 'Note'" class="bot-journal-title truncate">{{ e.title }}</span>
@@ -367,56 +385,104 @@ onBeforeUnmount(() => stop?.())
                 </li>
               </ul>
             </section>
-            <button v-if="journalMore" class="bot-journal-more" @click="loadJournal(true)">Show Earlier</button>
           </div>
           <p v-else class="caption muted">
             {{ bot.name }} notes here what it does for you, and every scheduled task it runs.
           </p>
+          <div class="bot-prompt-actions">
+            <button class="standard-button" :disabled="busy" @click="run(() => call('OpenBotJournalFolder'))">
+              Open Journal Folder
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="settings-group" aria-labelledby="bot-debug-title">
+        <h3 id="bot-debug-title" class="settings-group-title">Debug</h3>
+        <div class="settings-card">
+          <div class="setting-row">
+            <div>
+              <label for="bot-debug">Debug Mode</label>
+              <p class="muted caption">Show tool calls and their results in the conversation.</p>
+            </div>
+            <button
+              id="bot-debug"
+              class="switch"
+              :class="{ on: bot.debug }"
+              role="switch"
+              :aria-checked="!!bot.debug"
+              :disabled="busy"
+              @click="run(() => call('SetBotDebug', !bot.debug))"
+            >
+              <span />
+            </button>
+          </div>
         </div>
       </section>
       <section class="settings-group" aria-label="Access">
         <h3 id="bot-connectors" class="settings-group-title" tabindex="-1">Access</h3>
         <div class="settings-card">
           <label class="bot-model">
+            <span>Provider</span>
+            <div class="theme-select general-select">
+              <select
+                :value="bot.provider || 'anthropic'"
+                :disabled="busy || !!bot.replying"
+                @change="run(() => call('SetBotProvider', $event.target.value))"
+              >
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+              </select>
+              <Icon name="chevron.up.chevron.down" :size="10" />
+            </div>
+          </label>
+          <label class="bot-model">
             <span>Model</span>
             <div class="theme-select general-select">
               <select :value="bot.model" :disabled="busy" @change="run(() => call('SetBotModel', $event.target.value))">
                 <option value="">Default</option>
-                <option v-for="m in bot.models" :key="m.id" :value="m.id">{{ m.name }}</option></select
+                <option v-if="bot.model && !models.some((m) => m.id === bot.model)" :value="bot.model">
+                  {{ bot.model }}
+                </option>
+                <option v-for="m in models" :key="m.id" :value="m.id">{{ m.name }}</option></select
               ><Icon name="chevron.up.chevron.down" :size="10" />
             </div>
           </label>
-          <p class="muted caption bot-connectors-intro">
-            Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists and
-            reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to allow that
-            call, and scheduled tasks can only read. Each one it uses appears in its reply.
+          <p v-if="bot.provider === 'openai'" class="muted caption bot-connectors-intro">
+            Uses your ChatGPT sign-in in Codex. Claude connectors are available with Claude Code.
           </p>
-          <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
-          <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
-          <p v-else-if="!connectors.length" class="muted caption">
-            No claude.ai connectors found. Connect them on claude.ai, then check again.
-          </p>
-          <div v-for="c in connectors || []" :key="c.name" class="setting-row">
-            <div>
-              <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
-              <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
+          <template v-else>
+            <p class="muted caption bot-connectors-intro">
+              Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists
+              and reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to
+              allow that call, and scheduled tasks can only read.
+            </p>
+            <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
+            <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
+            <p v-else-if="!connectors.length" class="muted caption">
+              No claude.ai connectors found. Connect them on claude.ai, then check again.
+            </p>
+            <div v-for="c in connectors || []" :key="c.name" class="setting-row">
+              <div>
+                <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
+                <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
+              </div>
+              <button
+                :id="`connector-${c.name}`"
+                class="switch"
+                :class="{ on: bot.connectors?.includes(c.name) }"
+                role="switch"
+                :aria-checked="!!bot.connectors?.includes(c.name)"
+                :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
+                :disabled="c.status !== 'connected' && !bot.connectors?.includes(c.name)"
+                @click="toggleConnector(c.name)"
+              >
+                <span />
+              </button>
             </div>
-            <button
-              :id="`connector-${c.name}`"
-              class="switch"
-              :class="{ on: bot.connectors?.includes(c.name) }"
-              role="switch"
-              :aria-checked="!!bot.connectors?.includes(c.name)"
-              :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
-              :disabled="c.status !== 'connected' && !bot.connectors?.includes(c.name)"
-              @click="toggleConnector(c.name)"
-            >
-              <span />
-            </button>
-          </div>
-          <div v-if="connectors || connectorError" class="bot-prompt-actions">
-            <button class="standard-button" @click="loadConnectors">Check Again</button>
-          </div>
+            <div v-if="connectors || connectorError" class="bot-prompt-actions">
+              <button class="standard-button" @click="loadConnectors">Check Again</button>
+            </div>
+          </template>
         </div>
       </section>
       <section class="settings-group" aria-label="Scheduled Tasks">
@@ -653,10 +719,6 @@ onBeforeUnmount(() => stop?.())
 .bot-journal > .caption {
   margin: 4px 6px;
 }
-.bot-journal-list {
-  max-height: none;
-  overflow-y: auto;
-}
 .bot-journal-list h3 {
   margin: 6px 6px 2px;
   color: var(--muted);
@@ -706,25 +768,6 @@ onBeforeUnmount(() => stop?.())
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
-}
-.bot-journal-more {
-  width: 100%;
-  margin-top: 4px;
-  padding: 5px;
-  border: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  background: none;
-  font: inherit;
-  font-size: 0.85em;
-}
-.bot-journal-more:hover {
-  color: var(--text);
-  background: var(--selection);
-}
-.bot-journal-more:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 .bot-memory-add {
   display: flex;

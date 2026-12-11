@@ -51,12 +51,17 @@ watch(dock, (element, previous) => {
 
 const status = computed(() => botStatus(bot.value))
 const timeline = computed(() =>
-  botGroups((bot.value?.messages || []).filter((m) => botMessageVisible(m, bot.value.replying))).flatMap((group) =>
-    group.messages.map((message, index) => ({ message, at: index === 0 ? group.at : null })),
-  ),
+  botGroups(
+    (bot.value?.messages || []).filter((m) => botMessageVisible(m, bot.value.replying, bot.value.debug)),
+  ).flatMap((group) => group.messages.map((message, index) => ({ message, at: index === 0 ? group.at : null }))),
 )
 const hasOlder = computed(() => bot.value?.messages.length < bot.value?.messageCount)
-const modelName = computed(() => bot.value?.models.find((m) => m.id === bot.value.model)?.name || 'Claude')
+const modelName = computed(
+  () =>
+    bot.value?.models.find((m) => m.id === bot.value.model)?.name ||
+    bot.value?.model ||
+    (bot.value?.provider === 'openai' ? 'Codex' : 'Claude'),
+)
 
 function apply(state) {
   const recent = state.messages || []
@@ -427,7 +432,7 @@ onBeforeUnmount(() => {
               :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
               <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="11" />{{ m.routine }}</p>
-              <div v-if="m.steps?.length" class="bot-steps">
+              <div v-if="m.steps?.some((step) => bot.debug || step.approval)" class="bot-steps">
                 <template v-for="(step, i) in m.steps" :key="i">
                   <div
                     v-if="step.approval"
@@ -451,7 +456,7 @@ onBeforeUnmount(() => {
                       </button>
                     </div>
                   </div>
-                  <details v-else class="bot-step">
+                  <details v-else-if="bot.debug" class="bot-step">
                     <summary>
                       <Icon name="terminal" :size="12" /><code>{{ step.command }}</code
                       ><span class="bot-step-status" :class="{ failed: step.error || step.exit }">{{

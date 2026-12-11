@@ -4,6 +4,29 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.50.0 — 2026-12-11
+
+### New
+
+- In **Settings → Bot → Access**, choose Anthropic or OpenAI and select a
+  model for each provider. OpenAI uses the ChatGPT account signed into
+  Codex. Anthropic remains the default and uses Claude Code.
+
+### Changed
+
+- The bot hides tool calls by default. Turn on **Debug Mode** in Bot
+  settings to show tool calls and results. Approval requests stay visible.
+- Bot settings show the five newest Journal entries. **Open Journal
+  Folder** opens the full Markdown journal in your file manager.
+- Drag browsers and file previews alongside sessions in the workspace
+  sidebar. Browser order is saved, and file previews keep their positions
+  while open.
+
+### Fixed
+
+- The separator below the **Changes**, **Files**, and **PR** tabs is
+  transparent, matching the other sidebar separators.
+
 ## 0.49.0 — 2026-12-09
 
 ### New

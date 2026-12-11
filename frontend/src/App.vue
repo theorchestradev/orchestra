@@ -168,12 +168,15 @@ function folderMenu(event, workspace, folder) {
 // Dropping onto a folder or one of its sessions files a session there; anything else places the
 // dragged item among the workspace's top-level items, which the Store saves as its sidebar order.
 async function moveSidebarRow(p, id, index) {
-  const rows = workspaceSidebarRows(p),
+  const rows = workspaceSidebarRows(withOpenedFiles(p)),
     from = rows.findIndex((row) => row.id === id),
     target = rows[index],
     dragged = rows[from]
   if (!target || !dragged || target.id === id) return
-  if (dragged.folderID || (!dragged.folderHeader && !dragged.view && !dragged.scratchpad)) {
+  if (
+    dragged.folderID ||
+    (!dragged.folderHeader && !dragged.view && !dragged.scratchpad && !dragged.browser && !dragged.file)
+  ) {
     const folderID = target.folderHeader ? target.id : target.folderID || ''
     if ((dragged.folderID || '') !== folderID && !(await action('SetSessionFolder', id, folderID))) return
     if (folderID) {
@@ -188,12 +191,29 @@ async function moveSidebarRow(p, id, index) {
   }
   // Leaving a folder replaced the state, so read the order from the current workspace.
   const current = appState.value.workspaces.find((w) => w.id === p.id)
-  const order = current ? workspaceSidebarOrder(current).map((row) => row.id) : [],
+  const top = current ? workspaceSidebarOrder(withOpenedFiles(current)) : [],
+    order = top.map((row) => row.id),
     goal = target.folderID || target.id
   if (goal === id || !order.includes(id) || !order.includes(goal)) return
   order.splice(order.indexOf(id), 1)
   order.splice(order.indexOf(goal) + (index > from ? 1 : 0), 0, id)
-  await action('SetSidebarOrder', p.id, order)
+  const files = new Map(top.filter((row) => row.file).map((row) => [row.id, row.file]))
+  const previous = top.filter((row) => !row.file).map((row) => row.id)
+  const saved = order.filter((id) => !files.has(id))
+  if (saved.some((id, i) => id !== previous[i])) {
+    if (!(await action('SetSidebarOrder', p.id, saved))) return
+  }
+  let after = null
+  const sortedFiles = []
+  for (const id of order) {
+    const file = files.get(id)
+    if (file) sortedFiles.push({ ...file, after })
+    else after = id
+  }
+  openedFiles.value = [
+    ...openedFiles.value.filter((file) => !files.has(file.id)),
+    ...sortedFiles.filter((file) => openedFiles.value.some((open) => open.id === file.id)),
+  ]
 }
 const workspaceName = ref(''),
   workspaceDescription = ref(''),
@@ -478,19 +498,21 @@ const sessionWorkspaces = computed(
   () => new Map(appState.value.workspaces.flatMap((p) => (p.sessions || []).map((s) => [s.id, p]))),
 )
 const pullRequestState = (session) => pullRequests.get(pullRequestKey(session))?.state
+const withOpenedFiles = (p) => ({ ...p, openedFiles: openedFiles.value.filter((file) => file.workspaceID === p.id) })
 function sidebarRows(p) {
-  if (p.grouped) return sidebarGroupRows(appState.value.workspaces, sidebarGroupBy.value, pullRequestState)
-  if (sidebarGroupBy.value !== 'status' && sidebarGroupBy.value !== 'pr') return workspaceSidebarRows(p)
+  if (!p.grouped && sidebarCanReorder.value) return workspaceSidebarRows(withOpenedFiles(p))
+  const workspaces = p.grouped ? appState.value.workspaces : [p]
   return [
-    ...workspaceSidebarOrder(p).filter((row) => row.view || row.scratchpad),
-    ...sidebarGroupRows([p], sidebarGroupBy.value, pullRequestState),
+    ...(p.grouped ? [] : workspaceSidebarOrder(p).filter((row) => row.view || row.scratchpad)),
+    ...sidebarGroupRows(workspaces, sidebarGroupBy.value, pullRequestState),
+    ...workspaces.flatMap((w) => workspaceSidebarOrder(w).filter((row) => row.browser)),
+    ...openedFiles.value
+      .filter((file) => p.grouped || file.workspaceID === p.id)
+      .map((file) => ({ id: file.id, file })),
   ]
 }
 // Grouped rows follow status and pull requests instead of a saved order, so they cannot be dragged.
 const sidebarCanReorder = computed(() => sidebarGroupBy.value === 'project' || sidebarGroupBy.value === 'none')
-// Browsers and opened files of the section's workspace, or of every workspace in the grouped section.
-const sectionBrowsers = (p) =>
-  (p.grouped ? appState.value.workspaces : [p]).flatMap((w) => (w.browsers || []).map((b) => [w, b]))
 const fileWorkspace = (p, file) =>
   p.grouped ? appState.value.workspaces.find((w) => w.id === file.workspaceID) || { sessions: [] } : p
 // The grouped section mixes workspaces, so its rows also name theirs.
@@ -788,13 +810,8 @@ function navigate(step) {
   if (modal.value) return
   const item = adjacentItem(
     sidebarWorkspaces.value.map((p) => ({
-      ...p,
+      ...withOpenedFiles(p),
       isExpanded: preferences.value.arcMode || p.isExpanded,
-      sessions: [
-        ...p.sessions,
-        ...(p.browsers || []),
-        ...openedFiles.value.filter((file) => file.workspaceID === p.id),
-      ],
     })),
     workspace.value?.id,
     currentDestination.value,
@@ -1109,10 +1126,20 @@ function browserMenu(event, p, b) {
     y: Math.min(event.clientY ?? rect.bottom, innerHeight - 200),
   }
 }
+function browserMoveIndex(p, b, step) {
+  const rows = workspaceSidebarRows(withOpenedFiles(p))
+  const from = rows.findIndex((row) => row.id === b.id)
+  if (from < 0) return -1
+  if (sidebarCanReorder.value && (preferences.value.arcMode || sidebarGroupBy.value === 'project'))
+    return rows[from + step] ? from + step : -1
+  const browsers = rows.filter((row) => row.browser)
+  const neighbor = browsers[browsers.indexOf(rows[from]) + step]
+  return rows.indexOf(neighbor)
+}
 function moveBrowser(p, b, step) {
   menu.value = null
-  const index = p.browsers.findIndex((x) => x.id === b.id) + step
-  if (index >= 0 && index < p.browsers.length) action('MoveBrowser', b.id, index)
+  const index = browserMoveIndex(p, b, step)
+  if (index >= 0) moveSidebarRow(p, b.id, index)
 }
 const browserURL = (b) => browserStates.value[b.id]?.url || b.url || ''
 // Pages open only http(s) here; other addresses go to the app the system chooses for them.
@@ -1863,7 +1890,7 @@ onBeforeUnmount(() => {
               <div v-if="preferences.arcMode || p.grouped || p.isExpanded" class="workspace-children">
                 <SidebarList
                   :items="sidebarRows(p)"
-                  handle=".session-row,.scratchpad-row,.session-folder-row,.github-view-row"
+                  handle=".session-row,.scratchpad-row,.session-folder-row,.github-view-row,.browser-row,.file-row"
                   kind="session-sort-list"
                   :reorder="sidebarCanReorder && !p.grouped ? (id, index) => moveSidebarRow(p, id, index) : undefined"
                   ><template #default="{ item: sess }"
@@ -1919,6 +1946,52 @@ onBeforeUnmount(() => {
                       <Icon name="note.text" :size="15" /><span class="truncate">{{
                         p.scratchpadName || 'Scratchpad'
                       }}</span></button
+                    ><template v-else-if="sess.browser">
+                      <button
+                        v-for="b in [sess.browser]"
+                        :key="b.id"
+                        class="sidebar-row browser-row"
+                        :class="{ selected: workspace?.id === sess.workspace.id && currentDestination === b.id }"
+                        :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
+                        :aria-current="
+                          workspace?.id === sess.workspace.id && currentDestination === b.id ? 'page' : undefined
+                        "
+                        @click="select(sess.workspace, b.id)"
+                        @contextmenu="browserMenu($event, sess.workspace, b)"
+                        @keydown.shift.f10.prevent="browserMenu($event, sess.workspace, b)"
+                      >
+                        <span
+                          v-if="browserStates[b.id]?.loading"
+                          class="spinner browser-spinner"
+                          aria-hidden="true"
+                        /><Icon v-else name="globe" :size="15" /><span class="session-name"
+                          ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
+                          ><small v-if="browserHost(browserURL(b))" class="truncate">{{
+                            browserHost(browserURL(b))
+                          }}</small
+                          ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
+                        >
+                      </button> </template
+                    ><template v-else-if="sess.file">
+                      <button
+                        v-for="file in [sess.file]"
+                        :key="file.id"
+                        class="sidebar-row file-row"
+                        :class="{ selected: activeFile?.id === file.id }"
+                        :title="fileDetail(file, fileWorkspace(p, file))"
+                        :aria-current="activeFile?.id === file.id ? 'page' : undefined"
+                        @click="selectFile(file)"
+                        @contextmenu="fileMenu($event, file)"
+                        @keydown.shift.f10.prevent="fileMenu($event, file)"
+                      >
+                        <Icon name="note.text" :size="15" /><span class="session-name"
+                          ><span class="truncate">{{ file.path.split('/').at(-1) }}</span
+                          ><small class="truncate">{{
+                            worktreeName(fileWorkspace(p, file)?.sessions.find((s) => s.id === file.sessionID)) ||
+                            file.path
+                          }}</small></span
+                        >
+                      </button> </template
                     ><template v-else
                       ><template v-for="w in [p.grouped ? sessionWorkspaces.get(sess.id) : p]" :key="w.id"
                         ><button
@@ -2011,45 +2084,6 @@ onBeforeUnmount(() => {
                     ></template
                   ></SidebarList
                 >
-                <button
-                  v-for="[w, b] in sectionBrowsers(p)"
-                  :key="b.id"
-                  class="sidebar-row"
-                  :class="{ selected: workspace?.id === w.id && currentDestination === b.id }"
-                  :title="browserLabel(b, browserStates[b.id]) + (browserURL(b) ? ' — ' + browserURL(b) : '')"
-                  :aria-current="workspace?.id === w.id && currentDestination === b.id ? 'page' : undefined"
-                  @click="select(w, b.id)"
-                  @contextmenu="browserMenu($event, w, b)"
-                  @keydown.shift.f10.prevent="browserMenu($event, w, b)"
-                >
-                  <span v-if="browserStates[b.id]?.loading" class="spinner browser-spinner" aria-hidden="true" /><Icon
-                    v-else
-                    name="globe"
-                    :size="15"
-                  /><span class="session-name"
-                    ><span class="truncate">{{ browserLabel(b, browserStates[b.id]) }}</span
-                    ><small v-if="browserHost(browserURL(b))" class="truncate">{{ browserHost(browserURL(b)) }}</small
-                    ><span v-if="browserStates[b.id]?.loading" class="visually-hidden">, loading</span></span
-                  >
-                </button>
-                <button
-                  v-for="file in openedFiles.filter((file) => p.grouped || file.workspaceID === p.id)"
-                  :key="file.id"
-                  class="sidebar-row"
-                  :class="{ selected: activeFile?.id === file.id }"
-                  :title="fileDetail(file, fileWorkspace(p, file))"
-                  :aria-current="activeFile?.id === file.id ? 'page' : undefined"
-                  @click="selectFile(file)"
-                  @contextmenu="fileMenu($event, file)"
-                  @keydown.shift.f10.prevent="fileMenu($event, file)"
-                >
-                  <Icon name="note.text" :size="15" /><span class="session-name"
-                    ><span class="truncate">{{ file.path.split('/').at(-1) }}</span
-                    ><small class="truncate">{{
-                      worktreeName(fileWorkspace(p, file)?.sessions.find((s) => s.id === file.sessionID)) || file.path
-                    }}</small></span
-                  >
-                </button>
               </div>
             </section></template
           ></component
@@ -2406,13 +2440,13 @@ onBeforeUnmount(() => {
           <Icon name="doc.on.doc" :size="14" />Copy Address</button
         ><button
           role="menuitem"
-          :disabled="menu.workspace.browsers[0]?.id === menu.browser.id"
+          :disabled="browserMoveIndex(menu.workspace, menu.browser, -1) < 0"
           @click="moveBrowser(menu.workspace, menu.browser, -1)"
         >
           Move Up</button
         ><button
           role="menuitem"
-          :disabled="menu.workspace.browsers.at(-1)?.id === menu.browser.id"
+          :disabled="browserMoveIndex(menu.workspace, menu.browser, 1) < 0"
           @click="moveBrowser(menu.workspace, menu.browser, 1)"
         >
           Move Down

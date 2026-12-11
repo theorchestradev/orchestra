@@ -131,43 +131,47 @@ func claudeTextID(sess *Session, messageID string, index int) string {
 	}
 	return fmt.Sprintf("%s-%d", messageID, index)
 }
-func handleClaudeChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
-	var e struct {
-		Type      string   `json:"type"`
-		Subtype   string   `json:"subtype"`
-		SessionID string   `json:"session_id"`
-		RequestID string   `json:"request_id"`
-		IsError   bool     `json:"is_error"`
-		Result    string   `json:"result"`
-		Errors    []string `json:"errors"`
-		Message   struct {
-			ID      string        `json:"id"`
-			Content []chatContent `json:"content"`
+
+// claudeStreamMessage is the Claude Code stream-json envelope used by Chat and Bot.
+type claudeStreamMessage struct {
+	Type      string   `json:"type"`
+	Subtype   string   `json:"subtype"`
+	SessionID string   `json:"session_id"`
+	RequestID string   `json:"request_id"`
+	IsError   bool     `json:"is_error"`
+	Result    string   `json:"result"`
+	Errors    []string `json:"errors"`
+	Message   struct {
+		ID      string        `json:"id"`
+		Content []chatContent `json:"content"`
+	} `json:"message"`
+	Event struct {
+		Type    string `json:"type"`
+		Index   int    `json:"index"`
+		Message struct {
+			ID string `json:"id"`
 		} `json:"message"`
-		Event struct {
-			Type    string `json:"type"`
-			Index   int    `json:"index"`
-			Message struct {
-				ID string `json:"id"`
-			} `json:"message"`
-			Block chatContent `json:"content_block"`
-			Delta struct {
-				Type        string `json:"type"`
-				Text        string `json:"text"`
-				PartialJSON string `json:"partial_json"`
-			} `json:"delta"`
-		} `json:"event"`
-		Response struct {
-			Subtype   string `json:"subtype"`
-			RequestID string `json:"request_id"`
-			Error     string `json:"error"`
-		} `json:"response"`
-		Request struct {
-			Subtype  string          `json:"subtype"`
-			ToolName string          `json:"tool_name"`
-			Input    json.RawMessage `json:"input"`
-		} `json:"request"`
-	}
+		Block chatContent `json:"content_block"`
+		Delta struct {
+			Type        string `json:"type"`
+			Text        string `json:"text"`
+			PartialJSON string `json:"partial_json"`
+		} `json:"delta"`
+	} `json:"event"`
+	Response struct {
+		Subtype   string `json:"subtype"`
+		RequestID string `json:"request_id"`
+		Error     string `json:"error"`
+	} `json:"response"`
+	Request struct {
+		Subtype  string          `json:"subtype"`
+		ToolName string          `json:"tool_name"`
+		Input    json.RawMessage `json:"input"`
+	} `json:"request"`
+}
+
+func handleClaudeChat(s *Store, sess *Session, t *TerminalSession, line []byte) {
+	var e claudeStreamMessage
 	if err := json.Unmarshal(line, &e); err != nil {
 		protocolError(s, sess, err)
 		return

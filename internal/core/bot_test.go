@@ -600,6 +600,28 @@ func TestBotProfileShapesTheSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestBotDebugDefaultsOffAndPersists(t *testing.T) {
+	b, _ := testBot(t, nil)
+	if b.Snapshot().Debug {
+		t.Fatal("debug should default to off")
+	}
+	for _, debug := range []bool{true, false} {
+		state, err := b.SetDebug(debug)
+		if err != nil || state.Debug != debug {
+			t.Fatalf("SetDebug(%t) returned %t, %v", debug, state.Debug, err)
+		}
+		reopened, err := OpenBot(t.Context(), b.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		persisted := reopened.Snapshot().Debug
+		reopened.Close()
+		if persisted != debug {
+			t.Fatalf("reopened debug = %t, want %t", persisted, debug)
+		}
+	}
+}
+
 func TestBotMascotPersistsIndependentlyOfProfile(t *testing.T) {
 	b, _ := testBot(t, nil)
 	if state, err := b.SetMascot("wizard"); err != nil || state.Mascot != "wizard" {
@@ -655,5 +677,37 @@ func TestBotStartsNewSessionWhenSystemPromptChanges(t *testing.T) {
 	send("Four")
 	if !slices.Contains(calls[3], "--resume") || prompts[3] != "Four" {
 		t.Fatalf("the new session did not resume: %q %q", calls[3], prompts[3])
+	}
+}
+
+func TestBotProviderKeepsEachModel(t *testing.T) {
+	b, _ := testBot(t, nil)
+	initial := b.Snapshot()
+	if initial.Provider != "anthropic" || len(initial.Models) == 0 {
+		t.Fatalf("initial provider: %q, models: %v", initial.Provider, initial.Models)
+	}
+	claudeModel := initial.Models[0].ID
+	if _, err := b.SetModel(claudeModel); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := b.SetProvider("openai"); err != nil || state.Provider != "openai" || state.Model != "" {
+		t.Fatalf("OpenAI selection: %q %q, %v", state.Provider, state.Model, err)
+	}
+	if _, err := b.SetModel("fixture-model"); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := b.SetProvider("anthropic"); err != nil || state.Model != claudeModel {
+		t.Fatalf("Anthropic model: %q, %v", state.Model, err)
+	}
+	if state, err := b.SetProvider("openai"); err != nil || state.Model != "fixture-model" {
+		t.Fatalf("OpenAI model: %q, %v", state.Model, err)
+	}
+	reopened, err := OpenBot(t.Context(), b.path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if state := reopened.Snapshot(); state.Provider != "openai" || state.Model != "fixture-model" {
+		t.Fatalf("reopened selection: %q %q", state.Provider, state.Model)
 	}
 }

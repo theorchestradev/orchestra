@@ -945,7 +945,7 @@ input::placeholder {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid transparent;
 }
 .diff-file-toggle {
   display: flex;
@@ -4958,7 +4958,7 @@ input::placeholder {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid transparent;
   padding: 6px 0;
 }
 .session-file-row {
@@ -5081,7 +5081,7 @@ input::placeholder {
   min-height: 0;
   overflow: auto;
   overflow-wrap: anywhere;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid transparent;
   line-height: 1.45;
 }
 .pr-header {

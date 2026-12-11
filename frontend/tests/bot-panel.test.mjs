@@ -21,10 +21,12 @@ test('bot settings contains memory, journal and access and saves memories', asyn
         `
         const on = () => () => {}
         const openURL = () => {}
-        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return ['BotState', 'SetBotMascot'].includes(method) ? {
-          mascot: args[0], name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
+        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return ['BotState', 'SetBotMascot', 'SetBotDebug', 'SetBotProvider'].includes(method) ? {
+          mascot: method === 'SetBotMascot' ? args[0] : '', debug: method === 'SetBotDebug' && args[0], provider: method === 'SetBotProvider' ? args[0] : 'anthropic', name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
           computer: { status: 'off' }, desktop: { status: 'off' }
-        } : method === 'SetBotMemory' ? null : [] }`,
+        } : method === 'AgentModels' ? [{ id: 'fixture-openai', name: 'Fixture OpenAI' }] : method === 'BotJournal' ? [{
+          day: '2026-12-09', entries: Array.from({ length: 8 }, (_, index) => ({ index, text: 'Entry ' + index })),
+        }] : method === 'SetBotMemory' || method === 'OpenBotJournalFolder' ? null : [] }`,
       )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
       .replaceAll("'../shared/bot'", JSON.stringify(new URL('../src/shared/bot.js', import.meta.url).href))
@@ -44,6 +46,12 @@ test('bot settings contains memory, journal and access and saves memories', asyn
     for (const title of ['Memory', 'Journal', 'Access']) {
       assert.ok([...document.querySelectorAll('h3')].some((heading) => heading.textContent.trim() === title))
     }
+    const debug = document.querySelector('#bot-debug')
+    assert.equal(debug.getAttribute('aria-checked'), 'false')
+    debug.click()
+    await flush()
+    assert.deepEqual(globalThis.botSettingsCalls.at(-1), ['SetBotDebug', true])
+    assert.equal(debug.getAttribute('aria-checked'), 'true')
     assert.equal(document.querySelector('[role="tablist"]'), null)
     const none = document.querySelector('.bot-mascot-option[aria-pressed="true"]')
     const fox = [...document.querySelectorAll('.bot-mascot-option')].find(
@@ -73,6 +81,23 @@ test('bot settings contains memory, journal and access and saves memories', asyn
       ),
     )
     assert.ok(globalThis.botSettingsCalls.some(([method]) => method === 'BotJournal'))
+    assert.deepEqual(
+      [...document.querySelectorAll('.bot-journal-entry p')].map((entry) => entry.textContent),
+      ['Entry 7', 'Entry 6', 'Entry 5', 'Entry 4', 'Entry 3'],
+    )
+    document.querySelector('.bot-journal .standard-button').click()
+    await flush()
+    assert.deepEqual(globalThis.botSettingsCalls.at(-1), ['OpenBotJournalFolder'])
+    const [provider, model] = document.querySelectorAll('.bot-model select')
+    assert.equal(provider.value, 'anthropic')
+    provider.value = 'openai'
+    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    await flush()
+    assert.deepEqual(globalThis.botSettingsCalls.slice(-2), [
+      ['SetBotProvider', 'openai'],
+      ['AgentModels', 'codex'],
+    ])
+    assert.ok(model.querySelector('option[value="fixture-openai"]'))
   } finally {
     app?.unmount()
     dom.window.close()
@@ -113,7 +138,7 @@ test('bot view pages the conversation and toggles the details panel', async () =
       .replace(/import \{ Renderer \} from ['"]@openuidev\/vue-lang['"]/, 'const Renderer = { render: () => null }')
       .replace(
         /import \{ actionMessage, botLibrary, setBotLinkOpener, splitReply \} from ['"]\.\.\/shared\/botUI['"]/,
-        'const actionMessage = () => {}; const botLibrary = {}; const setBotLinkOpener = () => {}; const splitReply = () => []',
+        'const actionMessage = () => {}; const botLibrary = {}; const setBotLinkOpener = () => {}; const splitReply = (text) => [{ kind: "markdown", text }]',
       )
       .replaceAll("'../shared/bot'", JSON.stringify(new URL('../src/shared/bot.js', import.meta.url).href))
       .replace(
@@ -151,17 +176,40 @@ test('bot view pages the conversation and toggles the details panel', async () =
     thread.dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: -10 }))
     await flush()
     assert.equal(globalThis.botSettingsCalls.filter(([method]) => method === 'BotMessagesBefore').length, 1)
-    globalThis.botEvents.bot({
+    const state = {
       name: 'Bot',
       mascot: 'fox',
       models: [],
-      messages: [{ id: 'recent', role: 'user', text: 'recent', createdAt: 1 }],
-      messageCount: 2,
+      messages: [
+        { id: 'recent', role: 'user', text: 'recent', createdAt: 1 },
+        {
+          id: 'reply',
+          role: 'assistant',
+          text: 'Done.',
+          createdAt: 2,
+          steps: [
+            { command: 'List files', output: 'README.md' },
+            { command: 'Send email', approval: 'request' },
+          ],
+        },
+      ],
+      messageCount: 3,
       computer: { status: 'off' },
       desktop: { status: 'off' },
-    })
+    }
+    globalThis.botEvents.bot(state)
     await flush()
-    assert.equal(thread.querySelectorAll('article').length, 2)
+    assert.equal(thread.querySelectorAll('article').length, 3)
+    assert.match(thread.textContent, /Done[.]/)
+    assert.ok(thread.querySelector('.bot-approval'))
+    assert.equal(thread.querySelector('.bot-step'), null)
+    globalThis.botEvents.bot({ ...state, debug: true })
+    await flush()
+    assert.match(thread.querySelector('.bot-step').textContent, /List files.*README[.]md/)
+    globalThis.botEvents.bot({ ...state, debug: false })
+    await flush()
+    assert.equal(thread.querySelector('.bot-step'), null)
+    assert.ok(thread.querySelector('.bot-approval'))
     assert.equal(document.querySelector('.bot-panel .bot-orb img').getAttribute('src'), '/mascots/fox.webp')
     assert.equal(document.querySelector('.bot-header').style.display, 'none')
     instance.togglePanel()

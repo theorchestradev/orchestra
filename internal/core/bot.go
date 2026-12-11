@@ -22,11 +22,9 @@ import (
 	"github.com/theorchestradev/orchestra/internal/vm"
 )
 
-// The bot is a single global assistant beside the Board. It answers through the signed-in
-// Claude Code CLI in print mode without built-in tools, so it never touches the user's
-// files, terminals or sessions; its one tool runs commands on its own Linux computer (see
-// bot_computer.go). Its conversation lives in its own file beside the workspace state, so
-// Store stays the only writer of state.json.
+// The bot is a single global assistant beside the Board. It uses local agent sign-in
+// and exposes its own Linux computer over MCP. Its conversation lives beside the
+// workspace state, so Store stays the only writer of state.json.
 
 const (
 	maxBotMessages     = 500
@@ -57,8 +55,10 @@ type BotState struct {
 	Color         string       `json:"color,omitempty"`  // A #rrggbb color; "" follows the theme's accent.
 	Prompt        string       `json:"prompt,omitempty"` // The user's system prompt; "" uses the default.
 	DefaultPrompt string       `json:"defaultPrompt"`
+	Provider      string       `json:"provider"`
 	Model         string       `json:"model"` // A Claude Code model alias; "" is the CLI default.
 	Models        []AgentModel `json:"models"`
+	Debug         bool         `json:"debug"`
 	Paused        bool         `json:"paused"`
 	Replying      string       `json:"replying,omitempty"` // The assistant message being streamed.
 	Unread        bool         `json:"unread"`             // A reply finished since the user last read the bot.
@@ -79,13 +79,16 @@ type BotProfile struct {
 }
 
 type botFile struct {
-	Mascot string `json:"mascot,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Color  string `json:"color,omitempty"`
-	Prompt string `json:"prompt,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Paused bool   `json:"paused"`
-	Unread bool   `json:"unread,omitempty"`
+	Mascot     string `json:"mascot,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Color      string `json:"color,omitempty"`
+	Prompt     string `json:"prompt,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	CodexModel string `json:"codexModel,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Debug      bool   `json:"debug,omitempty"`
+	Paused     bool   `json:"paused"`
+	Unread     bool   `json:"unread,omitempty"`
 	// Connectors are the claude.ai connectors the user lets the bot read; KnownConnectors
 	// are all the ones Claude Code last listed, so the others can be kept from the bot.
 	Connectors      []string     `json:"connectors,omitempty"`
@@ -164,14 +167,20 @@ func (b *Bot) Snapshot() BotState {
 }
 
 func (b *Bot) snapshotLocked() BotState {
+	provider, model, models := "anthropic", b.data.Model, claudeAgent.Model.Catalog
+	if b.data.Provider == "openai" {
+		provider, model, models = "openai", b.data.CodexModel, []AgentModel{}
+	}
 	return BotState{
 		Name:          b.nameLocked(),
 		Mascot:        b.data.Mascot,
 		Color:         b.data.Color,
 		Prompt:        b.data.Prompt,
 		DefaultPrompt: BotDefaultPrompt,
-		Model:         b.data.Model,
-		Models:        claudeAgent.Model.Catalog,
+		Provider:      provider,
+		Model:         model,
+		Models:        models,
+		Debug:         b.data.Debug,
 		Paused:        b.data.Paused,
 		Replying:      b.replying,
 		Unread:        b.data.Unread,
@@ -218,14 +227,58 @@ func (b *Bot) changedLocked() (BotState, error) {
 	return state, nil
 }
 
-func (b *Bot) SetModel(model string) (BotState, error) {
-	if model != "" && !slices.ContainsFunc(claudeAgent.Model.Catalog, func(m AgentModel) bool { return m.ID == model }) {
-		return BotState{}, errors.New("Choose a Claude model.")
+func (b *Bot) SetDebug(debug bool) (BotState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	previous := b.data.Debug
+	b.data.Debug = debug
+	state, err := b.changedLocked()
+	if err != nil {
+		b.data.Debug = previous
+	}
+	return state, err
+}
+
+func (b *Bot) SetProvider(provider string) (BotState, error) {
+	if provider != "anthropic" && provider != "openai" {
+		return BotState{}, errors.New("Choose Anthropic or OpenAI.")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.data.Model = model
-	return b.changedLocked()
+	if b.replying != "" {
+		return BotState{}, errors.New("Wait for the current reply or stop it.")
+	}
+	previous := b.data
+	b.data.Provider = provider
+	if (previous.Provider == "openai") != (provider == "openai") {
+		b.data.Conversation, b.data.Started = "", false
+	}
+	state, err := b.changedLocked()
+	if err != nil {
+		b.data = previous
+	}
+	return state, err
+}
+
+func (b *Bot) SetModel(model string) (BotState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	target := &b.data.Model
+	if b.data.Provider == "openai" {
+		if model != "" && !modelPattern.MatchString(model) {
+			return BotState{}, errors.New("Choose a Codex model.")
+		}
+		target = &b.data.CodexModel
+	} else if model != "" && !slices.ContainsFunc(claudeAgent.Model.Catalog, func(m AgentModel) bool { return m.ID == model }) {
+		return BotState{}, errors.New("Choose a Claude model.")
+	}
+	previous := *target
+	*target = model
+	state, err := b.changedLocked()
+	if err != nil {
+		*target = previous
+	}
+	return state, err
 }
 
 func (b *Bot) nameLocked() string {
@@ -293,7 +346,7 @@ func (b *Bot) systemPromptLocked() string {
 		prompt = BotDefaultPrompt
 	}
 	system := "Your name is " + b.nameLocked() + ".\n\n" + prompt + "\n\n" + botComputerPrompt + "\n\n" + botRoutinesPrompt + "\n\n" + botMemoryPrompt + "\n\n" + botJournalPrompt
-	if len(b.data.Connectors) > 0 {
+	if b.data.Provider != "openai" && len(b.data.Connectors) > 0 {
 		names := make([]string, len(b.data.Connectors))
 		for i, name := range b.data.Connectors {
 			names[i] = strings.TrimPrefix(name, "claude.ai ")
@@ -409,7 +462,7 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 		b.replying, b.cancel, b.done = "", nil, nil
 		return BotState{}, err
 	}
-	turn := botTurn{conversation: b.data.Conversation, resume: b.data.Started, model: b.data.Model, system: system, prompt: prompt, fresh: fresh, tools: tools, connectors: slices.Clone(b.data.Connectors), known: slices.Clone(b.data.KnownConnectors)}
+	turn := botTurn{engine: state.Provider, conversation: b.data.Conversation, resume: b.data.Started, model: state.Model, system: system, prompt: prompt, fresh: fresh, tools: tools, connectors: slices.Clone(b.data.Connectors), known: slices.Clone(b.data.KnownConnectors)}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
 }
@@ -464,6 +517,9 @@ func (b *Bot) turn(ctx context.Context, turn botTurn, delta func(string)) (strin
 	if err := os.MkdirAll(b.dir, 0700); err != nil {
 		return "", errors.New("Could not prepare the bot's folder.")
 	}
+	if turn.engine == "openai" {
+		return (codexBotEngine{}).Turn(ctx, b.dir, turn, delta)
+	}
 	return b.engine.Turn(ctx, b.dir, turn, delta)
 }
 
@@ -513,7 +569,7 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 	case err != nil:
 		m.Error = err.Error()
 	case m.Text == "":
-		m.Error = "Claude returned an empty reply."
+		m.Error = "The bot engine returned an empty reply."
 	}
 	if m.Routine != "" {
 		b.journalRoutineLocked(m, ctx.Err() != nil)

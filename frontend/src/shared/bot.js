@@ -125,9 +125,9 @@ export function botColorStyle(color) {
 // A scheduled task's reply shows once it has something to say: it stays hidden while it
 // works, and one that answers the silent marker disappears when it finishes.
 export const botSilent = '[silent]'
-export function botMessageVisible(m, replying) {
-  if (!m.routine) return true
-  if (m.error) return true
+export function botMessageVisible(m, replying, debug = false) {
+  if (m.error || m.steps?.some((step) => step.approval)) return true
+  if (!m.routine) return m.role !== 'assistant' || Boolean(m.text) || m.id === replying || (debug && !!m.steps?.length)
   const text = m.text.trim()
   return text !== '' && !(m.id === replying && botSilent.startsWith(text)) && text !== botSilent
 }

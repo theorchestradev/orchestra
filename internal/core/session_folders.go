@@ -174,6 +174,9 @@ func sidebarOrder(p *Workspace, ids []string) []string {
 	for _, sess := range p.Sessions {
 		known[sess.ID] = true
 	}
+	for _, browser := range p.Browsers {
+		known[browser.ID] = true
+	}
 	var order []string
 	for _, id := range ids {
 		if known[id] {

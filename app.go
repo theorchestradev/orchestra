@@ -1098,6 +1098,18 @@ func (a *App) SetBotPaused(paused bool) (core.BotState, error) {
 	}
 	return a.bot.SetPaused(paused)
 }
+func (a *App) SetBotDebug(debug bool) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetDebug(debug)
+}
+func (a *App) SetBotProvider(provider string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SetProvider(provider)
+}
 func (a *App) SetBotModel(model string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
@@ -1176,6 +1188,17 @@ func (a *App) BotJournal(before string) ([]core.BotJournalDay, error) {
 	}
 	return a.bot.Journal(before), nil
 }
+func (a *App) OpenBotJournalFolder() error {
+	if err := a.readyBot(); err != nil {
+		return err
+	}
+	dir, err := a.bot.JournalDirectory()
+	if err != nil {
+		return err
+	}
+	return apps.OpenFile(dir, false)
+}
+
 func (a *App) ForgetBotJournalEntry(day string, index int, text string) error {
 	if err := a.readyBot(); err != nil {
 		return err

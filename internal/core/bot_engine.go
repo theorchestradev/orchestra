@@ -28,6 +28,7 @@ var errBotSessionLost = errors.New("The bot's conversation was lost.")
 
 // botTurn is everything an engine needs for one reply.
 type botTurn struct {
+	engine       string
 	conversation string
 	resume       bool
 	model        string
@@ -93,18 +94,7 @@ func (e claudeEngine) Turn(ctx context.Context, dir string, turn botTurn, delta 
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	for scanner.Scan() {
-		var line struct {
-			Type  string `json:"type"`
-			Event struct {
-				Type  string `json:"type"`
-				Delta struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"delta"`
-			} `json:"event"`
-			IsError bool   `json:"is_error"`
-			Result  string `json:"result"`
-		}
+		var line claudeStreamMessage
 		if json.Unmarshal(scanner.Bytes(), &line) != nil {
 			continue
 		}
