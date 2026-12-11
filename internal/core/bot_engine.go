@@ -36,7 +36,8 @@ type botTurn struct {
 	prompt       string
 	fresh        string   // The prompt with earlier messages, for when the session is lost.
 	tools        string   // MCP config for the computer; "" leaves the bot without tools.
-	connectors   []string // claude.ai connectors the bot may read.
+	connectors   []string // MCP servers enabled for this provider.
+	scheduled    bool
 	known        []string // Every claude.ai connector Claude Code listed.
 }
 

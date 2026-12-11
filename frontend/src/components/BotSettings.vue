@@ -66,16 +66,19 @@ async function savePrompt() {
   await save({ prompt: prompt.value }, 'System prompt saved. The next reply uses it.')
   if (!error.value) prompt.value = bot.value.prompt || bot.value.defaultPrompt
 }
-// Connectors come from the signed-in Claude Code, which takes a few seconds to check them.
+// Ignore connector responses from a previous refresh or provider.
 const connectors = ref(null)
 const connectorError = ref('')
+let connectorRequest = 0
 async function loadConnectors() {
+  const request = ++connectorRequest
   connectors.value = null
   connectorError.value = ''
   try {
-    connectors.value = await call('BotConnectors')
+    const result = await call('BotConnectors')
+    if (request === connectorRequest) connectors.value = result
   } catch (e) {
-    connectorError.value = String(e?.message || e)
+    if (request === connectorRequest) connectorError.value = String(e?.message || e)
   }
 }
 const codexModels = ref([])
@@ -83,7 +86,7 @@ const models = computed(() => (bot.value?.provider === 'openai' ? codexModels.va
 watch(
   () => (bot.value ? bot.value.provider || 'anthropic' : ''),
   async (provider) => {
-    if (provider === 'anthropic') loadConnectors()
+    if (provider) loadConnectors()
     if (provider === 'openai') {
       try {
         codexModels.value = (await call('AgentModels', 'codex')) || []
@@ -93,18 +96,19 @@ watch(
     }
   },
 )
-const connectorLabel = (name) => name.replace(/^claude\.ai /, '')
-const connectorStatus = { 'needs-auth': 'Needs sign-in on claude.ai', failed: 'Not responding' }
+const connectorLabel = (name) => (bot.value?.provider === 'openai' ? name : name.replace(/^claude\.ai /, ''))
+const connectorStatus = computed(() => ({
+  'needs-auth': bot.value?.provider === 'openai' ? 'Needs sign-in in Codex' : 'Needs sign-in on claude.ai',
+  failed: 'Not responding',
+}))
 async function toggleConnector(name) {
   const enabled = bot.value.connectors || []
   const next = enabled.includes(name) ? enabled.filter((n) => n !== name) : [...enabled, name]
-  error.value = saved.value = ''
-  try {
-    bot.value = await call('SetBotConnectors', next)
+  await run(async () => {
+    const state = await call('SetBotConnectors', next)
     saved.value = 'Connectors saved. The next reply uses them.'
-  } catch (e) {
-    error.value = String(e?.message || e)
-  }
+    return state
+  })
 }
 async function cancelRoutine(r) {
   error.value = saved.value = ''
@@ -448,41 +452,46 @@ onBeforeUnmount(() => stop?.())
             </div>
           </label>
           <p v-if="bot.provider === 'openai'" class="muted caption bot-connectors-intro">
-            Uses your ChatGPT sign-in in Codex. Claude connectors are available with Claude Code.
+            Choose which of your enabled Codex MCP servers the bot can use. Tools marked read-only run on their own.
+            Other tools ask for approval, and scheduled tasks can only read.
           </p>
-          <template v-else>
-            <p class="muted caption bot-connectors-intro">
-              Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists
-              and reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to
-              allow that call, and scheduled tasks can only read.
-            </p>
-            <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
-            <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
-            <p v-else-if="!connectors.length" class="muted caption">
-              No claude.ai connectors found. Connect them on claude.ai, then check again.
-            </p>
-            <div v-for="c in connectors || []" :key="c.name" class="setting-row">
-              <div>
-                <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
-                <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
-              </div>
-              <button
-                :id="`connector-${c.name}`"
-                class="switch"
-                :class="{ on: bot.connectors?.includes(c.name) }"
-                role="switch"
-                :aria-checked="!!bot.connectors?.includes(c.name)"
-                :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
-                :disabled="c.status !== 'connected' && !bot.connectors?.includes(c.name)"
-                @click="toggleConnector(c.name)"
-              >
-                <span />
-              </button>
+          <p v-else class="muted caption bot-connectors-intro">
+            Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists and
+            reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to allow that
+            call, and scheduled tasks can only read.
+          </p>
+          <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
+          <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
+          <p v-else-if="!connectors.length" class="muted caption">
+            {{
+              bot.provider === 'openai'
+                ? 'No enabled MCP servers found in Codex.'
+                : 'No claude.ai connectors found. Connect them on claude.ai, then check again.'
+            }}
+          </p>
+          <div v-for="c in connectors || []" :key="c.name" class="setting-row">
+            <div>
+              <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
+              <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
             </div>
-            <div v-if="connectors || connectorError" class="bot-prompt-actions">
-              <button class="standard-button" @click="loadConnectors">Check Again</button>
-            </div>
-          </template>
+            <button
+              :id="`connector-${c.name}`"
+              class="switch"
+              :class="{ on: bot.connectors?.includes(c.name) }"
+              role="switch"
+              :aria-checked="!!bot.connectors?.includes(c.name)"
+              :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
+              :disabled="
+                busy || (c.status !== 'connected' && c.status !== 'configured' && !bot.connectors?.includes(c.name))
+              "
+              @click="toggleConnector(c.name)"
+            >
+              <span />
+            </button>
+          </div>
+          <div v-if="connectors || connectorError" class="bot-prompt-actions">
+            <button class="standard-button" @click="loadConnectors">Check Again</button>
+          </div>
         </div>
       </section>
       <section class="settings-group" aria-label="Scheduled Tasks">

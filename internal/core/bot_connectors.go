@@ -27,9 +27,9 @@ const (
 	botApprovalInput   = 4 << 10
 )
 
-// BotConnector is a claude.ai connector the signed-in Claude Code can use.
+// BotConnector is an MCP server offered by the selected provider.
 type BotConnector struct {
-	Name   string `json:"name"`   // As Claude Code names it, such as "claude.ai Gmail".
+	Name   string `json:"name"`
 	Status string `json:"status"` // "connected", "needs-auth" or "failed".
 }
 
@@ -79,8 +79,14 @@ func connectorTool(enabled []string, tool string) (string, bool) {
 	return "", false
 }
 
-// ListConnectors asks Claude Code for the user's claude.ai connectors.
+// ListConnectors lists the MCP servers available for the selected provider.
 func (b *Bot) ListConnectors(ctx context.Context) ([]BotConnector, error) {
+	b.mu.Lock()
+	codex := b.data.Provider == "openai"
+	b.mu.Unlock()
+	if codex {
+		return b.listCodexConnectors(ctx)
+	}
 	env := environmentMap()
 	executable := agentExecutable(env, "claude")
 	if executable == "" {
@@ -111,16 +117,21 @@ func (b *Bot) ListConnectors(ctx context.Context) ([]BotConnector, error) {
 
 // SetConnectors chooses the connectors the bot may read.
 func (b *Bot) SetConnectors(names []string) (BotState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	codex := b.data.Provider == "openai"
 	enabled := []string{}
 	for _, name := range names {
-		if strings.HasPrefix(name, "claude.ai ") && !slices.Contains(enabled, name) {
+		if name != "" && (codex || strings.HasPrefix(name, "claude.ai ")) && !slices.Contains(enabled, name) {
 			enabled = append(enabled, name)
 		}
 	}
 	slices.Sort(enabled)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.data.Connectors = enabled
+	if codex {
+		b.data.CodexConnectors = enabled
+	} else {
+		b.data.Connectors = enabled
+	}
 	return b.changedLocked()
 }
 
