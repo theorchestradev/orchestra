@@ -19,7 +19,7 @@ claude.ai Broken: https://example.com/mcp - ✘ Failed to connect
 plugin:pdf-viewer:pdf: npx -y @modelcontextprotocol/server-pdf --stdio - ✔ Connected
 `
 	got := parseConnectors(output)
-	want := []BotConnector{{"claude.ai Gmail", "connected"}, {"claude.ai Slack", "needs-auth"}, {"claude.ai Broken", "failed"}}
+	want := []BotConnector{{Name: "claude.ai Gmail", Status: "connected"}, {Name: "claude.ai Slack", Status: "needs-auth"}, {Name: "claude.ai Broken", Status: "failed"}}
 	if !slices.Equal(got, want) {
 		t.Fatalf("connectors = %+v", got)
 	}

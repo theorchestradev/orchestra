@@ -452,8 +452,8 @@ onBeforeUnmount(() => stop?.())
             </div>
           </label>
           <p v-if="bot.provider === 'openai'" class="muted caption bot-connectors-intro">
-            Choose which of your enabled Codex MCP servers the bot can use. Tools marked read-only run on their own.
-            Other tools ask for approval, and scheduled tasks can only read.
+            Choose which of your connected ChatGPT apps and enabled Codex MCP servers the bot can use. Tools marked
+            read-only run on their own. Other tools ask for approval, and scheduled tasks can only read.
           </p>
           <p v-else class="muted caption bot-connectors-intro">
             Let the bot use the connectors you use with Claude, such as Gmail or Google Calendar. It searches, lists and
@@ -465,13 +465,13 @@ onBeforeUnmount(() => stop?.())
           <p v-else-if="!connectors.length" class="muted caption">
             {{
               bot.provider === 'openai'
-                ? 'No enabled MCP servers found in Codex.'
+                ? 'No connected ChatGPT apps or enabled MCP servers found in Codex.'
                 : 'No claude.ai connectors found. Connect them on claude.ai, then check again.'
             }}
           </p>
           <div v-for="c in connectors || []" :key="c.name" class="setting-row">
             <div>
-              <label :for="`connector-${c.name}`">{{ connectorLabel(c.name) }}</label>
+              <label :for="`connector-${c.name}`">{{ c.label || connectorLabel(c.name) }}</label>
               <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
             </div>
             <button
@@ -480,7 +480,7 @@ onBeforeUnmount(() => stop?.())
               :class="{ on: bot.connectors?.includes(c.name) }"
               role="switch"
               :aria-checked="!!bot.connectors?.includes(c.name)"
-              :aria-label="`Let the bot use ${connectorLabel(c.name)}`"
+              :aria-label="`Let the bot use ${c.label || connectorLabel(c.name)}`"
               :disabled="
                 busy || (c.status !== 'connected' && c.status !== 'configured' && !bot.connectors?.includes(c.name))
               "

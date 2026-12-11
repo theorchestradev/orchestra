@@ -30,6 +30,7 @@ const (
 // BotConnector is an MCP server offered by the selected provider.
 type BotConnector struct {
 	Name   string `json:"name"`
+	Label  string `json:"label,omitempty"`
 	Status string `json:"status"` // "connected", "needs-auth" or "failed".
 }
 
