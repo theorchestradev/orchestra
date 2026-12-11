@@ -4,6 +4,15 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.51.0 — 2026-12-11
+
+### New
+
+- Use your enabled Codex MCP servers with the OpenAI-powered Bot. In
+  **Settings → Bot → Access**, choose which servers the Bot can use. The
+  Bot reuses each server’s existing authentication, asks before running tools
+  that aren't marked read-only, and limits scheduled tasks to read-only tools.
+
 ## 0.50.0 — 2026-12-11
 
 ### New
