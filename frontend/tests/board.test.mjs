@@ -5,14 +5,14 @@ import { JSDOM } from 'jsdom'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
 
-test('Board places sessions by activity and pull request state, opens cards and keeps shells out', async () => {
+test('Board places sessions by session activity, shows pull request state, opens cards and keeps shells out', async () => {
   const dom = new JSDOM('<div id="root"></div>')
   const globals = ['window', 'document', 'Element', 'HTMLElement', 'SVGElement']
   for (const key of globals) globalThis[key] = dom.window[key]
   const Vue = await import('vue')
   const appearance = await import('../src/shared/appearance.js')
   const { repositoryLabel, sessionRepository } = await import('../src/shared/workspace.js')
-  const { sessionStage, stageGroups } = await import('../src/shared/sessionGroups.js')
+  const { stateLabels } = await import('../src/shared/pullRequest.js')
   const { descriptor } = parse(readFileSync(new URL('../src/components/Board.vue', import.meta.url), 'utf8'))
   const sessions = [
     {
@@ -47,7 +47,10 @@ test('Board places sessions by activity and pull request state, opens cards and 
   const props = Vue.reactive({ workspaces: [workspace], currentWorkspaceId: 'w', appearance: 'dark' })
   const pullRequests = Vue.reactive(new Map())
   const loaded = []
-  const states = { b: { state: 'open', branch: 'feat/waiting' }, c: { state: 'merged', branch: 'feat/merged' } }
+  const states = {
+    b: { number: 38, state: 'open', branch: 'feat/waiting' },
+    c: { number: 31, state: 'merged', branch: 'feat/merged' },
+  }
   const pullRequestKey = (session) => session.id
   const loadPullRequest = async ({ id }) => {
     loaded.push(id)
@@ -69,10 +72,9 @@ test('Board places sessions by activity and pull request state, opens cards and 
     'loadPullRequest',
     'pullRequestKey',
     'pullRequests',
-    'sessionStage',
-    'stageGroups',
+    'stateLabels',
     source +
-      '\nreturn { workspaceFilter, createWorkspace, columns, count, branch, place, agentName, status, agentIcon }',
+      '\nreturn { workspaceFilter, createWorkspace, columns, count, branch, pullRequestLabel, place, agentName, status, agentIcon }',
   )
   const render = new Function('Vue', compile(descriptor.template.content, { prefixIdentifiers: true }).code)(Vue)
   const events = []
@@ -96,8 +98,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
           loadPullRequest,
           pullRequestKey,
           pullRequests,
-          sessionStage,
-          stageGroups,
+          stateLabels,
         ),
         ...Vue.toRefs(props),
       }),
@@ -112,25 +113,27 @@ test('Board places sessions by activity and pull request state, opens cards and 
     const column = (id) => dom.window.document.querySelector('#board-' + id).closest('section')
     const cardCount = (id) => column(id).querySelectorAll('.board-card').length
     assert.deepEqual(loaded, ['a', 'b', 'c'])
-    assert.deepEqual(['todo', 'progress', 'needs', 'review', 'done'].map(cardCount), [1, 1, 1, 0, 1])
+    assert.deepEqual(['ready', 'progress', 'needs', 'stopped'].map(cardCount), [1, 1, 1, 1])
     assert.match(dom.window.document.body.textContent, /4 sessions/)
     assert.match(column('progress').textContent, /feat\/long/)
     assert.match(column('progress').textContent, /Codex · Agent working/)
     assert.match(column('needs').textContent, /feat\/waiting/)
-    assert.match(column('done').textContent, /Pi · Ready to restart/)
-    pullRequests.set('a', { state: 'draft' })
+    assert.match(column('stopped').textContent, /Pi · Ready to restart/)
+    assert.match(column('stopped').textContent, /PR #31 · Merged/)
+    pullRequests.set('a', { number: 42, state: 'draft' })
     props.appearance = 'light'
     await Vue.nextTick()
     assert.equal(cardCount('progress'), 1)
+    assert.match(column('progress').textContent, /PR #42 · Draft/)
     sessions[0].activity = 'waiting'
     sessions[1].activity = 'working'
     props.workspaces = [{ ...workspace }]
     await Vue.nextTick()
-    assert.deepEqual(['progress', 'needs', 'review'].map(cardCount), [1, 1, 0])
+    assert.deepEqual(['progress', 'needs', 'stopped'].map(cardCount), [1, 1, 1])
     sessions[1].running = false
     props.workspaces = [{ ...workspace }]
     await Vue.nextTick()
-    assert.deepEqual(['progress', 'needs', 'review'].map(cardCount), [0, 1, 1])
+    assert.deepEqual(['progress', 'needs', 'stopped'].map(cardCount), [0, 1, 2])
     const card = column('needs').querySelector('.board-card')
     assert.match(card.querySelector('img').src, /CodexIcon.svg/)
     card.click()
@@ -141,7 +144,7 @@ test('Board places sessions by activity and pull request state, opens cards and 
     workspace.sessions = []
     props.workspaces = [{ ...workspace }]
     await Vue.nextTick()
-    assert.equal(dom.window.document.querySelectorAll('.board-empty').length, 5)
+    assert.equal(dom.window.document.querySelectorAll('.board-empty').length, 4)
   } finally {
     app.unmount()
     dom.window.close()
