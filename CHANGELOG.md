@@ -4,6 +4,23 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.52.0 — 2026-12-12
+
+### New
+
+- Open or close Web Inspector for the current page from the Browser toolbar
+  on macOS and Linux.
+
+### Changed
+
+- The Board groups sessions into **Ready**, **Running**, **Needs you**, and
+  **Stopped**. Pull request numbers and states appear on session cards.
+
+### Fixed
+
+- Align Browser controls with the sidebar toggle and standardize spacing
+  in the **Changes**, **Files**, and **PR** panels and in the status bar.
+
 ## 0.51.1 — 2026-12-11
 
 ### Fixed
