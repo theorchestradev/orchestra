@@ -85,10 +85,11 @@ func Close(id string) { closeView(id) }
 // Navigate loads address, which the caller has already validated as HTTP(S).
 func Navigate(id, address string) { command(id, "navigate", address) }
 
-func Back(id string)    { command(id, "back", "") }
-func Forward(id string) { command(id, "forward", "") }
-func Reload(id string)  { command(id, "reload", "") }
-func Stop(id string)    { command(id, "stop", "") }
+func ToggleDevTools(id string) { command(id, "toggleDevTools", "") }
+func Back(id string)           { command(id, "back", "") }
+func Forward(id string)        { command(id, "forward", "") }
+func Reload(id string)         { command(id, "reload", "") }
+func Stop(id string)           { command(id, "stop", "") }
 
 // Focus gives the page keyboard focus.
 func Focus(id string) { command(id, "focus", "") }

@@ -9,6 +9,17 @@
 // reach the Wails bridge. Every view shares one non-persistent data store, which macOS discards
 // when the app quits. The file uses manual reference counting, like the rest of the app.
 
+// WebKit exposes programmatic control of its local inspector through private selectors on macOS.
+@protocol OrchestraWebInspector <NSObject>
+- (BOOL)isVisible;
+- (void)show;
+- (void)close;
+@end
+
+@interface WKWebView (OrchestraInspector)
+- (id<OrchestraWebInspector>)_inspector;
+@end
+
 @interface OrchestraBrowser : NSObject <WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic, copy) NSString *identifier;
 @property(nonatomic, retain) WKWebView *webView;
@@ -57,6 +68,8 @@ static NSRect frameFor(NSView *host, double x, double y, double w, double h) {
   if (!self) return nil;
   self.identifier = identifier;
   WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
+  if ([config.preferences respondsToSelector:@selector(_setDeveloperExtrasEnabled:)])
+    [config.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
   config.websiteDataStore = dataStore;
   config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
   WKWebView *view = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
@@ -303,7 +316,15 @@ void orchestraBrowserCommand(char *cid, char *ccommand, char *curl) {
       [view reload];
     else if ([command isEqualToString:@"stop"])
       [view stopLoading];
-    else if ([command isEqualToString:@"focus"] && !view.hidden)
+    else if ([command isEqualToString:@"toggleDevTools"] && [view respondsToSelector:@selector(_inspector)]) {
+      id<OrchestraWebInspector> inspector = [view _inspector];
+      if (![inspector respondsToSelector:@selector(isVisible)] || ![inspector respondsToSelector:@selector(show)] ||
+          ![inspector respondsToSelector:@selector(close)]) return;
+      if ([inspector isVisible])
+        [inspector close];
+      else
+        [inspector show];
+    } else if ([command isEqualToString:@"focus"] && !view.hidden)
       [view.window makeFirstResponder:view];
   });
 }

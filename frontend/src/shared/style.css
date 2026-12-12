@@ -892,7 +892,7 @@ input::placeholder {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px 8px 8px 16px;
+  padding: 12px 8px 15px 16px;
   min-width: 0;
   --wails-draggable: drag;
 }
@@ -901,6 +901,12 @@ input::placeholder {
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+.diff-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px 8px 16px;
 }
 .diff-title h2 {
   font-size: calc(11px * var(--ui-font-scale, 1));
@@ -3579,7 +3585,7 @@ input::placeholder {
 .status-summary {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 .status-context {
@@ -3598,12 +3604,6 @@ input::placeholder {
 /* Only items that truncate give up space; the others would overflow into their neighbors. */
 .status-context > .status-item:not(.truncate) {
   flex-shrink: 0;
-}
-.status-summary > .status-item {
-  gap: 10px;
-}
-.status-item > .status-item {
-  gap: 5px;
 }
 .status-item img {
   width: 12px;
@@ -4438,9 +4438,6 @@ input::placeholder {
 .status-button.update-available {
   color: var(--accent);
 }
-.usage-status {
-  gap: 8px;
-}
 .context-status-value {
   font-variant-numeric: tabular-nums;
 }
@@ -4958,8 +4955,7 @@ input::placeholder {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-top: 1px solid transparent;
-  padding: 6px 0;
+  padding-bottom: 6px;
 }
 .session-file-row {
   display: flex;
@@ -5081,14 +5077,13 @@ input::placeholder {
   min-height: 0;
   overflow: auto;
   overflow-wrap: anywhere;
-  border-top: 1px solid transparent;
   line-height: 1.45;
 }
 .pr-header {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 14px;
+  padding: 0 14px 12px;
 }
 .pr-view {
   display: inline-flex;
@@ -5957,7 +5952,7 @@ input::placeholder {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 44px;
+  min-height: 52px;
   padding: 8px 12px;
   box-shadow: inset 0 -1px var(--rule);
   color: var(--muted);

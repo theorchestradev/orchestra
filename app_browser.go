@@ -127,10 +127,11 @@ func (a *App) BrowserNavigate(id, input string) (string, error) {
 	return address, nil
 }
 
-func (a *App) BrowserBack(id string)    { browser.Back(id) }
-func (a *App) BrowserForward(id string) { browser.Forward(id) }
-func (a *App) BrowserReload(id string)  { browser.Reload(id) }
-func (a *App) BrowserStop(id string)    { browser.Stop(id) }
-func (a *App) BrowserFocus(id string)   { browser.Focus(id) }
+func (a *App) BrowserToggleDevTools(id string) { browser.ToggleDevTools(id) }
+func (a *App) BrowserBack(id string)           { browser.Back(id) }
+func (a *App) BrowserForward(id string)        { browser.Forward(id) }
+func (a *App) BrowserReload(id string)         { browser.Reload(id) }
+func (a *App) BrowserStop(id string)           { browser.Stop(id) }
+func (a *App) BrowserFocus(id string)          { browser.Focus(id) }
 
 func (a *App) browserURL(id string) (string, error) { return a.store.BrowserURL(id) }

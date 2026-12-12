@@ -342,30 +342,6 @@ onBeforeUnmount(() => {
           <Icon name="xmark" :size="12" />
         </button>
       </div>
-      <p v-if="activeTab === 'Changes' && diff?.scope" class="muted caption truncate" :title="scopeDetail">
-        {{ scopeLabel }}
-      </p>
-      <div v-if="activeTab === 'Changes' && diff?.scope" class="theme-select general-select">
-        <select v-model="sinceStart" aria-label="Changes comparison" @change="refresh">
-          <option :value="false">Branch changes</option>
-          <option :value="true">
-            {{
-              session.adoptedDirectory
-                ? 'Checkout baseline'
-                : session.worktreeDirectory
-                  ? 'Since the worktree started'
-                  : 'Uncommitted changes'
-            }}
-          </option>
-        </select>
-        <Icon name="chevron.up.chevron.down" :size="10" />
-      </div>
-      <p v-if="activeTab === 'Changes' && diff?.scope" class="diff-totals caption" aria-live="polite">
-        {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}
-        <span class="diff-additions">+{{ diff.additions }}</span>
-        <span class="diff-deletions">−{{ diff.deletions }}</span>
-        <span v-if="diff.truncated" class="muted">· Some changes are too large to show</span>
-      </p>
     </header>
     <SessionFiles
       v-if="activeTab === 'Files'"
@@ -396,6 +372,32 @@ onBeforeUnmount(() => {
       role="tabpanel"
       aria-labelledby="session-tab-Changes"
     >
+      <div v-if="diff?.scope" class="diff-summary">
+        <p class="muted caption truncate" :title="scopeDetail">
+          {{ scopeLabel }}
+        </p>
+        <div class="theme-select general-select">
+          <select v-model="sinceStart" aria-label="Changes comparison" @change="refresh">
+            <option :value="false">Branch changes</option>
+            <option :value="true">
+              {{
+                session.adoptedDirectory
+                  ? 'Checkout baseline'
+                  : session.worktreeDirectory
+                    ? 'Since the worktree started'
+                    : 'Uncommitted changes'
+              }}
+            </option>
+          </select>
+          <Icon name="chevron.up.chevron.down" :size="10" />
+        </div>
+        <p class="diff-totals caption" aria-live="polite">
+          {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}
+          <span class="diff-additions">+{{ diff.additions }}</span>
+          <span class="diff-deletions">−{{ diff.deletions }}</span>
+          <span v-if="diff.truncated" class="muted">· Some changes are too large to show</span>
+        </p>
+      </div>
       <div v-if="error" class="diff-empty" role="alert">
         <Icon name="exclamationmark.triangle" :size="28" />
         <p>{{ error }}</p>

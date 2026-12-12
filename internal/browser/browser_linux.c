@@ -157,6 +157,7 @@ static Browser *create(const char *id) {
   g_object_ref_sink(b->view);
   g_object_set_data(G_OBJECT(b->view), "orchestra-browser", b);
   WebKitSettings *settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(b->view));
+  webkit_settings_set_enable_developer_extras(settings, TRUE);
   webkit_settings_set_javascript_can_open_windows_automatically(settings, FALSE);
   for (const char **p = (const char *[]){"notify::title", "notify::uri", "notify::is-loading",
                                          "notify::estimated-load-progress", NULL};
@@ -226,7 +227,13 @@ static gboolean run(gpointer data) {
         webkit_web_view_reload(view);
       else if (strcmp(op->command, "stop") == 0)
         webkit_web_view_stop_loading(view);
-      else if (strcmp(op->command, "focus") == 0 && gtk_widget_get_visible(b->view))
+      else if (strcmp(op->command, "toggleDevTools") == 0) {
+        WebKitWebInspector *inspector = webkit_web_view_get_inspector(view);
+        if (webkit_web_inspector_get_web_view(inspector))
+          webkit_web_inspector_close(inspector);
+        else
+          webkit_web_inspector_show(inspector);
+      } else if (strcmp(op->command, "focus") == 0 && gtk_widget_get_visible(b->view))
         gtk_widget_grab_focus(b->view);
     }
   }

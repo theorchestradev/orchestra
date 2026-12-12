@@ -11,6 +11,8 @@ The address field takes `localhost:3000`, `127.0.0.1:8080/path`, a host name or 
 others to HTTPS. ⌘L (Ctrl+L) focuses the address and ⌘R (Ctrl+R) reloads while focus
 is in Orchestra; once you click into the page, the page receives your keys.
 
+Use **Toggle Developer Tools** beside the address field to open or close Web Inspector for the current page.
+
 Local `.html` and `.htm` files also open in Browser views. Enter their absolute path
 or `file:///` address. Orchestra serves the document and relative assets from its
 directory through a temporary loopback server; the native view never reads `file:`
@@ -73,7 +75,7 @@ showed, or on the address you entered when no page has loaded yet.
 
 ## Limitations
 
-- No downloads, DevTools, extensions, saved passwords or browser profile.
+- No downloads, extensions, saved passwords or browser profile.
 - JavaScript alerts and confirmations appear as app sheets on macOS and WebKit dialogs
   on Linux.
 - Not available in the visual preview (`?preview=1`), which cannot embed pages.

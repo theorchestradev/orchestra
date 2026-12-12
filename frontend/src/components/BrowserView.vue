@@ -184,6 +184,17 @@ onBeforeUnmount(() => {
         />
       </div>
       <button
+        v-if="supported && !preview"
+        type="button"
+        class="icon-button"
+        aria-label="Toggle Developer Tools"
+        title="Toggle Developer Tools"
+        :disabled="!showsPage"
+        @click="run('BrowserToggleDevTools')"
+      >
+        <Icon name="terminal" :size="14" />
+      </button>
+      <button
         type="button"
         class="icon-button"
         aria-label="Open in External Browser"

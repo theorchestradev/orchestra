@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { agents, agentIcon, activityLabel, isTerminal } from '../shared/appearance'
 import { repositoryLabel, sessionRepository } from '../shared/workspace'
 import { loadPullRequest, pullRequestKey, pullRequests } from './SessionPullRequest.vue'
-import { sessionStage, stageGroups } from '../shared/sessionGroups'
+import { stateLabels } from '../shared/pullRequest'
 import Icon from './Icon.vue'
 
 const props = defineProps({ workspaces: Array, currentWorkspaceId: String, appearance: String })
@@ -23,9 +23,22 @@ const cards = computed(() =>
     ),
 )
 const columns = computed(() => {
-  const groups = stageGroups.map((group) => ({ ...group, sessions: [] }))
+  const groups = [
+    { id: 'ready', name: 'Ready', sessions: [] },
+    { id: 'progress', name: 'Running', sessions: [] },
+    { id: 'needs', name: 'Needs you', sessions: [] },
+    { id: 'stopped', name: 'Stopped', sessions: [] },
+  ]
   for (const card of cards.value) {
-    const id = sessionStage(card.session, pullRequests.get(pullRequestKey(card.session))?.state)
+    const { session } = card
+    const active = session.running && !session.restored
+    const id = active
+      ? session.activity === 'waiting'
+        ? 'needs'
+        : 'progress'
+      : session.hasLaunched
+        ? 'stopped'
+        : 'ready'
     groups.find((group) => group.id === id).sessions.push(card)
   }
   return groups
@@ -54,6 +67,11 @@ function branch(session) {
   return (
     pullRequests.get(pullRequestKey(session))?.branch || (session.adoptedDirectory ? '' : session.worktreeBranch) || ''
   )
+}
+function pullRequestLabel(session) {
+  const pr = pullRequests.get(pullRequestKey(session))
+  const state = stateLabels[pr?.state]
+  return pr?.number && state ? `PR #${pr.number} · ${state}` : ''
 }
 function place(card) {
   return [card.workspace.name, repositoryLabel(card.workspace, card.session)].filter(Boolean).join(' · ')
@@ -112,6 +130,9 @@ function status(session) {
               ><Icon name="arrow.triangle.branch" :size="12" />{{ branch(card.session) }}</span
             >
             <span class="board-card-place"><Icon name="folder" :size="11" />{{ place(card) }}</span>
+            <span v-if="pullRequestLabel(card.session)" class="board-card-branch">
+              <Icon name="arrow.triangle.pull" :size="12" />{{ pullRequestLabel(card.session) }}
+            </span>
             <span class="board-card-status">
               <span
                 class="activity-dot"
@@ -177,7 +198,7 @@ function status(session) {
 }
 .board-columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(170px, 1fr));
+  grid-template-columns: repeat(4, minmax(170px, 1fr));
   align-items: stretch;
   gap: 12px;
   padding: 0 24px 24px;
