@@ -181,6 +181,14 @@ const sourcesOf = (p) =>
       url: 'https://linear.app',
       repositoryID: s.repositoryID,
     })),
+    ...(p.jiraSources || []).map((s) => ({
+      id: s.id,
+      provider: 'jira',
+      kind: 'workItems',
+      name: s.name,
+      url: 'https://' + s.site,
+      repositoryID: s.repositoryID,
+    })),
   ].map((s) => ({ ...s, hidden: (p.hiddenSources || []).includes(s.id) }))
 const clone = () => {
     const copy = structuredClone(state)
@@ -360,6 +368,40 @@ const openRouterAccount = () =>
       }
     : { configured: false }
 const linearDisconnected = new Set()
+// Jira starts disconnected, so the preview shows the connection form.
+const jiraConnected = new Set()
+const jiraAccount = {
+  id: 'preview-jira',
+  name: 'Preview Account',
+  site: 'example.atlassian.net',
+  email: 'me@example.com',
+}
+const jiraIssue = {
+  id: '10042',
+  identifier: 'DESK-42',
+  title: 'Show Jira issues beside GitHub and Linear in Work Items',
+  url: 'https://example.atlassian.net/browse/DESK-42',
+  status: 'In Progress',
+  description:
+    "## Goal\n\nList the project's issues in Work Items and start a session from one.\n\n- Keep the issue key in the branch name\n- _[Attachment: open the issue in Jira to view it]_",
+}
+const jiraWorkItem = (source) => ({
+  provider: 'jira',
+  sourceID: source.id,
+  repositoryID: source.repositoryID || '',
+  id: jiraIssue.id,
+  identifier: jiraIssue.identifier,
+  title: jiraIssue.title,
+  url: jiraIssue.url,
+  state: 'open',
+  status: jiraIssue.status,
+  author: { id: 'sam', login: 'Sam' },
+  assignees: [{ id: 'alex', login: 'Alex' }],
+  labels: [{ name: 'desktop', color: '8b8d98' }],
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  can: { comments: true, chooseRepository: true },
+})
 const linearIssue = {
   id: 'linear-issue-preview',
   identifier: 'ENG-123',
@@ -664,6 +706,43 @@ export const backend = {
   RemoveLinearSource: (pid, source) => {
     const p = state.workspaces.find((p) => p.id === pid)
     p.linearSources = p.linearSources.filter((s) => s.id !== source)
+    p.hiddenSources = (p.hiddenSources || []).filter((id) => id !== source)
+    return changed()
+  },
+  JiraAccount: (pid) => (jiraConnected.has(pid) ? jiraAccount : {}),
+  ConnectJira: (pid, site) => {
+    if (!/^(https?:\/\/)?[a-z0-9-]+(\.atlassian\.net)?\/?$/i.test(site.trim()))
+      throw Error('Enter your Jira Cloud site, such as example.atlassian.net.')
+    jiraConnected.add(pid)
+    return jiraAccount
+  },
+  DisconnectJira: (pid) => {
+    jiraConnected.delete(pid)
+  },
+  JiraProjects: () => [
+    { id: 'DESK', name: 'Desktop' },
+    { id: 'WEB', name: 'A project with a very long name for narrow settings windows' },
+  ],
+  SaveJiraSource: (pid, source) => {
+    if (/\border\s+by\b/i.test(source.jql))
+      throw Error('Leave ORDER BY out of the JQL filter. Work Items sorts the issues itself.')
+    const p = state.workspaces.find((p) => p.id === pid)
+    p.jiraSources ||= []
+    const project = backend.JiraProjects().find((project) => project.id === source.projectKey)
+    const value = {
+      ...source,
+      id: source.id || 'jira:' + id(),
+      site: jiraAccount.site,
+      name: `${project.name} (${project.id})`,
+    }
+    const index = p.jiraSources.findIndex((s) => s.id === value.id)
+    if (index < 0) p.jiraSources.push(value)
+    else p.jiraSources[index] = value
+    return changed()
+  },
+  RemoveJiraSource: (pid, source) => {
+    const p = state.workspaces.find((p) => p.id === pid)
+    p.jiraSources = p.jiraSources.filter((s) => s.id !== source)
     p.hiddenSources = (p.hiddenSources || []).filter((id) => id !== source)
     return changed()
   },
@@ -1765,6 +1844,10 @@ export const backend = {
       if (linearDisconnected.has(pid)) throw Error('Connect Linear in Edit Workspace → Work Items.')
       return status === 'closed' ? [] : [linearWorkItem(structuredClone(linearIssue), source)]
     }
+    if (source.provider === 'jira') {
+      if (!jiraConnected.has(pid)) throw Error('Connect Jira in Edit Workspace → Work Items.')
+      return status === 'closed' ? [] : [jiraWorkItem(source)]
+    }
     return structuredClone(repositoryItems(source.repositoryID))
       .filter(
         (i) => (status === 'all' || i.state === status) && Boolean(i.pull_request) === (source.kind === 'reviews'),
@@ -1801,6 +1884,20 @@ export const backend = {
     `Check: server-tests (ubuntu-latest)\nConclusion: failure\nURL: https://github.com/example/orchestra/actions/runs/1/job/${jobID}\n\nLog:\n\`\`\`\n--- FAIL: TestPreview (0.01s)\n\`\`\``,
   WorkItemDetail: (pid, sid, itemID) => {
     const source = sourceFor(pid, sid)
+    if (source.provider === 'jira')
+      return {
+        ...jiraWorkItem(source),
+        body: jiraIssue.description,
+        comments: [
+          {
+            id: 'c1',
+            author: { id: 'sam', login: 'Sam' },
+            createdAt: new Date().toISOString(),
+            body: 'Keep it **read-only** for now.',
+          },
+        ],
+        prompt: `Work on this Jira issue: ${jiraIssue.url}\n${jiraIssue.identifier}: ${jiraIssue.title}\n\nIssue description (Markdown):\n${jiraIssue.description}`,
+      }
     if (source.provider === 'linear')
       return {
         ...linearWorkItem(structuredClone(linearIssue), source),

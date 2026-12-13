@@ -97,7 +97,7 @@ async function commit() {
             <label :for="id + '-username'">Username</label>
             <p :id="id + '-username-description'" class="muted caption">
               Fills <code>{username}</code>, such as <code>leo</code>. Orchestra never reads it from your computer, Git,
-              GitHub or Linear.
+              GitHub, Linear or Jira.
             </p>
           </div>
           <input
@@ -139,7 +139,7 @@ async function commit() {
         <p v-if="preview.error" class="error" role="alert">{{ preview.error }}</p>
         <template v-else>
           <p class="muted caption">
-            Work items fill <code>{identifier}</code> with a GitHub number or a Linear key, and
+            Work items fill <code>{identifier}</code> with a GitHub number or a Linear or Jira key, and
             <code>{title}</code> with their title; other sessions use the session name as the title. When a value is
             missing, Orchestra uses <code>orchestra/&lt;session name&gt;</code>. Names that exist get <code>-2</code>,
             <code>-3</code> and so on.

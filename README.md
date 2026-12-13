@@ -22,8 +22,8 @@
   workspace Scratchpad through the `orchestra` CLI. Nothing is typed into a terminal
   unless you choose to.
 - **Work Items, Reviews and diffs:** browse the issues (Work Items) and pull requests
-  (Reviews) of every GitHub repository in a workspace. Add read-only [Linear sources](docs/linear.md),
-  filter issues by source, choose an execution repository and start a linked session. Review
+  (Reviews) of every GitHub repository in a workspace. Add read-only [Linear sources](docs/linear.md) and
+  [Jira Cloud sources](docs/jira.md), filter issues by source, choose an execution repository and start a linked session. Review
   each session's [branch changes](docs/changes.md), including uncommitted edits.
   When the session's branch has multiple current pull requests, use the PR pane's
   selector to switch between their checks and activity.
@@ -81,7 +81,7 @@ For the GitHub views, install the [GitHub CLI](https://cli.github.com/) and run
    Control → Branch Naming**, or for one workspace in its settings: identifier and title
    (`eng-123-fix-login-error`), `{username}/` or `{type}/` before them, or a custom
    format with `{username}`, `{identifier}`, `{title}` and `{type}`. Work items fill
-   `{identifier}` with a GitHub number or a Linear key and `{title}` with their title;
+   `{identifier}` with a GitHub number or a Linear or Jira key and `{title}` with their title;
    other sessions use the session name as the title. You enter the username and type
    yourself; Orchestra never reads or infers them. When a value is missing, the branch
    falls back to `orchestra/<session name>`. The worktree folder takes the branch name

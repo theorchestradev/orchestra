@@ -59,6 +59,7 @@ export const settingsSearchItems = [
   ['Profiles', 'Profiles, accounts, login and skills', ''],
   ['Usage', 'Codex, Claude Code and OpenRouter usage limits', ''],
   ['Integrations', 'Linear account, API key and workspace team/project sources', ''],
+  ['Integrations', 'Jira Cloud site, email, API token and workspace project sources', ''],
 ].map(([section, label, target]) => ({ section, label, target }))
 settingsSearchItems.push(
   ...statusBarGroups.flatMap((group) =>

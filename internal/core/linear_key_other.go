@@ -13,13 +13,18 @@ import (
 
 // secret-tool uses the desktop Secret Service; no plaintext fallback is written.
 func linearSecret(service, operation, key string) (string, error) {
+	return desktopSecret(service, "linear-api-key", "Orchestra Linear API key", "Linear", operation, key)
+}
+
+// desktopSecret looks up, stores or clears one Secret Service item for name's credential.
+func desktopSecret(service, account, label, name, operation, key string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	args := []string{operation}
 	if operation == "store" {
-		args = append(args, "--label=Orchestra Linear API key")
+		args = append(args, "--label="+label)
 	}
-	args = append(args, "service", service, "account", "linear-api-key")
+	args = append(args, "service", service, "account", account)
 	cmd := exec.CommandContext(ctx, "secret-tool", args...)
 	if operation == "store" {
 		cmd.Stdin = strings.NewReader(key)
@@ -33,7 +38,7 @@ func linearSecret(service, operation, key string) (string, error) {
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 && (operation == "lookup" || operation == "clear") && stderr.Len() == 0 {
 			return "", nil
 		}
-		return "", errors.New("Could not access Linear secure storage. Install secret-tool and unlock the desktop keyring.")
+		return "", errors.New("Could not access " + name + " secure storage. Install secret-tool and unlock the desktop keyring.")
 	}
 	return strings.TrimSpace(out.String()), nil
 }

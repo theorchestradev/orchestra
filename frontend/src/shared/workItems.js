@@ -3,6 +3,7 @@
 const providers = {
   github: { name: 'GitHub', icon: 'github' },
   linear: { name: 'Linear', icon: 'linear' },
+  jira: { name: 'Jira', icon: 'jira' },
 }
 export const providerName = (provider) => providers[provider]?.name || provider
 export const providerIcon = (provider) => providers[provider]?.icon || 'circle.dotted'

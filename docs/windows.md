@@ -30,7 +30,7 @@ needs a real Windows machine is listed under [Not verified yet](#not-verified-ye
   the jobs, so its sessions outlive the app and end with the host.
 - **The `orchestra` CLI** is in the runtime folder twice: an `orchestra` sh shim for Git
   Bash and an `orchestra.cmd` shim for PowerShell and `cmd`.
-- **Linear and OpenRouter keys** live in Windows Credential Manager, encrypted with the
+- **Linear and OpenRouter keys and the Jira connection** live in Windows Credential Manager, encrypted with the
   user's login. Nothing is written in plaintext.
 - **Updates** download `Orchestra-<version>-windows-x86_64.zip`, check it against
   `SHA256SUMS`, unpack `orchestra.exe` beside the running one and check its `--version`.

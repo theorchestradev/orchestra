@@ -108,6 +108,13 @@ func SaveLinearKey(service, key string) error {
 	return writeCredential(service, "linear-api-key", key)
 }
 func RemoveLinearKey(service string) error { return deleteCredential(service, "linear-api-key") }
+func jiraCredential(service string) (string, error) {
+	return readCredential(service, "jira-connection")
+}
+func saveJiraCredential(service, value string) error {
+	return writeCredential(service, "jira-connection", value)
+}
+func removeJiraCredential(service string) error { return deleteCredential(service, "jira-connection") }
 func OpenRouterKey(service string) (string, error) {
 	return readCredential(service, "management-key")
 }

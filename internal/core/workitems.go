@@ -26,7 +26,7 @@ type Source struct {
 }
 
 // workspaceSources derives the workspace's sources: each GitHub repository's issues and pull
-// requests, then the Linear sources.
+// requests, then the Linear and Jira sources.
 func workspaceSources(p *Workspace) []Source {
 	sources := []Source{}
 	for _, repo := range p.Repositories {
@@ -39,6 +39,9 @@ func workspaceSources(p *Workspace) []Source {
 	}
 	for _, source := range p.LinearSources {
 		sources = append(sources, Source{ID: source.ID, Provider: "linear", Kind: "workItems", Name: source.Name, URL: "https://linear.app", RepositoryID: source.RepositoryID})
+	}
+	for _, source := range p.JiraSources {
+		sources = append(sources, Source{ID: source.ID, Provider: "jira", Kind: "workItems", Name: source.Name, URL: "https://" + source.Site, RepositoryID: source.RepositoryID})
 	}
 	for i := range sources {
 		sources[i].Hidden = slices.Contains(p.HiddenSources, sources[i].ID)
@@ -152,15 +155,20 @@ type reviewChecker interface {
 	checkFailure(s *Store, workspaceID string, source Source, jobID int64) (string, error)
 }
 
-var itemProviders = map[string]itemProvider{"github": gitHubProvider{}, "linear": linearProvider{}}
+var itemProviders = map[string]itemProvider{"github": gitHubProvider{}, "linear": linearProvider{}, "jira": jiraProvider{}}
 
-// providerHosts are the hosts a provider's item links may use.
-var providerHosts = map[string]string{"github": "github.com", "linear": "linear.app"}
+// Items of these providers live outside any repository, so Work on must choose one.
+var chooseRepositoryProviders = map[string]bool{"linear": true, "jira": true}
+
+// providerHosts are the hosts a provider's item links may use. Jira links use the site's
+// own host under atlassian.net.
+var providerHosts = map[string]string{"github": "github.com", "linear": "linear.app", "jira": ""}
 
 func validateWorkItemReference(ref WorkItemReference) error {
 	u, err := url.Parse(ref.URL)
 	host, known := providerHosts[ref.Provider]
-	if err != nil || !known || u.Scheme != "https" || u.User != nil || u.Host != host || ref.ID == "" || (ref.Provider == "github" && ref.Number <= 0) {
+	hostOK := err == nil && (u.Host == host || (ref.Provider == "jira" && jiraSitePattern.MatchString(u.Host)))
+	if err != nil || !known || !hostOK || u.Scheme != "https" || u.User != nil || ref.ID == "" || (ref.Provider == "github" && ref.Number <= 0) {
 		return errors.New("Invalid work item reference.")
 	}
 	return nil

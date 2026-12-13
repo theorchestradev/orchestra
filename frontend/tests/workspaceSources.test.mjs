@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import { JSDOM } from 'jsdom'
 
-test('workspace Linear forms route credentials and sources through their own workspace', async () => {
+test('workspace Linear and Jira forms route credentials and sources through their own workspace', async () => {
   const dom = new JSDOM('<div id="root"></div>')
   const globals = ['window', 'document', 'Document', 'Element', 'HTMLElement', 'SVGElement']
   for (const key of globals) globalThis[key] = dom.window[key]
@@ -32,6 +32,10 @@ test('workspace Linear forms route credentials and sources through their own wor
     if (method === 'ConnectLinear') return { id: 'account', name: 'Account' }
     if (method === 'LinearChoices') return value ? [] : [{ id: 'team', name: 'Team' }]
     if (method === 'SaveLinearSource') return { workspaces: [] }
+    if (method === 'JiraAccount') return {}
+    if (method === 'ConnectJira') return { id: 'jira', name: 'Account', site: 'acme.atlassian.net' }
+    if (method === 'JiraProjects') return [{ id: 'ENG', name: 'Engineering' }]
+    if (method === 'SaveJiraSource') return { workspaces: [] }
   }
   let app
   try {
@@ -59,19 +63,53 @@ test('workspace Linear forms route credentials and sources through their own wor
       Array.from(document.querySelectorAll('h3'), (h) => h.textContent),
       ['Work Items', 'Reviews'],
     )
-    const input = document.querySelector('input[type="password"]')
-    input.value = 'test-key'
-    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+    const linearForm = () => document.querySelector('form:not(.jira-form)')
+    const jiraForm = () => document.querySelector('form.jira-form')
+    const type = (input, value) => {
+      input.value = value
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    }
+    // Jira connects with the site, email and token, then adds a source for a project.
+    const [site, email, token] = jiraForm().querySelectorAll('input')
+    type(site, 'acme')
+    type(email, 'me@acme.dev')
+    type(token, 'jira-token')
+    jiraForm().dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+    await settle()
+    assert.ok(
+      calls.some(
+        ([method, id, value, shown]) =>
+          method === 'ConnectJira' && id === workspace.id && value === 'acme' && shown === 'me@acme.dev',
+      ),
+    )
+    const project = jiraForm().querySelector('select')
+    project.value = 'ENG'
+    project.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    type(jiraForm().querySelector('input'), 'assignee = currentUser()')
+    await settle()
+    jiraForm().dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+    await settle()
+    assert.ok(
+      calls.some(
+        ([method, id, source]) =>
+          method === 'SaveJiraSource' &&
+          id === workspace.id &&
+          source.projectKey === 'ENG' &&
+          source.jql === 'assignee = currentUser()',
+      ),
+    )
+    assert.equal(jiraForm(), null)
+    type(linearForm().querySelector('input[type="password"]'), 'test-key')
+    linearForm().dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
     await settle()
     assert.ok(
       calls.some(([method, id, key]) => method === 'ConnectLinear' && id === workspace.id && key === 'test-key'),
     )
-    const select = document.querySelector('select')
+    const select = linearForm().querySelector('select')
     select.value = 'team'
     select.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
     await settle()
-    document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
+    linearForm().dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
     await settle()
     assert.ok(
       calls.some(
@@ -81,22 +119,22 @@ test('workspace Linear forms route credentials and sources through their own wor
     // Saving closes the source form; it opens again only to add another source.
     const addButton = () =>
       Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Add Linear Source')
-    assert.equal(document.querySelector('form'), null)
+    assert.equal(linearForm(), null)
     addButton().click()
     await settle()
-    assert.ok(document.querySelector('form select'))
+    assert.ok(linearForm().querySelector('select'))
     Array.from(document.querySelectorAll('button'))
       .find((b) => b.textContent.includes('Cancel'))
       .click()
     await settle()
-    assert.equal(document.querySelector('form'), null)
+    assert.equal(linearForm(), null)
     assert.ok(addButton())
     Array.from(document.querySelectorAll('button'))
       .find((b) => b.textContent.includes('Disconnect'))
       .click()
     await settle()
     assert.ok(calls.some(([method, id]) => method === 'DisconnectLinear' && id === workspace.id))
-    assert.ok(document.querySelector('input[type="password"]'))
+    assert.ok(linearForm().querySelector('input[type="password"]'))
     // Each source has its own switch, which shows or hides it by ID.
     const switches = document.querySelectorAll('[role="switch"]')
     assert.deepEqual(

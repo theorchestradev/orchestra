@@ -138,6 +138,7 @@ type Workspace struct {
 	// Repositories is never empty; the first one provides the workspace icon.
 	Repositories  []*Repository  `json:"repositories"`
 	LinearSources []LinearSource `json:"linearSources,omitempty"`
+	JiraSources   []JiraSource   `json:"jiraSources,omitempty"`
 	// Sources lists where Work Items and Reviews read items. The snapshot derives it, and it is
 	// never saved; HiddenSources holds the IDs of those the user turned off.
 	Sources       []Source `json:"sources,omitempty"`
@@ -289,7 +290,9 @@ type State struct {
 // for sessions that keep running after quitting; Collaboration owns routing.
 type Store struct {
 	// LinearClient returns a workspace's Linear client, whose key the app keeps in the keychain.
-	LinearClient  func(workspaceID string) (LinearClient, error)
+	LinearClient func(workspaceID string) (LinearClient, error)
+	// JiraClient returns a workspace's Jira Cloud client, whose token the app keeps in the keychain.
+	JiraClient    func(workspaceID string) (JiraClient, error)
 	shuttingDown  bool
 	mu            sync.Mutex
 	state         State
@@ -1222,7 +1225,7 @@ func clampSessionName(name string) string {
 // and base is where it starts, by default the repository's current commit. It first keeps local main up to date when the preference is on, and
 // otherwise emits "local-main-behind" when local main lags origin.
 func (s *Store) CreateSession(workspaceID, repositoryID, agent, sessionName, prompt string, createWorktree bool, workItem *WorkItemReference, model, effort, profileID, branch, base string, interfaceMode ...string) (State, error) {
-	if workItem != nil && workItem.Provider == "linear" && repositoryID == "" {
+	if workItem != nil && chooseRepositoryProviders[workItem.Provider] && repositoryID == "" {
 		return State{}, errors.New("Choose an execution repository.")
 	}
 	s.mu.Lock()
@@ -1340,7 +1343,7 @@ func (s *Store) createSessionLocked(workspaceID, repositoryID, agent, sessionNam
 		return State{}, fmt.Errorf("%s cannot start an interactive session with an initial prompt. Create a session and enter the request in its terminal.", spec.Name)
 	}
 	if workItem != nil {
-		if workItem.Provider == "linear" && repositoryID == "" && len(p.Repositories) > 1 {
+		if chooseRepositoryProviders[workItem.Provider] && repositoryID == "" && len(p.Repositories) > 1 {
 			return State{}, errors.New("Choose an execution repository.")
 		}
 		if err := validateWorkItemReference(*workItem); err != nil {

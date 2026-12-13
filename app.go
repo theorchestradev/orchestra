@@ -78,6 +78,7 @@ func (a *App) startup(ctx context.Context) {
 	if a.store != nil {
 		store := a.store
 		store.LinearClient = a.linearClient
+		store.JiraClient = a.jiraClient
 		a.updater = core.NewUpdater(core.UpdaterOptions{
 			Current:     version,
 			Executable:  exe,

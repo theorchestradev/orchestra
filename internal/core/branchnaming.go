@@ -164,8 +164,8 @@ func slugValue(value string) string {
 }
 
 // branchValues are a new session's variable values. The identifier follows the item's
-// provider: a GitHub issue or pull request is its number in the repository, a Linear issue its
-// key, such as eng-123. A session without an item uses its name as the title.
+// provider: a GitHub issue or pull request is its number in the repository, a Linear or Jira
+// issue its key, such as eng-123. A session without an item uses its name as the title.
 func branchValues(n BranchNaming, sessionName string, workItem *WorkItemReference) map[string]string {
 	values := map[string]string{"username": slugValue(n.Username), "type": slugValue(n.Type)}
 	if workItem == nil {
