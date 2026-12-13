@@ -206,13 +206,17 @@ func TestBotStopKeepsPartialReply(t *testing.T) {
 			t.Fatal("no delta")
 		}
 	}
-	if _, err := b.Send("Again"); err == nil {
-		t.Fatal("a second message must wait for the reply")
+	if s, err := b.Send("Again"); err != nil || len(s.Queue) != 1 || len(s.Messages) != 2 {
+		t.Fatalf("a second message must wait in the queue: %+v %v", s, err)
 	}
 	b.Stop()
 	s := b.Snapshot()
 	if s.Replying != "" || s.Messages[1].Text != "Partial" || s.Messages[1].Error != "" || s.Unread {
 		t.Fatalf("state = %+v", s)
+	}
+	// Stopping keeps the queue instead of sending it.
+	if len(s.Queue) != 1 || len(s.Messages) != 2 {
+		t.Fatalf("stopped state = %+v", s)
 	}
 }
 

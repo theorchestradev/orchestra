@@ -484,6 +484,7 @@ const bot = {
   name: 'Bot',
   color: '',
   prompt: '',
+  queue: [],
   defaultPrompt: botDefaultPrompt,
   model: '',
   models: [
@@ -680,6 +681,10 @@ export const backend = {
   },
   SendBotMessage: (text) => {
     if (bot.paused) throw Error('The bot is paused. Resume it to send messages.')
+    if (bot.replying) {
+      bot.queue.push({ id: id(), text, createdAt: Date.now() })
+      return botChanged()
+    }
     const reply = { id: id(), role: 'assistant', text: '', createdAt: Date.now() }
     bot.messages.push({ id: id(), role: 'user', text, createdAt: Date.now() }, reply)
     bot.replying = reply.id
@@ -696,6 +701,8 @@ export const backend = {
           if (i === words.length - 1) {
             bot.replying = ''
             bot.unread = true
+            const next = bot.queue.shift()
+            if (next) backend.SendBotMessage(next.text)
             botChanged()
           }
         },
@@ -703,6 +710,23 @@ export const backend = {
       ),
     )
     return botState()
+  },
+  SendBotMessageNow: (queued, text) => {
+    const item = bot.queue.find((q) => q.id === queued)
+    if (queued && !item) throw Error('This message was already sent.')
+    bot.queue = bot.queue.filter((q) => q !== item)
+    bot.replying = ''
+    return backend.SendBotMessage(item?.text || text)
+  },
+  UpdateBotQueued: (queued, text) => {
+    const item = bot.queue.find((q) => q.id === queued)
+    if (!item) throw Error('This message was already sent.')
+    item.text = text
+    return botChanged()
+  },
+  RemoveBotQueued: (queued) => {
+    bot.queue = queued ? bot.queue.filter((q) => q.id !== queued) : []
+    return botChanged()
   },
   StopBotReply: () => {
     bot.replying = ''

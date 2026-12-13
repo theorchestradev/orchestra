@@ -1085,6 +1085,28 @@ func (a *App) SendBotMessage(text string) (core.BotState, error) {
 	}
 	return a.bot.Send(text)
 }
+
+// SendBotMessageNow stops the reply in progress and sends text, or the queued message id.
+func (a *App) SendBotMessageNow(id, text string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.SendNow(id, text)
+}
+func (a *App) UpdateBotQueued(id, text string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.UpdateQueued(id, text)
+}
+
+// RemoveBotQueued removes one queued message, or all of them when id is "".
+func (a *App) RemoveBotQueued(id string) (core.BotState, error) {
+	if err := a.readyBot(); err != nil {
+		return core.BotState{}, err
+	}
+	return a.bot.RemoveQueued(id)
+}
 func (a *App) StopBotReply() (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err

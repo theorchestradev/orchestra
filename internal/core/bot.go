@@ -66,6 +66,7 @@ type BotState struct {
 	Routines      []BotRoutine `json:"routines"`           // Tasks the bot scheduled.
 	Memory        []BotMemory  `json:"memory"`             // What the bot remembers about the user.
 	Messages      []BotMessage `json:"messages"`
+	Queue         []BotQueued  `json:"queue"` // Messages waiting for the current reply to finish.
 	MessageCount  int          `json:"messageCount"`
 	Computer      vm.State     `json:"computer"`
 	Desktop       vm.State     `json:"desktop"`
@@ -96,6 +97,7 @@ type botFile struct {
 	KnownConnectors []string     `json:"knownConnectors,omitempty"`
 	Routines        []BotRoutine `json:"routines,omitempty"`
 	Messages        []BotMessage `json:"messages"`
+	Queue           []BotQueued  `json:"queue,omitempty"`
 	// Conversation is the Claude Code session that holds the model's context.
 	Conversation string `json:"conversation,omitempty"`
 	// Started is set once Claude Code has saved Conversation, so the next turn resumes it.
@@ -191,6 +193,7 @@ func (b *Bot) snapshotLocked() BotState {
 		Routines:      append([]BotRoutine{}, b.data.Routines...),
 		Memory:        append([]BotMemory{}, b.memories...),
 		Messages:      b.messagePageLocked(len(b.data.Messages)),
+		Queue:         append([]BotQueued{}, b.data.Queue...),
 		MessageCount:  len(b.data.Messages),
 		Computer:      b.computerState,
 		Desktop:       b.desktopState,
@@ -361,7 +364,8 @@ func (b *Bot) systemPromptLocked() string {
 	return system + "\n\n" + strings.TrimSpace(botUIPrompt)
 }
 
-// SetPaused stops any reply in progress; a paused bot accepts no new messages.
+// SetPaused stops any reply in progress; a paused bot accepts no new messages and holds
+// its queue. Resuming sends the first queued message.
 func (b *Bot) SetPaused(paused bool) (BotState, error) {
 	if paused {
 		b.Stop()
@@ -369,15 +373,20 @@ func (b *Bot) SetPaused(paused bool) (BotState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.data.Paused = paused
-	return b.changedLocked()
+	state, err := b.changedLocked()
+	if err == nil && !paused && len(b.data.Queue) > 0 {
+		b.nextQueuedLocked()
+		state = b.snapshotLocked()
+	}
+	return state, err
 }
 
-// Clear forgets the messages and starts a new Claude Code conversation.
+// Clear forgets the messages and the queue, and starts a new Claude Code conversation.
 func (b *Bot) Clear() (BotState, error) {
 	b.Stop()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.data.Messages, b.data.Conversation, b.data.Started, b.data.Unread = nil, "", false, false
+	b.data.Messages, b.data.Queue, b.data.Conversation, b.data.Started, b.data.Unread = nil, nil, "", false, false
 	return b.changedLocked()
 }
 
@@ -403,14 +412,12 @@ func (b *Bot) Stop() {
 	}
 }
 
-// Send records the user's message and streams the reply in the background.
+// Send records the user's message and streams the reply in the background. While the bot
+// replies, the message waits in the queue instead.
 func (b *Bot) Send(text string) (BotState, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return BotState{}, errors.New("Write a message first.")
-	}
-	if len(text) > maxBotMessageSize || !utf8.ValidString(text) {
-		return BotState{}, errors.New("This message is too long.")
+	text, err := botMessageText(text)
+	if err != nil {
+		return BotState{}, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -418,7 +425,7 @@ func (b *Bot) Send(text string) (BotState, error) {
 		return BotState{}, errors.New("The bot is paused. Resume it to send messages.")
 	}
 	if b.replying != "" {
-		return BotState{}, errors.New("Wait for the current reply or stop it.")
+		return b.queueLocked(text)
 	}
 	return b.startLocked(text, text, "")
 }
@@ -582,14 +589,15 @@ func (b *Bot) reply(ctx context.Context, id string, turn botTurn, done chan stru
 	// A routine with nothing to report leaves no trace in the chat.
 	if m.Routine != "" && m.Error == "" && strings.TrimSpace(m.Text) == botSilent {
 		b.data.Messages = slices.Delete(b.data.Messages, i, i+1)
-		_, _ = b.changedLocked()
-		return
-	}
-	// A reply the user stopped is not news; a finished or failed one is until they read it.
-	if ctx.Err() == nil {
+	} else if ctx.Err() == nil {
+		// A reply the user stopped is not news; a finished or failed one is until they read it.
 		b.data.Unread = true
 	}
 	_, _ = b.changedLocked()
+	// A stopped reply keeps the queue waiting; any other end sends its next message.
+	if ctx.Err() == nil {
+		b.nextQueuedLocked()
+	}
 }
 
 type limitedWriter struct {

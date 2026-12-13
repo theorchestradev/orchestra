@@ -126,12 +126,49 @@ function follow(force = false) {
     if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
   })
 }
+// While the bot replies, a message waits in its queue and goes out after the reply.
+const queue = computed(() => bot.value?.queue || [])
+const editing = ref(null) // The id of the queued message being edited in the composer.
+watch(queue, (items) => {
+  if (editing.value && !items.some((q) => q.id === editing.value)) editing.value = null
+})
+const sendLabel = computed(() =>
+  editing.value ? 'Update Queued Message' : bot.value?.replying ? 'Queue Message' : 'Send',
+)
 async function send() {
   const text = draft.value.trim()
-  if (!text || bot.value?.replying || bot.value?.paused) return
+  if (!text || bot.value?.paused) return
+  const id = editing.value
   stick = true
-  if (await run(() => call('SendBotMessage', text))) draft.value = ''
+  if (await run(() => (id ? call('UpdateBotQueued', id, text) : call('SendBotMessage', text)))) {
+    draft.value = ''
+    if (editing.value === id) editing.value = null
+  }
   composer.value?.focus()
+}
+// Send Now stops the reply and sends the draft or one queued message right away.
+async function sendNow(id) {
+  const text = id ? '' : draft.value.trim()
+  if (!id && !text) return
+  stick = true
+  if (await run(() => call('SendBotMessageNow', id || '', text))) {
+    if (!id || editing.value === id) ((draft.value = ''), (editing.value = null))
+  }
+  composer.value?.focus()
+}
+function editQueued(item) {
+  editing.value = item.id
+  draft.value = item.text
+  nextTick(() => composer.value?.focus())
+}
+function cancelEdit() {
+  editing.value = null
+  draft.value = ''
+}
+async function removeQueued(id) {
+  if (await run(() => call('RemoveBotQueued', id))) {
+    if (!id || editing.value === id) cancelEdit()
+  }
 }
 // A button or form in a reply sends the user's next message, or opens a link.
 function replyAction(event) {
@@ -139,14 +176,23 @@ function replyAction(event) {
   const text = actionMessage(event)
   if (!text) return
   if (bot.value?.paused) return (error.value = 'The bot is paused. Resume it to send messages.')
-  if (bot.value?.replying) return (error.value = 'Wait for the current reply or stop it.')
   stick = true
   run(() => call('SendBotMessage', text))
 }
 function composerKey(event) {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+  if (event.isComposing) return
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && bot.value?.replying && !editing.value) {
+    event.preventDefault()
+    sendNow()
+  } else if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     send()
+  } else if (event.key === 'ArrowUp' && !draft.value && !editing.value && queue.value.length) {
+    event.preventDefault()
+    editQueued(queue.value.at(-1))
+  } else if (event.key === 'Escape' && editing.value) {
+    event.preventDefault()
+    cancelEdit()
   }
 }
 // Erasing deletes everything the bot installed, so it takes a second click.
@@ -496,36 +542,95 @@ onBeforeUnmount(() => {
               <Icon name="play.fill" :size="12" />Resume
             </button>
           </div>
-          <form v-else class="bot-composer" @submit.prevent="send">
-            <textarea
-              ref="composer"
-              v-model="draft"
-              rows="1"
-              aria-label="Message the bot"
-              :placeholder="`Message ${bot.name}…`"
-              @keydown="composerKey"
-            />
-            <button
-              v-if="bot.replying"
-              type="button"
-              class="bot-send"
-              aria-label="Stop Reply"
-              title="Stop Reply"
-              @click="run(() => call('StopBotReply'))"
-            >
-              <Icon name="stop" :size="14" />
-            </button>
-            <button
-              v-else
-              type="submit"
-              class="bot-send"
-              aria-label="Send"
-              title="Send"
-              :disabled="!draft.trim() || busy"
-            >
-              <Icon name="arrow.up" :size="15" />
-            </button>
-          </form>
+          <div v-else class="bot-composer">
+            <section v-if="queue.length" class="bot-queue" aria-label="Queued messages">
+              <p class="bot-queue-head">
+                <Icon name="clock" :size="11" /><span class="truncate">{{
+                  bot.replying ? `${queue.length} queued · sends after ${bot.name} replies` : `${queue.length} queued`
+                }}</span>
+                <button type="button" class="bot-queue-clear" :disabled="busy" @click="removeQueued('')">Clear</button>
+              </p>
+              <ol>
+                <li v-for="(item, i) in queue" :key="item.id" :class="{ editing: editing === item.id }">
+                  <span class="bot-queue-number" aria-hidden="true">{{ i + 1 }}</span>
+                  <span class="bot-queue-text truncate" :title="item.text">{{
+                    editing === item.id ? 'Editing below…' : item.text
+                  }}</span>
+                  <span class="bot-queue-actions">
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label="Edit Queued Message"
+                      title="Edit"
+                      @click="editQueued(item)"
+                    >
+                      <Icon name="square.and.pencil" :size="13" />
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-button send-now"
+                      aria-label="Send Now"
+                      :title="bot.replying ? 'Send Now (stops the current reply)' : 'Send Now'"
+                      :disabled="busy"
+                      @click="sendNow(item.id)"
+                    >
+                      <Icon name="arrow.up" :size="13" />
+                    </button>
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label="Remove from Queue"
+                      title="Remove"
+                      :disabled="busy"
+                      @click="removeQueued(item.id)"
+                    >
+                      <Icon name="xmark" :size="12" />
+                    </button>
+                  </span>
+                </li>
+              </ol>
+            </section>
+            <form class="bot-composer-row" @submit.prevent="send">
+              <textarea
+                ref="composer"
+                v-model="draft"
+                rows="1"
+                aria-label="Message the bot"
+                :placeholder="
+                  editing
+                    ? 'Edit queued message…'
+                    : bot.replying
+                      ? `Queue a message for ${bot.name}…`
+                      : `Message ${bot.name}…`
+                "
+                @keydown="composerKey"
+              />
+              <button
+                v-if="bot.replying"
+                type="button"
+                class="bot-send bot-stop"
+                aria-label="Stop Reply"
+                title="Stop Reply"
+                @click="run(() => call('StopBotReply'))"
+              >
+                <Icon name="stop" :size="14" />
+              </button>
+              <button
+                v-if="!bot.replying || draft.trim()"
+                type="submit"
+                class="bot-send"
+                :aria-label="sendLabel"
+                :title="sendLabel"
+                :disabled="!draft.trim() || busy"
+              >
+                <Icon name="arrow.up" :size="15" />
+              </button>
+            </form>
+          </div>
+          <p v-if="!bot.paused && (editing || (bot.replying && draft.trim()))" class="bot-composer-hint muted">
+            <template v-if="editing">Enter to update · Esc to cancel</template>
+            <template v-else>Enter to queue · ⌘Enter to stop and send now</template>
+          </p>
         </div>
       </template>
     </div>
@@ -982,12 +1087,10 @@ onBeforeUnmount(() => {
   }
 }
 .bot-composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  box-sizing: border-box;
   width: 100%;
   max-width: 760px;
-  padding: 8px 8px 8px 16px;
+  overflow: hidden;
   border: 1px solid var(--rule);
   border-radius: 20px;
   background: color-mix(in srgb, var(--surface) 70%, transparent);
@@ -997,6 +1100,103 @@ onBeforeUnmount(() => {
 .bot-composer:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
+}
+.bot-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+}
+.bot-queue {
+  padding: 6px 6px 4px;
+  border-bottom: 1px solid var(--rule);
+}
+.bot-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 2px 10px 4px;
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.bot-queue-head .truncate {
+  flex: 1;
+}
+.bot-queue-clear {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  font-weight: 500;
+}
+.bot-queue-clear:hover:not(:disabled) {
+  color: var(--text);
+}
+.bot-queue ol {
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.bot-queue li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 12px;
+}
+.bot-queue li:hover,
+.bot-queue li:focus-within,
+.bot-queue li.editing {
+  background: var(--selection);
+}
+.bot-queue-number {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.bot-queue-text {
+  flex: 1;
+  min-width: 0;
+}
+.bot-queue li.editing .bot-queue-text {
+  color: var(--muted);
+  font-style: italic;
+}
+.bot-queue-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+.bot-queue li:hover .bot-queue-actions,
+.bot-queue li:focus-within .bot-queue-actions {
+  opacity: 1;
+}
+.bot-queue .icon-button:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.bot-queue .send-now {
+  color: var(--accent);
+}
+/* Stop sits beside Send while a message is being queued, so it takes the quieter color. */
+.bot-send.bot-stop {
+  color: var(--text);
+  background: var(--selection);
+}
+.bot-composer-hint {
+  margin: 6px 0 0;
+  font-size: 0.85em;
 }
 .bot-composer textarea {
   flex: 1;
