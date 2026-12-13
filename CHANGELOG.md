@@ -4,6 +4,31 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.53.0 — 2026-12-13
+
+### New
+
+- Connect Jira Cloud as a read-only Work Items source. Each workspace
+  stores its site, account email and API token in the system keychain, and
+  a source lists one project's issues, optionally narrowed by JQL. **Work
+  on** starts a session with the issue, its comments and its key for the
+  branch name.
+- Messages you send while the Bot replies wait in a queue and go out one
+  per reply. Edit, remove or send a queued message now; ⌘Enter stops the
+  reply and sends the draft.
+- Attach images to Bot messages by dropping, pasting or choosing them. The
+  Bot's model sees them along with your text.
+
+### Changed
+
+- Attached images show as thumbnails and other files as chips in Chat and
+  in sent messages. Click one to open it.
+
+### Fixed
+
+- Board columns keep the page's height and scroll their own cards, so a
+  column with many sessions no longer stretches the Board.
+
 ## 0.52.0 — 2026-12-12
 
 ### New
