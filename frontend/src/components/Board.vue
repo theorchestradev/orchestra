@@ -199,10 +199,13 @@ function status(session) {
 .board-columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(170px, 1fr));
+  /* Columns fill the page's height and each scrolls its own cards. */
+  grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
   gap: 12px;
   padding: 0 24px 24px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
   min-height: 0;
   flex: 1;
 }
@@ -211,15 +214,16 @@ function status(session) {
   flex-direction: column;
   background: var(--sidebar);
   border-radius: 14px;
-  padding: 14px 10px 10px;
+  padding: 14px 0 0 10px;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .board-column > header {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 6px 12px;
+  padding: 0 16px 12px 6px;
 }
 .board-column h2 {
   flex: 1;
@@ -236,10 +240,20 @@ function status(session) {
     Menlo,
     monospace;
 }
+/* The scrollbar keeps its gutter at the column's edge, so cards keep one width. */
 .board-cards {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
+  padding-bottom: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.board-cards > * {
+  flex-shrink: 0;
 }
 .board-card {
   display: flex;
