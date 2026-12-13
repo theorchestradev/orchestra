@@ -4,6 +4,25 @@ What's new in each Orchestra release. Download the latest from
 [GitHub Releases](https://github.com/theorchestradev/orchestra/releases/latest), or
 let Orchestra update itself when you ask it to.
 
+## 0.54.0 — 2026-12-13
+
+### New
+
+- Run the Bot on the Antigravity CLI with your Google sign-in. Choose it in
+  **Settings → Bot → Access**, along with any model the CLI offers. The Bot
+  keeps only its own computer: Antigravity's commands, file access and web
+  tools are denied, and it cannot use connectors yet.
+
+### Changed
+
+- **Settings → Bot → Access** now chooses the agent that runs the Bot:
+  Claude Code, Codex or Antigravity CLI. Your current choice carries over.
+
+### Fixed
+
+- The Chat model menu stays inside the window and scrolls, so a long model
+  list no longer hides its last models and efforts.
+
 ## 0.53.0 — 2026-12-13
 
 ### New
