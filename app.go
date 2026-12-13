@@ -1165,11 +1165,11 @@ func (a *App) SetBotDebug(debug bool) (core.BotState, error) {
 	}
 	return a.bot.SetDebug(debug)
 }
-func (a *App) SetBotProvider(provider string) (core.BotState, error) {
+func (a *App) SetBotAgent(agent string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
 	}
-	return a.bot.SetProvider(provider)
+	return a.bot.SetAgent(agent)
 }
 func (a *App) SetBotModel(model string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {

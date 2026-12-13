@@ -27,7 +27,7 @@ const (
 	botApprovalInput   = 4 << 10
 )
 
-// BotConnector is an MCP server offered by the selected provider.
+// BotConnector is an MCP server offered by the selected agent.
 type BotConnector struct {
 	Name   string `json:"name"`
 	Label  string `json:"label,omitempty"`
@@ -80,13 +80,17 @@ func connectorTool(enabled []string, tool string) (string, bool) {
 	return "", false
 }
 
-// ListConnectors lists the MCP servers available for the selected provider.
+// ListConnectors lists the MCP servers available for the selected agent.
 func (b *Bot) ListConnectors(ctx context.Context) ([]BotConnector, error) {
 	b.mu.Lock()
-	codex := b.data.Provider == "openai"
+	agent := b.data.Agent
 	b.mu.Unlock()
-	if codex {
+	switch agent {
+	case codexAgent.ID:
 		return b.listCodexConnectors(ctx)
+	case antigravityAgent.ID:
+		// The Antigravity engine has only the computer's tools for now.
+		return []BotConnector{}, nil
 	}
 	env := environmentMap()
 	executable := agentExecutable(env, "claude")
@@ -120,7 +124,10 @@ func (b *Bot) ListConnectors(ctx context.Context) ([]BotConnector, error) {
 func (b *Bot) SetConnectors(names []string) (BotState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	codex := b.data.Provider == "openai"
+	if b.data.Agent == antigravityAgent.ID {
+		return BotState{}, errors.New("The Antigravity CLI bot cannot use connectors yet.")
+	}
+	codex := b.data.Agent == codexAgent.ID
 	enabled := []string{}
 	for _, name := range names {
 		if name != "" && (codex || strings.HasPrefix(name, "claude.ai ")) && !slices.Contains(enabled, name) {

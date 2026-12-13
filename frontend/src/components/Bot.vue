@@ -109,7 +109,8 @@ const modelName = computed(
   () =>
     bot.value?.models.find((m) => m.id === bot.value.model)?.name ||
     bot.value?.model ||
-    (bot.value?.provider === 'openai' ? 'Codex' : 'Claude'),
+    { codex: 'Codex', antigravity: 'Antigravity' }[bot.value?.agent] ||
+    'Claude',
 )
 
 function apply(state) {

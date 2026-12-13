@@ -28,7 +28,7 @@ var errBotSessionLost = errors.New("The bot's conversation was lost.")
 
 // botTurn is everything an engine needs for one reply.
 type botTurn struct {
-	engine       string
+	agent        string // The agent CLI that runs the turn, by its agent ID.
 	conversation string
 	resume       bool
 	model        string
@@ -37,7 +37,7 @@ type botTurn struct {
 	fresh        string   // The prompt with earlier messages, for when the session is lost.
 	images       []string // Images the user attached, which the model sees with the prompt.
 	tools        string   // MCP config for the computer; "" leaves the bot without tools.
-	connectors   []string // MCP servers enabled for this provider.
+	connectors   []string // MCP servers enabled for this agent.
 	scheduled    bool
 	known        []string // Every claude.ai connector Claude Code listed.
 }

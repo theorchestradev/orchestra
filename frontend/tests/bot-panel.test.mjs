@@ -21,10 +21,10 @@ test('bot settings contains memory, journal and access and saves memories', asyn
         `
         const on = () => () => {}
         const openURL = () => {}
-        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return ['BotState', 'SetBotMascot', 'SetBotDebug', 'SetBotProvider', 'SetBotConnectors'].includes(method) ? {
-          mascot: method === 'SetBotMascot' ? args[0] : '', debug: method === 'SetBotDebug' && args[0], provider: method === 'SetBotProvider' ? args[0] : method === 'SetBotConnectors' ? 'openai' : 'anthropic', connectors: method === 'SetBotConnectors' ? args[0] : [], name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
+        const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return ['BotState', 'SetBotMascot', 'SetBotDebug', 'SetBotAgent', 'SetBotConnectors'].includes(method) ? {
+          mascot: method === 'SetBotMascot' ? args[0] : '', debug: method === 'SetBotDebug' && args[0], agent: method === 'SetBotAgent' ? args[0] : method === 'SetBotConnectors' ? 'codex' : 'claude', connectors: method === 'SetBotConnectors' ? args[0] : [], name: 'A very long bot name', defaultPrompt: 'Help the user', models: [], messages: [], memory: [], routines: [],
           computer: { status: 'off' }, desktop: { status: 'off' }
-        } : method === 'BotConnectors' && globalThis.botSettingsCalls.some(([name]) => name === 'SetBotProvider')
+        } : method === 'BotConnectors' && globalThis.botSettingsCalls.some(([name]) => name === 'SetBotAgent')
           ? [{ name: 'fixture-mcp', status: 'configured' }] : method === 'AgentModels' ? [{ id: 'fixture-openai', name: 'Fixture OpenAI' }] : method === 'BotJournal' ? [{
           day: '2026-12-09', entries: Array.from({ length: 8 }, (_, index) => ({ index, text: 'Entry ' + index })),
         }] : method === 'SetBotMemory' || method === 'OpenBotJournalFolder' ? null : [] }`,
@@ -89,13 +89,13 @@ test('bot settings contains memory, journal and access and saves memories', asyn
     document.querySelector('.bot-journal .standard-button').click()
     await flush()
     assert.deepEqual(globalThis.botSettingsCalls.at(-1), ['OpenBotJournalFolder'])
-    const [provider, model] = document.querySelectorAll('.bot-model select')
-    assert.equal(provider.value, 'anthropic')
-    provider.value = 'openai'
-    provider.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+    const [agent, model] = document.querySelectorAll('.bot-model select')
+    assert.equal(agent.value, 'claude')
+    agent.value = 'codex'
+    agent.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
     await flush()
     assert.deepEqual(globalThis.botSettingsCalls.slice(-3), [
-      ['SetBotProvider', 'openai'],
+      ['SetBotAgent', 'codex'],
       ['BotConnectors'],
       ['AgentModels', 'codex'],
     ])

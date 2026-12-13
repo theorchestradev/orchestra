@@ -528,6 +528,7 @@ const bot = {
   prompt: '',
   queue: [],
   defaultPrompt: botDefaultPrompt,
+  agent: 'claude',
   model: '',
   models: [
     { id: 'fable', name: 'Fable', efforts: [] },
@@ -856,8 +857,8 @@ export const backend = {
     bot.debug = debug
     return botChanged()
   },
-  SetBotProvider: (provider) => {
-    bot.provider = provider
+  SetBotAgent: (agent) => {
+    bot.agent = agent
     bot.model = ''
     return botChanged()
   },

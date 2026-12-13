@@ -66,7 +66,7 @@ async function savePrompt() {
   await save({ prompt: prompt.value }, 'System prompt saved. The next reply uses it.')
   if (!error.value) prompt.value = bot.value.prompt || bot.value.defaultPrompt
 }
-// Ignore connector responses from a previous refresh or provider.
+// Ignore connector responses from a previous refresh or agent.
 const connectors = ref(null)
 const connectorError = ref('')
 let connectorRequest = 0
@@ -81,24 +81,27 @@ async function loadConnectors() {
     if (request === connectorRequest) connectorError.value = String(e?.message || e)
   }
 }
-const codexModels = ref([])
-const models = computed(() => (bot.value?.provider === 'openai' ? codexModels.value : bot.value?.models || []))
+// Codex and Antigravity list the models of the user's plan; Claude's come with the bot.
+const agentModels = ref([])
+const models = computed(() => (bot.value?.agent === 'claude' ? bot.value?.models || [] : agentModels.value))
 watch(
-  () => (bot.value ? bot.value.provider || 'anthropic' : ''),
-  async (provider) => {
-    if (provider) loadConnectors()
-    if (provider === 'openai') {
+  () => bot.value?.agent || '',
+  async (agent) => {
+    if (agent && agent !== 'antigravity') loadConnectors()
+    agentModels.value = []
+    if (agent && agent !== 'claude') {
       try {
-        codexModels.value = (await call('AgentModels', 'codex')) || []
+        const result = (await call('AgentModels', agent)) || []
+        if (bot.value?.agent === agent) agentModels.value = result
       } catch (e) {
         error.value = String(e?.message || e)
       }
     }
   },
 )
-const connectorLabel = (name) => (bot.value?.provider === 'openai' ? name : name.replace(/^claude\.ai /, ''))
+const connectorLabel = (name) => (bot.value?.agent === 'codex' ? name : name.replace(/^claude\.ai /, ''))
 const connectorStatus = computed(() => ({
-  'needs-auth': bot.value?.provider === 'openai' ? 'Needs sign-in in Codex' : 'Needs sign-in on claude.ai',
+  'needs-auth': bot.value?.agent === 'codex' ? 'Needs sign-in in Codex' : 'Needs sign-in on claude.ai',
   failed: 'Not responding',
 }))
 async function toggleConnector(name) {
@@ -426,15 +429,16 @@ onBeforeUnmount(() => stop?.())
         <h3 id="bot-connectors" class="settings-group-title" tabindex="-1">Access</h3>
         <div class="settings-card">
           <label class="bot-model">
-            <span>Provider</span>
+            <span>Agent</span>
             <div class="theme-select general-select">
               <select
-                :value="bot.provider || 'anthropic'"
+                :value="bot.agent"
                 :disabled="busy || !!bot.replying"
-                @change="run(() => call('SetBotProvider', $event.target.value))"
+                @change="run(() => call('SetBotAgent', $event.target.value))"
               >
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
+                <option value="claude">Claude Code</option>
+                <option value="codex">Codex</option>
+                <option value="antigravity">Antigravity CLI</option>
               </select>
               <Icon name="chevron.up.chevron.down" :size="10" />
             </div>
@@ -451,7 +455,11 @@ onBeforeUnmount(() => stop?.())
               ><Icon name="chevron.up.chevron.down" :size="10" />
             </div>
           </label>
-          <p v-if="bot.provider === 'openai'" class="muted caption bot-connectors-intro">
+          <p v-if="bot.agent === 'antigravity'" class="muted caption bot-connectors-intro">
+            The bot runs on the Antigravity CLI with your Google sign-in. It can use its computer, but not connectors
+            yet.
+          </p>
+          <p v-else-if="bot.agent === 'codex'" class="muted caption bot-connectors-intro">
             Choose which of your connected ChatGPT apps and enabled Codex MCP servers the bot can use. Tools marked
             read-only run on their own. Other tools ask for approval, and scheduled tasks can only read.
           </p>
@@ -460,38 +468,40 @@ onBeforeUnmount(() => stop?.())
             reads on its own. Before a tool that sends, creates, changes or deletes something, it asks you to allow that
             call, and scheduled tasks can only read.
           </p>
-          <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
-          <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
-          <p v-else-if="!connectors.length" class="muted caption">
-            {{
-              bot.provider === 'openai'
-                ? 'No connected ChatGPT apps or enabled MCP servers found in Codex.'
-                : 'No claude.ai connectors found. Connect them on claude.ai, then check again.'
-            }}
-          </p>
-          <div v-for="c in connectors || []" :key="c.name" class="setting-row">
-            <div>
-              <label :for="`connector-${c.name}`">{{ c.label || connectorLabel(c.name) }}</label>
-              <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
+          <template v-if="bot.agent !== 'antigravity'">
+            <p v-if="!connectors && !connectorError" class="muted caption" role="status">Checking your connectors…</p>
+            <p v-else-if="connectorError" class="caption error" role="alert">{{ connectorError }}</p>
+            <p v-else-if="!connectors.length" class="muted caption">
+              {{
+                bot.agent === 'codex'
+                  ? 'No connected ChatGPT apps or enabled MCP servers found in Codex.'
+                  : 'No claude.ai connectors found. Connect them on claude.ai, then check again.'
+              }}
+            </p>
+            <div v-for="c in connectors || []" :key="c.name" class="setting-row">
+              <div>
+                <label :for="`connector-${c.name}`">{{ c.label || connectorLabel(c.name) }}</label>
+                <p v-if="connectorStatus[c.status]" class="muted caption">{{ connectorStatus[c.status] }}</p>
+              </div>
+              <button
+                :id="`connector-${c.name}`"
+                class="switch"
+                :class="{ on: bot.connectors?.includes(c.name) }"
+                role="switch"
+                :aria-checked="!!bot.connectors?.includes(c.name)"
+                :aria-label="`Let the bot use ${c.label || connectorLabel(c.name)}`"
+                :disabled="
+                  busy || (c.status !== 'connected' && c.status !== 'configured' && !bot.connectors?.includes(c.name))
+                "
+                @click="toggleConnector(c.name)"
+              >
+                <span />
+              </button>
             </div>
-            <button
-              :id="`connector-${c.name}`"
-              class="switch"
-              :class="{ on: bot.connectors?.includes(c.name) }"
-              role="switch"
-              :aria-checked="!!bot.connectors?.includes(c.name)"
-              :aria-label="`Let the bot use ${c.label || connectorLabel(c.name)}`"
-              :disabled="
-                busy || (c.status !== 'connected' && c.status !== 'configured' && !bot.connectors?.includes(c.name))
-              "
-              @click="toggleConnector(c.name)"
-            >
-              <span />
-            </button>
-          </div>
-          <div v-if="connectors || connectorError" class="bot-prompt-actions">
-            <button class="standard-button" @click="loadConnectors">Check Again</button>
-          </div>
+            <div v-if="connectors || connectorError" class="bot-prompt-actions">
+              <button class="standard-button" @click="loadConnectors">Check Again</button>
+            </div>
+          </template>
         </div>
       </section>
       <section class="settings-group" aria-label="Scheduled Tasks">

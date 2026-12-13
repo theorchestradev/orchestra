@@ -684,34 +684,53 @@ func TestBotStartsNewSessionWhenSystemPromptChanges(t *testing.T) {
 	}
 }
 
-func TestBotProviderKeepsEachModel(t *testing.T) {
+func TestBotAgentKeepsEachModel(t *testing.T) {
 	b, _ := testBot(t, nil)
 	initial := b.Snapshot()
-	if initial.Provider != "anthropic" || len(initial.Models) == 0 {
-		t.Fatalf("initial provider: %q, models: %v", initial.Provider, initial.Models)
+	if initial.Agent != "claude" || len(initial.Models) == 0 {
+		t.Fatalf("initial agent: %q, models: %v", initial.Agent, initial.Models)
 	}
 	claudeModel := initial.Models[0].ID
 	if _, err := b.SetModel(claudeModel); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := b.SetProvider("openai"); err != nil || state.Provider != "openai" || state.Model != "" {
-		t.Fatalf("OpenAI selection: %q %q, %v", state.Provider, state.Model, err)
+	if state, err := b.SetAgent("codex"); err != nil || state.Agent != "codex" || state.Model != "" {
+		t.Fatalf("Codex selection: %q %q, %v", state.Agent, state.Model, err)
 	}
 	if _, err := b.SetModel("fixture-model"); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := b.SetProvider("anthropic"); err != nil || state.Model != claudeModel {
-		t.Fatalf("Anthropic model: %q, %v", state.Model, err)
+	if state, err := b.SetAgent("claude"); err != nil || state.Model != claudeModel {
+		t.Fatalf("Claude model: %q, %v", state.Model, err)
 	}
-	if state, err := b.SetProvider("openai"); err != nil || state.Model != "fixture-model" {
-		t.Fatalf("OpenAI model: %q, %v", state.Model, err)
+	if state, err := b.SetAgent("codex"); err != nil || state.Model != "fixture-model" {
+		t.Fatalf("Codex model: %q, %v", state.Model, err)
 	}
 	reopened, err := OpenBot(t.Context(), b.path, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if state := reopened.Snapshot(); state.Provider != "openai" || state.Model != "fixture-model" {
-		t.Fatalf("reopened selection: %q %q", state.Provider, state.Model)
+	if state := reopened.Snapshot(); state.Agent != "codex" || state.Model != "fixture-model" {
+		t.Fatalf("reopened selection: %q %q", state.Agent, state.Model)
+	}
+}
+
+func TestBotMovesSavedProviderToAgent(t *testing.T) {
+	for provider, agent := range map[string]string{"": "claude", "anthropic": "claude", "openai": "codex"} {
+		path := filepath.Join(t.TempDir(), "bot.json")
+		data, _ := json.Marshal(map[string]any{"provider": provider, "codexModel": "fixture-model", "messages": []any{}})
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		b, err := OpenBot(t.Context(), path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := b.Snapshot()
+		b.Close()
+		if state.Agent != agent || agent == "codex" && state.Model != "fixture-model" {
+			t.Errorf("Provider %q opened as %q %q", provider, state.Agent, state.Model)
+		}
 	}
 }
