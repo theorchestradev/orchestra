@@ -125,3 +125,13 @@ test('chat pastes clipboard images as attachments and leaves text alone', async 
   const large = new Uint8Array(0x8000 * 2 + 3).map((_, i) => i % 256)
   assert.equal(await base64(new Blob([large])), Buffer.from(large).toString('base64'))
 })
+
+test('sent messages show their attached files apart from the text', async () => {
+  const { withAttachments, splitAttachments, isImagePath } = await import('../src/shared/chat.js')
+  const files = ['/a/b.png', '/c d.txt']
+  assert.deepEqual(splitAttachments(withAttachments('Look\n\nhere', files)), { text: 'Look\n\nhere', paths: files })
+  assert.deepEqual(splitAttachments(withAttachments('', files)), { text: '', paths: files })
+  assert.deepEqual(splitAttachments('Attached files: none'), { text: 'Attached files: none', paths: [] })
+  assert.deepEqual(splitAttachments('Hi'), { text: 'Hi', paths: [] })
+  assert.ok(isImagePath('/x/Shot.JPEG') && !isImagePath('/x/notes.txt'))
+})

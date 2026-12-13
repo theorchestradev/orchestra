@@ -45,6 +45,8 @@ type BotMessage struct {
 	CreatedAt int64  `json:"createdAt"` // Unix milliseconds.
 	Error     string `json:"error,omitempty"`
 	Routine   string `json:"routine,omitempty"` // The title of the scheduled task this replies to.
+	// Images are the paths of the images the user attached, kept in the bot's folder.
+	Images []string `json:"images,omitempty"`
 	// Steps are the commands the bot ran on its computer for this reply.
 	Steps []BotStep `json:"steps,omitempty"`
 }
@@ -387,7 +389,11 @@ func (b *Bot) Clear() (BotState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.data.Messages, b.data.Queue, b.data.Conversation, b.data.Started, b.data.Unread = nil, nil, "", false, false
-	return b.changedLocked()
+	state, err := b.changedLocked()
+	if err == nil {
+		os.RemoveAll(b.attachmentFolder())
+	}
+	return state, err
 }
 
 // MarkRead clears the unread mark once the user has seen the bot's replies.
@@ -414,8 +420,11 @@ func (b *Bot) Stop() {
 
 // Send records the user's message and streams the reply in the background. While the bot
 // replies, the message waits in the queue instead.
-func (b *Bot) Send(text string) (BotState, error) {
-	text, err := botMessageText(text)
+func (b *Bot) Send(text string) (BotState, error) { return b.SendWithImages(text, nil) }
+
+// SendWithImages sends a message with images the model sees along with the text.
+func (b *Bot) SendWithImages(text string, images []string) (BotState, error) {
+	text, err := botMessageText(text, len(images) > 0)
 	if err != nil {
 		return BotState{}, err
 	}
@@ -424,15 +433,34 @@ func (b *Bot) Send(text string) (BotState, error) {
 	if b.data.Paused {
 		return BotState{}, errors.New("The bot is paused. Resume it to send messages.")
 	}
-	if b.replying != "" {
-		return b.queueLocked(text)
+	kept, err := b.keepImages(images)
+	if err != nil {
+		return BotState{}, err
 	}
-	return b.startLocked(text, text, "")
+	var state BotState
+	if b.replying != "" {
+		state, err = b.queueLocked(text, kept)
+	} else {
+		state, err = b.startUserLocked(text, kept)
+	}
+	if err != nil {
+		b.removeAttachments(kept, nil)
+	}
+	return state, err
+}
+
+// startUserLocked starts a reply to a message from the user.
+func (b *Bot) startUserLocked(text string, images []string) (BotState, error) {
+	prompt := text
+	if prompt == "" {
+		prompt = "See the attached images."
+	}
+	return b.startLocked(text, prompt, "", images...)
 }
 
 // startLocked starts a reply to prompt. A message from the user shows as text; a routine
 // shows only its reply, labeled with its title.
-func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
+func (b *Bot) startLocked(text, prompt, routine string, images ...string) (BotState, error) {
 	system := b.systemPromptLocked()
 	systemID := botSystemID(system)
 	if b.data.Conversation == "" || (b.data.Started && b.data.System != systemID) {
@@ -452,11 +480,14 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 	b.memories = loadMemories(b.memoryDir())
 	prompt = b.withMemoryLocked(prompt, !b.data.Started)
 	fresh = b.withMemoryLocked(fresh, true)
-	if text != "" {
-		b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now.UnixMilli()})
+	if text != "" || len(images) > 0 {
+		b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "user", Text: text, CreatedAt: now.UnixMilli(), Images: images})
 	}
 	b.data.Messages = append(b.data.Messages, BotMessage{ID: uuid.NewString(), Role: "assistant", CreatedAt: now.UnixMilli(), Routine: routine})
 	if over := len(b.data.Messages) - maxBotMessages; over > 0 {
+		for _, m := range b.data.Messages[:over] {
+			b.removeAttachments(m.Images, nil)
+		}
 		b.data.Messages = slices.Delete(b.data.Messages, 0, over)
 	}
 	reply := b.data.Messages[len(b.data.Messages)-1].ID
@@ -474,7 +505,7 @@ func (b *Bot) startLocked(text, prompt, routine string) (BotState, error) {
 		b.replying, b.cancel, b.done = "", nil, nil
 		return BotState{}, err
 	}
-	turn := botTurn{engine: state.Provider, conversation: b.data.Conversation, resume: b.data.Started, model: state.Model, system: system, prompt: prompt, fresh: fresh, tools: tools, connectors: state.Connectors, scheduled: routine != "", known: slices.Clone(b.data.KnownConnectors)}
+	turn := botTurn{engine: state.Provider, conversation: b.data.Conversation, resume: b.data.Started, model: state.Model, system: system, prompt: prompt, fresh: fresh, images: images, tools: tools, connectors: state.Connectors, scheduled: routine != "", known: slices.Clone(b.data.KnownConnectors)}
 	go b.reply(ctx, reply, turn, b.done)
 	return state, nil
 }
@@ -496,7 +527,7 @@ func botHistoryPrompt(messages []BotMessage, text string) string {
 	size := 0
 	for i := len(messages) - 1; i >= 0 && len(parts) < botHistoryMessages; i-- {
 		m := messages[i]
-		body := strings.TrimSpace(m.Text)
+		body := strings.TrimSpace(strings.TrimSpace(m.Text) + " " + imageNote(m.Images))
 		if body == "" {
 			continue
 		}

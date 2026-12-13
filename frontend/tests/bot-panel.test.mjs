@@ -131,9 +131,10 @@ test('bot view pages the conversation and toggles the details panel', async () =
     dir + '/component.mjs',
     script.content
       .replace(
-        /import \{ call, on, openURL \} from ['"]\.\.\/shared\/api['"]/,
+        /import \{ call, on, onFileDrop, openURL \} from ['"]\.\.\/shared\/api['"]/,
         `
         const on = (event, handler) => { globalThis.botEvents[event] = handler; return () => {} }
+        const onFileDrop = () => () => {}
         const message = (id) => ({ id, role: 'user', text: id, createdAt: 1 })
         const openURL = () => {}
         const call = async (method, ...args) => { globalThis.botSettingsCalls.push([method, ...args]); return method === 'BotState' ? {
@@ -143,6 +144,8 @@ test('bot view pages the conversation and toggles the details panel', async () =
       )
       .replace(/import Icon from ['"]\.\/Icon.vue['"]/, 'const Icon = { render: () => null }')
       .replace(/import Modal from ['"]\.\/Modal.vue['"]/, 'const Modal = { render: () => null }')
+      .replace(/import Attachments from ['"]\.\/Attachments.vue['"]/, 'const Attachments = { render: () => null }')
+      .replaceAll("'../shared/chat'", JSON.stringify(new URL('../src/shared/chat.js', import.meta.url).href))
       .replace(/import \{ Renderer \} from ['"]@openuidev\/vue-lang['"]/, 'const Renderer = { render: () => null }')
       .replace(
         /import \{ actionMessage, botLibrary, setBotLinkOpener, splitReply \} from ['"]\.\.\/shared\/botUI['"]/,

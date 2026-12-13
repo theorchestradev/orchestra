@@ -8,8 +8,16 @@ import { call, on, onFileDrop, openURL } from '../shared/api'
 import ChatMarkdown from './ChatMarkdown.vue'
 import ChatModelPicker from './ChatModelPicker.vue'
 import Icon from './Icon.vue'
+import Attachments from './Attachments.vue'
 import { agentIcon, agents } from '../shared/appearance'
-import { applyChatUpdate, base64, fileName, maxPastedImage, pastedImages, withAttachments } from '../shared/chat'
+import {
+  applyChatUpdate,
+  base64,
+  maxPastedImage,
+  pastedImages,
+  splitAttachments,
+  withAttachments,
+} from '../shared/chat'
 const props = defineProps({
   session: Object,
   appearance: String,
@@ -342,6 +350,14 @@ function link(event) {
               }}
             </strong>
             <ChatMarkdown v-if="message.role === 'assistant'" :text="message.text" :session-id="session.id" />
+            <template v-else-if="message.role === 'user'">
+              <p
+                v-if="splitAttachments(message.text).text.trim()"
+                class="chat-plain"
+                v-text="splitAttachments(message.text).text"
+              />
+              <Attachments :paths="splitAttachments(message.text).paths" @error="emit('error', $event)" />
+            </template>
             <p v-else class="chat-plain">{{ message.text }}</p>
             <span v-if="message.status === 'interrupted'" class="muted caption">Interrupted</span>
           </template>
@@ -362,14 +378,7 @@ function link(event) {
           <Icon name="plus" :size="20" />
           <span>Drop files to attach</span>
         </div>
-        <ul v-if="attachments.length" class="chat-attachments" aria-label="Attached files">
-          <li v-for="path in attachments" :key="path" :title="path">
-            <Icon name="doc.text" :size="12" /><span class="truncate">{{ fileName(path) }}</span
-            ><button type="button" :aria-label="'Remove ' + fileName(path)" @click="detach(path)">
-              <Icon name="xmark" :size="10" />
-            </button>
-          </li>
-        </ul>
+        <Attachments :paths="attachments" removable @remove="detach" @error="emit('error', $event)" />
         <label class="visually-hidden" :for="'message-' + session.id">Message {{ session.name }}</label>
         <textarea
           :id="'message-' + session.id"

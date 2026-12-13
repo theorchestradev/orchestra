@@ -35,6 +35,7 @@ type botTurn struct {
 	system       string // The system prompt, sent with every turn so changes apply right away.
 	prompt       string
 	fresh        string   // The prompt with earlier messages, for when the session is lost.
+	images       []string // Images the user attached, which the model sees with the prompt.
 	tools        string   // MCP config for the computer; "" leaves the bot without tools.
 	connectors   []string // MCP servers enabled for this provider.
 	scheduled    bool
@@ -47,6 +48,9 @@ func (t botTurn) args() []string {
 		// No built-in tools, hooks or project settings, and only the computer's MCP server.
 		"--tools", "", "--setting-sources=", "--settings", `{"disableAllHooks":true}`,
 		"--system-prompt", t.system,
+	}
+	if len(t.images) > 0 {
+		args = append(args, "--input-format", "stream-json")
 	}
 	if t.tools == "" || len(t.connectors) == 0 {
 		args = append(args, "--strict-mcp-config")
@@ -84,10 +88,17 @@ type botRun func(ctx context.Context, directory string, args []string, prompt st
 
 // Turn runs Claude Code once in dir, streaming text deltas, and returns the final result text.
 func (e claudeEngine) Turn(ctx context.Context, dir string, turn botTurn, delta func(string)) (string, error) {
+	input := turn.prompt
+	if len(turn.images) > 0 {
+		var err error
+		if input, err = claudeImageInput(turn.prompt, turn.images); err != nil {
+			return "", err
+		}
+	}
 	reader, writer := io.Pipe()
 	runErr := make(chan error, 1)
 	go func() {
-		err := e.run(ctx, dir, turn.args(), turn.prompt, writer)
+		err := e.run(ctx, dir, turn.args(), input, writer)
 		writer.CloseWithError(err)
 		runErr <- err
 	}()

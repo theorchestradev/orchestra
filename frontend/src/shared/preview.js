@@ -758,14 +758,14 @@ export const backend = {
     const end = bot.messages.findIndex((message) => message.id === id)
     return end > 0 ? structuredClone(bot.messages.slice(Math.max(0, end - botPageSize), end)) : []
   },
-  SendBotMessage: (text) => {
+  SendBotMessage: (text, images = []) => {
     if (bot.paused) throw Error('The bot is paused. Resume it to send messages.')
     if (bot.replying) {
-      bot.queue.push({ id: id(), text, createdAt: Date.now() })
+      bot.queue.push({ id: id(), text, images: [...images], createdAt: Date.now() })
       return botChanged()
     }
     const reply = { id: id(), role: 'assistant', text: '', createdAt: Date.now() }
-    bot.messages.push({ id: id(), role: 'user', text, createdAt: Date.now() }, reply)
+    bot.messages.push({ id: id(), role: 'user', text, images: [...images], createdAt: Date.now() }, reply)
     bot.replying = reply.id
     const words = 'This is a synthetic preview reply. The real bot streams its answer from the model you choose.'.split(
       ' ',
@@ -781,7 +781,7 @@ export const backend = {
             bot.replying = ''
             bot.unread = true
             const next = bot.queue.shift()
-            if (next) backend.SendBotMessage(next.text)
+            if (next) backend.SendBotMessage(next.text, next.images)
             botChanged()
           }
         },
@@ -790,12 +790,12 @@ export const backend = {
     )
     return botState()
   },
-  SendBotMessageNow: (queued, text) => {
+  SendBotMessageNow: (queued, text, images = []) => {
     const item = bot.queue.find((q) => q.id === queued)
     if (queued && !item) throw Error('This message was already sent.')
     bot.queue = bot.queue.filter((q) => q !== item)
     bot.replying = ''
-    return backend.SendBotMessage(item?.text || text)
+    return item ? backend.SendBotMessage(item.text, item.images) : backend.SendBotMessage(text, images)
   },
   UpdateBotQueued: (queued, text) => {
     const item = bot.queue.find((q) => q.id === queued)
@@ -1596,6 +1596,15 @@ export const backend = {
     return changed()
   },
   ChooseFiles: () => ['/tmp/orchestra-visual-fixture/README.md', '/tmp/orchestra-visual-fixture/screenshot.png'],
+  ChooseBotImages: () => ['/tmp/orchestra-visual-fixture/screenshot.png'],
+  SaveBotImage: () => '/tmp/orchestra-visual-fixture/pasted.png',
+  // A small striped square stands in for every attached image.
+  AttachmentPreview: () =>
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#6b8fd6"/><path d="M0 64 64 0" stroke="#fff" stroke-width="8"/></svg>',
+    ),
+  OpenAttachment: () => {},
   SetSessionMode: (target, mode) => {
     const s = session(target)
     s.interfaceMode = mode

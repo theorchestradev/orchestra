@@ -5845,34 +5845,95 @@ input::placeholder {
 .chat-input textarea:focus-visible {
   box-shadow: none;
 }
-.chat-attachments {
+/* Attached files: images show as thumbnails, other files as chips. Each opens on click. */
+.attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.chat-attachments li {
+.attachments li {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
   max-width: 240px;
-  padding: 3px 4px 3px 8px;
+  min-width: 0;
   border: 1px solid var(--rule);
   border-radius: 7px;
   background: var(--canvas);
   font-size: calc(12px * var(--ui-font-scale, 1));
 }
-.chat-attachments button {
+.attachment-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: inherit;
+  color: var(--text);
+}
+.attachment-open:hover {
+  background: var(--selection);
+}
+.attachments li:has(.attachment-remove) .attachment-open {
+  padding-right: 2px;
+}
+.attachment-remove {
   display: inline-flex;
+  flex: none;
+  margin-right: 4px;
   padding: 3px;
   border-radius: 4px;
   color: var(--muted);
 }
-.chat-attachments button:hover {
+.attachment-remove:hover {
   background: var(--selection);
   color: var(--text);
+}
+.attachments li.attachment-image {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+}
+.attachment-image .attachment-open {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+.attachment-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attachment-image .attachment-open:hover img {
+  opacity: 0.85;
+}
+.attachment-image .attachment-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  margin: 0;
+  border-radius: 50%;
+  color: var(--text);
+  background: color-mix(in srgb, var(--canvas) 80%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.chat-user .attachments,
+.bot-message .attachments {
+  margin-top: 6px;
+}
+.chat-user .attachments:first-child,
+.bot-message .attachments:first-child {
+  margin-top: 0;
+}
+.bot-message .attachments + .markdown {
+  margin-top: 6px;
 }
 .chat-input-bar {
   display: flex;

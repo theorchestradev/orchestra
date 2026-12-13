@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { call, on, openURL } from '../shared/api'
+import { call, on, onFileDrop, openURL } from '../shared/api'
 import ChatMarkdown from './ChatMarkdown.vue'
 import {
   botColorStyle,
@@ -18,6 +18,8 @@ import {
   stepStatus,
 } from '../shared/bot'
 import Icon from './Icon.vue'
+import Attachments from './Attachments.vue'
+import { base64, isImagePath, maxPastedImage, pastedImages } from '../shared/chat'
 import Modal from './Modal.vue'
 import { Renderer } from '@openuidev/vue-lang'
 import { actionMessage, botLibrary, setBotLinkOpener, splitReply } from '../shared/botUI'
@@ -36,6 +38,53 @@ const busy = ref(false)
 const thread = ref(null)
 const loadingHistory = ref(false)
 const composer = ref(null)
+// The bot cannot read the user's files, so it takes images, which the model sees itself.
+const images = ref([])
+const form = ref(null)
+const draggingFiles = ref(false)
+const hasMessage = computed(() => Boolean(draft.value.trim() || images.value.length))
+function dragFiles(event) {
+  if (!Array.from(event.dataTransfer?.types || []).includes('Files')) return
+  event.preventDefault()
+  draggingFiles.value = true
+}
+function leaveFiles(event) {
+  if (!form.value?.contains(event.relatedTarget)) draggingFiles.value = false
+}
+function attach(paths) {
+  const accepted = paths.filter(isImagePath)
+  if (accepted.length < paths.length) error.value = 'Your bot can see PNG, JPEG, GIF and WebP images only.'
+  images.value = [...new Set([...images.value, ...accepted])]
+  composer.value?.focus()
+}
+function detach(path) {
+  images.value = images.value.filter((item) => item !== path)
+  composer.value?.focus()
+}
+async function chooseImages() {
+  try {
+    const paths = await call('ChooseBotImages')
+    if (paths?.length) attach(paths)
+    else composer.value?.focus()
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
+}
+async function pasteImages(event) {
+  const pasted = pastedImages(event.clipboardData)
+  if (!pasted.length) return
+  event.preventDefault()
+  if (pasted.some((image) => image.size > maxPastedImage))
+    return (error.value = 'The clipboard image is larger than 20 MB.')
+  // Images saved before a failure stay attached, so a partial paste is not lost.
+  const paths = []
+  try {
+    for (const image of pasted) paths.push(await call('SaveBotImage', await base64(image)))
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
+  if (paths.length) attach(paths)
+}
 let stick = true
 // The composer floats over the conversation, which keeps room for it below the last message.
 const dock = ref(null)
@@ -136,25 +185,36 @@ const sendLabel = computed(() =>
   editing.value ? 'Update Queued Message' : bot.value?.replying ? 'Queue Message' : 'Send',
 )
 async function send() {
-  const text = draft.value.trim()
-  if (!text || bot.value?.paused) return
+  const text = draft.value.trim(),
+    files = images.value
+  if (bot.value?.paused) return
   const id = editing.value
+  const queued = queue.value.find((q) => q.id === id)
+  if (id ? !text && !queued?.images?.length : !hasMessage.value) return
   stick = true
-  if (await run(() => (id ? call('UpdateBotQueued', id, text) : call('SendBotMessage', text)))) {
+  if (await run(() => (id ? call('UpdateBotQueued', id, text) : call('SendBotMessage', text, files)))) {
     draft.value = ''
     if (editing.value === id) editing.value = null
+    if (!id && images.value === files) images.value = []
   }
   composer.value?.focus()
 }
 // Send Now stops the reply and sends the draft or one queued message right away.
 async function sendNow(id) {
-  const text = id ? '' : draft.value.trim()
-  if (!id && !text) return
+  const text = id ? '' : draft.value.trim(),
+    files = id ? [] : images.value
+  if (!id && !text && !files.length) return
   stick = true
-  if (await run(() => call('SendBotMessageNow', id || '', text))) {
+  if (await run(() => call('SendBotMessageNow', id || '', text, files))) {
     if (!id || editing.value === id) ((draft.value = ''), (editing.value = null))
+    if (!id && images.value === files) images.value = []
   }
   composer.value?.focus()
+}
+const queuedLabel = (item) => {
+  const count = item.images?.length || 0
+  const note = count ? (count === 1 ? '1 image' : `${count} images`) : ''
+  return [item.text, note].filter(Boolean).join(' · ')
 }
 function editQueued(item) {
   editing.value = item.id
@@ -177,7 +237,7 @@ function replyAction(event) {
   if (!text) return
   if (bot.value?.paused) return (error.value = 'The bot is paused. Resume it to send messages.')
   stick = true
-  run(() => call('SendBotMessage', text))
+  run(() => call('SendBotMessage', text, []))
 }
 function composerKey(event) {
   if (event.isComposing) return
@@ -404,6 +464,12 @@ onMounted(async () => {
       follow()
     }),
   )
+  stops.push(
+    onFileDrop((x, y, paths) => {
+      draggingFiles.value = false
+      if (form.value?.contains(document.elementFromPoint(x, y))) attach(paths)
+    }),
+  )
   await run(() => call('BotState'))
   follow(true)
   nextTick(() => document.querySelector('.bot-page h1')?.focus())
@@ -478,6 +544,7 @@ onBeforeUnmount(() => {
               :aria-label="m.role === 'user' ? 'You' : bot.name"
             >
               <p v-if="m.routine" class="bot-routine"><Icon name="clock" :size="11" />{{ m.routine }}</p>
+              <Attachments :paths="m.images" label="Attached images" @error="error = $event" />
               <div v-if="m.steps?.some((step) => bot.debug || step.approval)" class="bot-steps">
                 <template v-for="(step, i) in m.steps" :key="i">
                   <div
@@ -542,7 +609,20 @@ onBeforeUnmount(() => {
               <Icon name="play.fill" :size="12" />Resume
             </button>
           </div>
-          <div v-else class="bot-composer">
+          <div
+            v-else
+            ref="form"
+            class="bot-composer"
+            :class="{ 'bot-drop-active': draggingFiles }"
+            @dragenter="dragFiles"
+            @dragover="dragFiles"
+            @dragleave="leaveFiles"
+            @drop="draggingFiles = false"
+          >
+            <div v-if="draggingFiles" class="chat-drop-hint" role="status">
+              <Icon name="plus" :size="20" />
+              <span>Drop images to attach</span>
+            </div>
             <section v-if="queue.length" class="bot-queue" aria-label="Queued messages">
               <p class="bot-queue-head">
                 <Icon name="clock" :size="11" /><span class="truncate">{{
@@ -554,7 +634,7 @@ onBeforeUnmount(() => {
                 <li v-for="(item, i) in queue" :key="item.id" :class="{ editing: editing === item.id }">
                   <span class="bot-queue-number" aria-hidden="true">{{ i + 1 }}</span>
                   <span class="bot-queue-text truncate" :title="item.text">{{
-                    editing === item.id ? 'Editing below…' : item.text
+                    editing === item.id ? 'Editing below…' : queuedLabel(item)
                   }}</span>
                   <span class="bot-queue-actions">
                     <button
@@ -590,7 +670,17 @@ onBeforeUnmount(() => {
                 </li>
               </ol>
             </section>
+            <Attachments :paths="images" label="Attached images" removable @remove="detach" @error="error = $event" />
             <form class="bot-composer-row" @submit.prevent="send">
+              <button
+                type="button"
+                class="bot-attach"
+                aria-label="Attach Images"
+                title="Attach images. You can also drop or paste them here."
+                @click="chooseImages"
+              >
+                <Icon name="plus" :size="14" />
+              </button>
               <textarea
                 ref="composer"
                 v-model="draft"
@@ -604,6 +694,7 @@ onBeforeUnmount(() => {
                       : `Message ${bot.name}…`
                 "
                 @keydown="composerKey"
+                @paste="pasteImages"
               />
               <button
                 v-if="bot.replying"
@@ -616,18 +707,18 @@ onBeforeUnmount(() => {
                 <Icon name="stop" :size="14" />
               </button>
               <button
-                v-if="!bot.replying || draft.trim()"
+                v-if="!bot.replying || hasMessage"
                 type="submit"
                 class="bot-send"
                 :aria-label="sendLabel"
                 :title="sendLabel"
-                :disabled="!draft.trim() || busy"
+                :disabled="!(hasMessage || (editing && draft.trim())) || busy"
               >
                 <Icon name="arrow.up" :size="15" />
               </button>
             </form>
           </div>
-          <p v-if="!bot.paused && (editing || (bot.replying && draft.trim()))" class="bot-composer-hint muted">
+          <p v-if="!bot.paused && (editing || (bot.replying && hasMessage))" class="bot-composer-hint muted">
             <template v-if="editing">Enter to update · Esc to cancel</template>
             <template v-else>Enter to queue · ⌘Enter to stop and send now</template>
           </p>
@@ -1087,6 +1178,7 @@ onBeforeUnmount(() => {
   }
 }
 .bot-composer {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   max-width: 760px;
@@ -1097,6 +1189,26 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
+.bot-composer .attachments {
+  padding: 8px 8px 0;
+}
+.bot-composer.bot-drop-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.bot-attach {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--selection);
+}
+.bot-attach:hover {
+  color: var(--text);
+}
 .bot-composer:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -1105,7 +1217,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 8px 8px 8px 16px;
+  padding: 8px;
 }
 .bot-queue {
   padding: 6px 6px 4px;

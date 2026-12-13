@@ -376,9 +376,11 @@ func (engine codexBotEngine) Turn(ctx context.Context, dir string, turn botTurn,
 				if !ready {
 					return "", errors.New("Codex could not connect to the bot's tools.")
 				}
-				err = send("bot-turn", "turn/start", map[string]any{
-					"threadId": threadID, "input": []any{map[string]any{"type": "text", "text": turn.fresh}},
-				})
+				input := []any{map[string]any{"type": "text", "text": turn.fresh}}
+				for _, path := range turn.images {
+					input = append(input, map[string]any{"type": "localImage", "path": path})
+				}
+				err = send("bot-turn", "turn/start", map[string]any{"threadId": threadID, "input": input})
 			}
 			if err != nil {
 				return "", err

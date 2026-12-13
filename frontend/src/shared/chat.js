@@ -33,4 +33,15 @@ export async function base64(blob) {
   return btoa(binary)
 }
 export const fileName = (path) => path.split('/').filter(Boolean).pop() || path
+export const isImagePath = (path) => /\.(png|jpe?g|gif|webp)$/i.test(path || '')
+// A sent message shows its attached files apart from its text, as the composer did.
+export function splitAttachments(text = '') {
+  const match = /(?:^|\n\n)Attached files:\n((?:- [^\n]+(?:\n|$))+)$/.exec(text)
+  if (!match) return { text, paths: [] }
+  const paths = match[1]
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(2))
+  return { text: text.slice(0, match.index), paths }
+}
 export const supportsChat = (id) => agents.some((agent) => agent.id === id && agent.chat)

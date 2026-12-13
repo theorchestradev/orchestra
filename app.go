@@ -232,6 +232,21 @@ func (a *App) SavePastedImage(id, data string) (string, error) {
 	return a.store.SavePastedImage(id, image)
 }
 
+// AttachmentPreview returns an attached image as a data URL for its thumbnail.
+func (a *App) AttachmentPreview(path string) (string, error) {
+	return core.AttachmentPreview(path)
+}
+
+// OpenAttachment opens a file attached to a message with its default app. Folders and
+// programs are revealed in the file manager instead.
+func (a *App) OpenAttachment(path string) error {
+	reveal, err := core.AttachmentTarget(path)
+	if err != nil {
+		return err
+	}
+	return apps.OpenFile(path, reveal)
+}
+
 type usageReading struct {
 	usage   []core.AgentUsage
 	checked time.Time
@@ -1080,19 +1095,42 @@ func (a *App) BotMessagesBefore(id string) ([]core.BotMessage, error) {
 	}
 	return a.bot.MessagesBefore(id), nil
 }
-func (a *App) SendBotMessage(text string) (core.BotState, error) {
+func (a *App) SendBotMessage(text string, images []string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
 	}
-	return a.bot.Send(text)
+	return a.bot.SendWithImages(text, images)
 }
 
-// SendBotMessageNow stops the reply in progress and sends text, or the queued message id.
-func (a *App) SendBotMessageNow(id, text string) (core.BotState, error) {
+// ChooseBotImages picks images to attach to a message for the bot, which sees them itself.
+func (a *App) ChooseBotImages() ([]string, error) {
+	if err := a.readyBot(); err != nil {
+		return nil, err
+	}
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "Attach Images",
+		Filters: []runtime.FileFilter{{DisplayName: "Images", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp"}},
+	})
+}
+
+// SaveBotImage keeps an image pasted into the bot's composer and returns the path to attach.
+func (a *App) SaveBotImage(data string) (string, error) {
+	if err := a.readyBot(); err != nil {
+		return "", err
+	}
+	image, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", errors.New("The clipboard image could not be read.")
+	}
+	return a.bot.SaveImage(image)
+}
+
+// SendBotMessageNow stops the reply in progress and sends text with images, or the queued message id.
+func (a *App) SendBotMessageNow(id, text string, images []string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
 		return core.BotState{}, err
 	}
-	return a.bot.SendNow(id, text)
+	return a.bot.SendNow(id, text, images...)
 }
 func (a *App) UpdateBotQueued(id, text string) (core.BotState, error) {
 	if err := a.readyBot(); err != nil {
