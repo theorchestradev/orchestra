@@ -43,12 +43,19 @@ async function load() {
 load()
 function place() {
   if (!popup.value || !trigger.value) return
+  // The full list's height, even while a previous placement limits it.
   const r = trigger.value.getBoundingClientRect(),
-    height = popup.value.offsetHeight,
-    width = popup.value.offsetWidth
+    height = popup.value.scrollHeight + popup.value.offsetHeight - popup.value.clientHeight,
+    width = popup.value.offsetWidth,
+    above = r.top - 14,
+    below = innerHeight - r.bottom - 14
+  // Open above the composer when the list fits there, else on the roomier side, scrolling within it.
+  const up = height <= above || above >= below,
+    maxHeight = Math.max(0, up ? above : below)
   position.value = {
     left: Math.max(8, Math.min(r.right - width, innerWidth - width - 8)) + 'px',
-    top: Math.max(8, r.top - height - 6 < 8 ? r.bottom + 6 : r.top - height - 6) + 'px',
+    top: (up ? r.top - 6 - Math.min(height, maxHeight) : r.bottom + 6) + 'px',
+    maxHeight: maxHeight + 'px',
   }
 }
 function outside(event) {
